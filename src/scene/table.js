@@ -1,0 +1,418 @@
+// 샷건 테이블 (거의 정사각형, 앞뒤로 살짝 길다): 청록 펠트 + 흰 선(아이템 2x2 칸 네 개, "딜러"/"나" 칸, 가운데 타원)
+// + 얇은 검은 테두리 + 탄 공개 막대 + 가운데를 바라보는 LED 전광판
+//
+// 위에서 본 배치 (x: 오른쪽, z: 내 쪽) — 사용자 그림(2026-11-11) 기준. 칸들이 서로 바짝 붙어 있다
+//   [딜러 칸 2x2]     [딜러]     [딜러 칸 2x2]   ← 칸은 위아래로 길쭉, 테두리에 바짝
+//               샷건(가운데 사선)  [탄 막대|||] [전광판]
+//   [내 칸 2x2]        [나]       [내 칸 2x2]
+import * as THREE from 'three';
+import { TABLE_Y, makeShell } from './models.js';
+import { Led } from './led.js';
+import { animate, ease, wait } from './anim.js';
+
+const T = TABLE_Y;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+export const HALF_W = 0.55; // 펠트 반폭 (x)
+export const HALF_D = 0.56; // 펠트 반길이 (z)
+export const RIM_W = 0.035; // 테두리 두께
+export const RIM_TOP = T + 0.016; // 테두리 윗면 높이
+export const CELL_X = 0.16; // 칸 하나의 가로
+export const CELL_Z = 0.225; // 칸 하나의 세로 (내 시점에서 위아래로 길쭉)
+const GRID_X = [-0.33, 0.33]; // 왼쪽/오른쪽 2x2 칸의 중심 x
+// 가운데 띠(탄 막대) 폭만큼만 떨어져 있고, 바깥쪽은 테두리에 거의 닿는다
+const SIDE_Z = { player: 0.08 + CELL_Z, dealer: -(0.08 + CELL_Z) };
+export const ITEM_SCALE = 1.4; // 칸에 놓인 아이템 크기
+export const RECT = { x: 0, w: 0.26, d: 0.12, z: 0.47 }; // "딜러"/"나" 칸: 양쪽 칸 사이, 테이블 끝
+export const STRIP = { x: 0.3, z: 0, cell: 0.032, n: 8, w: 0.07 }; // 내 오른쪽 칸 바로 위
+export const BOARD_POS = V(0.505, T, 0); // 오른쪽 끝, 탄 막대 옆
+
+/** 아이템 칸의 테이블 위 위치 (slot 0~3 왼쪽 칸, 4~7 오른쪽 칸) */
+export function slotPos(side, slot) {
+  const gx = GRID_X[slot < 4 ? 0 : 1];
+  const c = slot % 4;
+  const col = c % 2;
+  const row = Math.floor(c / 2); // 0 = 가운데 쪽, 1 = 바깥 쪽
+  const z = SIDE_Z[side] + (side === 'player' ? 1 : -1) * (row === 0 ? -CELL_Z / 2 : CELL_Z / 2);
+  return V(gx - CELL_X / 2 + col * CELL_X, T, z);
+}
+export const rectPos = (side) => V(RECT.x, T, side === 'player' ? RECT.z : -RECT.z);
+// 가운데 원 문양의 반지름
+export const CIRCLE_R = RECT.z - RECT.d / 2 - 0.02;
+// 총을 들었을 때 보이는 "딜러"/"나" 글자 크기
+const LABEL = { w: 0.36, d: 0.17 };
+// 총을 들었을 때 누르는 칸: "나" = 내 쪽 네모 칸, "딜러" = 딜러 쪽 네모 칸보다 조금 아래, 원 안쪽
+// (2026-11-12: "나" 글자는 총을 든 시점에서도 잘 보이게 원 안쪽으로 조금 올림)
+export const targetPos = (side) => (side === 'player' ? V(0, T, CIRCLE_R - RECT.d / 2 - 0.04) : V(0, T, -(CIRCLE_R - RECT.d / 2 - 0.03)));
+export const gridCenter = (side) => V(0, T, SIDE_Z[side]);
+export const stripCenter = () => V(STRIP.x, T, STRIP.z);
+
+// ───────── 총이 놓이는 자리 (가운데 사선, 총구는 딜러 쪽 오른쪽 위, 펌프는 오른쪽) ─────────
+const MUZZLE_DIR = V(0.42, 0, -0.91).normalize();
+const GUN_RIGHT = V(-MUZZLE_DIR.z, 0, MUZZLE_DIR.x); // 오른쪽
+const G_Z = MUZZLE_DIR.clone().negate(); // 총의 로컬 z
+const G_Y = GUN_RIGHT.clone().negate(); // 총의 로컬 y (펌프/아래가 오른쪽을 보도록)
+const G_X = new THREE.Vector3().crossVectors(G_Y, G_Z); // 위쪽 (약실 창이 위를 본다)
+export const GUN_REST = {
+  pos: V(-0.03, T + 0.019, 0.01),
+  quat: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(G_X, G_Y, G_Z)),
+};
+
+// 탄 막대가 들어가는 구멍
+// (펠트와 틈이 거의 없게: 평소엔 그냥 테이블에 그려진 그림처럼 보인다)
+const HOLE = { hx: (STRIP.cell * STRIP.n) / 2 + 0.0003, hz: STRIP.w / 2 + 0.0003 };
+// 탄 막대를 둘러싼 큰 직사각형 (펠트 위에 그려진다). 가운데 원은 이 안에는 그리지 않는다
+const STRIP_FRAME = { hx: HOLE.hx + 0.014, hz: HOLE.hz + 0.014 };
+
+function makeFeltTexture() {
+  const ppm = 1200;
+  const W = Math.round(HALF_W * 2 * ppm);
+  const H = Math.round(HALF_D * 2 * ppm);
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const c = cv.getContext('2d');
+  const X = (x) => (x + HALF_W) * ppm;
+  const Y = (z) => (z + HALF_D) * ppm;
+
+  // 바탕: 청록 + 가장자리 어둡게 + 펠트 잡티
+  const grad = c.createRadialGradient(W / 2, H * 0.5, 50, W / 2, H / 2, H * 0.62);
+  grad.addColorStop(0, '#1f6b64');
+  grad.addColorStop(1, '#0c302d');
+  c.fillStyle = grad;
+  c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 18000; i++) {
+    c.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.035)';
+    c.fillRect(Math.random() * W, Math.random() * H, 2, 2);
+  }
+  for (let i = 0; i < 8; i++) {
+    c.fillStyle = 'rgba(0,0,0,0.07)';
+    c.beginPath();
+    c.ellipse(Math.random() * W, Math.random() * H, 60 + Math.random() * 120, 30 + Math.random() * 60, Math.random() * 3, 0, Math.PI * 2);
+    c.fill();
+  }
+  // 핏자국
+  const blood = (x, z, r, n = 12) => {
+    for (let i = 0; i < n; i++) {
+      c.fillStyle = `rgba(${70 + Math.random() * 40},6,8,${0.22 + Math.random() * 0.22})`;
+      c.beginPath();
+      c.arc(X(x) + (Math.random() - 0.5) * r * ppm, Y(z) + (Math.random() - 0.5) * r * ppm, (0.2 + Math.random() * 0.5) * r * ppm * 0.5, 0, Math.PI * 2);
+      c.fill();
+    }
+    for (let i = 0; i < 10; i++) {
+      c.fillStyle = 'rgba(80,6,8,0.4)';
+      c.beginPath();
+      c.arc(X(x) + (Math.random() - 0.5) * r * 3 * ppm, Y(z) + (Math.random() - 0.5) * r * 3 * ppm, 2 + Math.random() * 5, 0, Math.PI * 2);
+      c.fill();
+    }
+  };
+  blood(0.08, -0.3, 0.07);
+  blood(-0.42, 0.06, 0.045, 8);
+  blood(0.05, 0.36, 0.03, 6);
+
+  // 가운데 원 문양 (기능 없음): 아이템 칸을 가로질러 완전한 원으로 이어지고, 탄 막대 직사각형 안만 비워 둔다
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, W, H);
+  c.rect(X(STRIP.x - STRIP_FRAME.hx - 0.012), Y(STRIP.z - STRIP_FRAME.hz - 0.012), (STRIP_FRAME.hx * 2 + 0.024) * ppm, (STRIP_FRAME.hz * 2 + 0.024) * ppm);
+  c.clip('evenodd');
+  c.strokeStyle = 'rgba(238,236,226,0.7)';
+  c.lineWidth = 6;
+  c.beginPath();
+  c.arc(X(0), Y(0), CIRCLE_R * ppm, 0, Math.PI * 2);
+  c.stroke();
+  c.restore();
+
+  // 흰 선: 아이템 칸 (칸을 가득 채우는 2x2) + "딜러"/"나" 칸
+  c.strokeStyle = 'rgba(238,236,226,0.88)';
+  c.lineWidth = 6;
+  c.lineJoin = 'round';
+  const rect = (cx, cz, w, d) => c.strokeRect(X(cx - w / 2), Y(cz - d / 2), w * ppm, d * ppm);
+  for (const side of ['player', 'dealer']) {
+    for (const gx of GRID_X) {
+      rect(gx, SIDE_Z[side], CELL_X * 2, CELL_Z * 2);
+      c.beginPath();
+      c.moveTo(X(gx), Y(SIDE_Z[side] - CELL_Z));
+      c.lineTo(X(gx), Y(SIDE_Z[side] + CELL_Z));
+      c.moveTo(X(gx - CELL_X), Y(SIDE_Z[side]));
+      c.lineTo(X(gx + CELL_X), Y(SIDE_Z[side]));
+      c.stroke();
+    }
+    const rp = rectPos(side);
+    rect(rp.x, rp.z, RECT.w, RECT.d);
+  }
+  // 탄 막대: 큰 직사각형 + 안에 세로 직사각형 8개 (일정한 간격, 가운데 선 없음)
+  c.lineWidth = 6;
+  rect(STRIP.x, STRIP.z, STRIP_FRAME.hx * 2, STRIP_FRAME.hz * 2);
+  c.lineWidth = 4.5;
+  for (let i = 0; i < STRIP.n; i++) {
+    const cx = STRIP.x - (STRIP.cell * STRIP.n) / 2 + STRIP.cell * (i + 0.5);
+    rect(cx, STRIP.z, STRIP.cell * 0.78, STRIP.w * 0.8);
+  }
+
+  // 탄 막대 윗면은 펠트의 같은 자리를 그대로 잘라 쓴다 (이음매가 안 보이게)
+  const plen = STRIP.cell * STRIP.n;
+  const dcv = document.createElement('canvas');
+  dcv.width = Math.round(plen * ppm);
+  dcv.height = Math.round(STRIP.w * ppm);
+  dcv.getContext('2d').drawImage(cv, X(STRIP.x - plen / 2), Y(STRIP.z - STRIP.w / 2), dcv.width, dcv.height, 0, 0, dcv.width, dcv.height);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const dtex = new THREE.CanvasTexture(dcv);
+  dtex.colorSpace = THREE.SRGBColorSpace;
+  return { tex, dtex };
+}
+
+/** 구멍 뚫린 펠트 판 (탄 막대가 아래에서 올라올 수 있게) */
+function makeFeltGeometry() {
+  const s = new THREE.Shape();
+  s.moveTo(-HALF_W, -HALF_D);
+  s.lineTo(HALF_W, -HALF_D);
+  s.lineTo(HALF_W, HALF_D);
+  s.lineTo(-HALF_W, HALF_D);
+  s.closePath();
+  // 모양의 y = -z (판을 눕히면 y 가 -z 가 된다)
+  const h = new THREE.Path();
+  const cx = STRIP.x;
+  const cy = -STRIP.z;
+  h.moveTo(cx - HOLE.hx, cy - HOLE.hz);
+  h.lineTo(cx - HOLE.hx, cy + HOLE.hz);
+  h.lineTo(cx + HOLE.hx, cy + HOLE.hz);
+  h.lineTo(cx + HOLE.hx, cy - HOLE.hz);
+  h.closePath();
+  s.holes.push(h);
+  const geo = new THREE.ShapeGeometry(s);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, (pos.getX(i) + HALF_W) / (HALF_W * 2), (pos.getY(i) + HALF_D) / (HALF_D * 2));
+  }
+  return geo;
+}
+
+function labelTexture(text) {
+  const cv = document.createElement('canvas');
+  cv.width = 512;
+  cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(245,243,235,0.95)';
+  c.font = `bold ${text.length > 1 ? 185 : 200}px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.shadowColor = 'rgba(255,255,255,0.6)';
+  c.shadowBlur = 18;
+  c.fillText(text, 256, 136);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function buildTable(scene) {
+  const group = new THREE.Group();
+  scene.add(group);
+
+  // 펠트
+  const feltTex = makeFeltTexture();
+  const felt = new THREE.Mesh(makeFeltGeometry(), new THREE.MeshStandardMaterial({ map: feltTex.tex, roughness: 0.95 }));
+  felt.rotation.x = -Math.PI / 2;
+  felt.position.y = T;
+  felt.receiveShadow = true;
+  group.add(felt);
+
+  // 얇은 검은 테두리 (가죽 덧댄 고무 느낌)
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.33, metalness: 0.35 });
+  const RW = RIM_W;
+  const RH = 0.032;
+  const rimY = RIM_TOP - RH / 2;
+  const rails = [
+    [HALF_W * 2 + RW * 2, RH, RW, 0, -HALF_D - RW / 2],
+    [HALF_W * 2 + RW * 2, RH, RW, 0, HALF_D + RW / 2],
+    [RW, RH, HALF_D * 2, -HALF_W - RW / 2, 0],
+    [RW, RH, HALF_D * 2, HALF_W + RW / 2, 0],
+  ];
+  for (const [w, h, d, x, z] of rails) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), rimMat);
+    r.position.set(x, rimY, z);
+    r.castShadow = true;
+    r.receiveShadow = true;
+    group.add(r);
+  }
+  // 테이블 몸통(옆판 + 밑판)과 다리
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.7 });
+  const OW = HALF_W * 2 + RW * 2;
+  const OD = HALF_D * 2 + RW * 2;
+  const skirt = [
+    [OW, 0.12, 0.02, 0, -OD / 2 + 0.01],
+    [OW, 0.12, 0.02, 0, OD / 2 - 0.01],
+    [0.02, 0.12, OD, -OW / 2 + 0.01, 0],
+    [0.02, 0.12, OD, OW / 2 - 0.01, 0],
+  ];
+  for (const [w, h, d, x, z] of skirt) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMat);
+    m.position.set(x, T - 0.075, z);
+    group.add(m);
+  }
+  const bottom = new THREE.Mesh(new THREE.BoxGeometry(OW, 0.02, OD), bodyMat);
+  bottom.position.y = T - 0.13;
+  group.add(bottom);
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [a * (OW / 2 - 0.05), b * (OD / 2 - 0.05)])) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, T - 0.14, 0.07), bodyMat);
+    leg.position.set(x, (T - 0.14) / 2, z);
+    group.add(leg);
+  }
+
+  // 장식용 탄피
+  [[-0.11, -0.3, 'live', 1.2], [0.1, 0.33, 'blank', 2.4]].forEach(([x, z, t, ry]) => {
+    const s = makeShell(t);
+    s.rotation.set(0, ry, Math.PI / 2);
+    s.position.set(x, T + 0.012, z);
+    group.add(s);
+  });
+
+  // ───────── 탄 공개 막대: 축에 고정된 채 제자리에서 휙 뒤집힌다 ─────────
+  const plen = STRIP.cell * STRIP.n;
+  const well = new THREE.Mesh(
+    new THREE.BoxGeometry(HOLE.hx * 2, 0.11, HOLE.hz * 2),
+    new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, side: THREE.BackSide }),
+  );
+  well.position.set(STRIP.x, T - 0.055, STRIP.z);
+  group.add(well);
+
+  const drum = new THREE.Group();
+  const DRUM_Y = T - 0.0055;
+  drum.position.set(STRIP.x, DRUM_Y, STRIP.z);
+  const dbody = new THREE.Mesh(new THREE.BoxGeometry(plen, 0.011, STRIP.w), new THREE.MeshStandardMaterial({ color: 0x1a1a1e, metalness: 0.6, roughness: 0.4 }));
+  const dtop = new THREE.Mesh(new THREE.PlaneGeometry(plen, STRIP.w), new THREE.MeshStandardMaterial({ map: feltTex.dtex, roughness: 0.95 }));
+  dtop.rotation.x = -Math.PI / 2;
+  dtop.position.y = 0.0057;
+  dtop.receiveShadow = true;
+  const dbottom = new THREE.Mesh(new THREE.PlaneGeometry(plen, STRIP.w), new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.7, roughness: 0.35 }));
+  dbottom.rotation.x = Math.PI / 2;
+  dbottom.position.y = -0.0057;
+  // 가로축 (막대 양 끝 축)
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, plen + 0.02, 10), new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 1, roughness: 0.3 }));
+  axle.rotation.z = Math.PI / 2;
+  drum.add(dbody, dtop, dbottom, axle);
+  const under = new THREE.Group(); // 막대 밑면에 붙은 탄들
+  drum.add(under);
+  group.add(drum);
+
+  const qTex = labelTexture('?');
+  const setDrumShells = (types) => {
+    under.clear();
+    for (let i = 0; i < STRIP.n; i++) {
+      const x = -plen / 2 + STRIP.cell * (i + 0.5);
+      const sock = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.002, 0.058), new THREE.MeshStandardMaterial({ color: 0x0c0c0e }));
+      sock.position.set(x, -0.0065, 0);
+      under.add(sock);
+      const t = types === 'hidden' ? 'hidden' : types[i];
+      if (t === 'hidden') {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.016, 0.05), new THREE.MeshStandardMaterial({ color: 0x2c2c33, roughness: 0.6 }));
+        cap.position.set(x, -0.014, 0);
+        const q = new THREE.Mesh(new THREE.PlaneGeometry(0.026, 0.026), new THREE.MeshBasicMaterial({ map: qTex, transparent: true }));
+        q.rotation.x = Math.PI / 2;
+        q.position.set(x, -0.0225, 0);
+        under.add(cap, q);
+      } else if (t) {
+        const s = makeShell(t);
+        // 탄을 앞뒤(z)로 눕히고, 탄두(금속 부분)는 내 쪽
+        s.rotation.x = Math.PI / 2;
+        s.position.set(x, -0.018, -0.029);
+        under.add(s);
+      }
+    }
+  };
+
+  /** 막대가 축에 고정된 채 제자리에서 "삭" 뒤집혀 탄을 보여주고, hold 동안 기다렸다가 다시 "삭" 덮는다 */
+  const FLIP_MS = 200;
+  const flipStrip = async (types, { onWhirr, onClack, hold } = {}) => {
+    setDrumShells(types);
+    onWhirr?.();
+    await animate(FLIP_MS, (k) => (drum.rotation.x = Math.PI * k), ease.inOut);
+    onClack?.();
+    await hold?.();
+    onWhirr?.();
+    await animate(FLIP_MS, (k) => (drum.rotation.x = Math.PI * (1 - k)), ease.inOut);
+    onClack?.();
+    drum.rotation.x = 0;
+  };
+
+  // ───────── LED 전광판: 오른쪽 가장자리에서 테이블 가운데를 바라본다 ─────────
+  const led = new Led();
+  const board = new THREE.Group();
+  board.position.copy(BOARD_POS);
+  board.lookAt(V(0, T, BOARD_POS.z)); // +z(화면) 가 가운데(-x)를 향한다
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1f, metalness: 0.6, roughness: 0.45 });
+  const tilt = new THREE.Group();
+  tilt.position.y = 0.062;
+  tilt.rotation.x = -0.32; // 살짝 위를 본다
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.045), housingMat);
+  housing.castShadow = true;
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.166, 0.076, 0.003), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.8 }));
+  bezel.position.z = 0.0235;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.156, 0.068), new THREE.MeshBasicMaterial({ map: led.texture, toneMapped: false }));
+  screen.position.z = 0.0262;
+  tilt.add(housing, bezel, screen);
+  for (const x of [-0.081, 0.081]) {
+    const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.003, 8), new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 1 }));
+    sc.rotation.x = Math.PI / 2;
+    sc.position.set(x, 0.037, 0.0245);
+    tilt.add(sc);
+  }
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.05), housingMat);
+  foot.position.y = 0.015;
+  board.add(tilt, foot);
+  const boardLight = new THREE.PointLight(0x40ff70, 0.12, 0.4, 2);
+  boardLight.position.set(0, 0.06, 0.08);
+  board.add(boardLight);
+  group.add(board);
+  board.updateMatrixWorld(true);
+  const screenWorld = screen.getWorldPosition(new THREE.Vector3());
+  const screenNormal = V(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()));
+
+  // ───────── "딜러" / "나" 글씨 (총을 들었을 때만) ─────────
+  const labels = {};
+  const pickRects = {};
+  for (const [side, text] of [['dealer', '딜러'], ['player', '나']]) {
+    const m = new THREE.Mesh(
+      // 2026-11-12: 글자를 더 크게
+      new THREE.PlaneGeometry(LABEL.w, LABEL.d),
+      new THREE.MeshBasicMaterial({ map: labelTexture(text), transparent: true, opacity: 0, depthWrite: false }),
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.copy(targetPos(side)).add(V(0, 0.001, 0));
+    group.add(m);
+    labels[side] = m;
+    // 누르는 칸도 더 크게 (글자보다 넉넉히)
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(LABEL.w * 1.25, LABEL.d * 1.45), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.rotation.x = -Math.PI / 2;
+    hit.position.copy(targetPos(side)).add(V(0, 0.002, 0));
+    hit.userData.pick = { type: 'rect', target: side === 'dealer' ? 'opponent' : 'self' };
+    hit.visible = false;
+    group.add(hit);
+    pickRects[side] = hit;
+  }
+  const showLabels = (on) => {
+    for (const side of ['dealer', 'player']) {
+      const mat = labels[side].material;
+      const from = mat.opacity;
+      animate(250, (k) => (mat.opacity = from + ((on ? 1 : 0) - from) * k));
+      pickRects[side].visible = on;
+    }
+  };
+
+  return {
+    group,
+    led,
+    screenWorld,
+    screenNormal,
+    stripCenter: stripCenter(),
+    flipStrip,
+    showLabels,
+    pickRects: [pickRects.dealer, pickRects.player],
+  };
+}
+
+export { wait };

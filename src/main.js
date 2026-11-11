@@ -1,0 +1,411 @@
+// 시작점: 엔진(규칙) + 무대(3D) + 소리 + HUD + 감독(연출)을 연결한다.
+// 조작은 3D 테이블을 직접 누른다: 아이템 → 설명창 → [사용], 샷건 → 들기 → "딜러"/"나" 칸 누르기.
+import './style.css';
+import { Game } from './engine/game.js';
+import { decideDealerAction, runDealerAction } from './engine/dealerAi.js';
+import { Stage } from './scene/stage.js';
+import { SPEED, cancelAll, getEpoch } from './scene/anim.js';
+import { Sound } from './audio/sound.js';
+import { Hud, FREE_VIEWS } from './ui/hud.js';
+import { Director } from './director.js';
+import { ITEMS } from './engine/items.js';
+
+// 휴대폰: 두 손가락 줌·더블탭 확대·당겨서 새로고침을 막는다 (iOS 사파리는 viewport 설정을 무시하므로 직접 막음)
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+
+const stage = new Stage(document.getElementById('scene'));
+const sound = new Sound();
+
+let game = null;
+// idle: 내 차례에 입력 대기 / gun: 총을 든 상태 / select: 아드레날린·변환기 대상 고르기 / busy: 연출 중
+let mode = 'busy';
+let selectHandler = null;
+let introDone = false;
+let testMode = false;
+
+// 테스트 모드: 모든 아이템을 써 볼 수 있게 칸을 채운다 (딜러 칸은 아드레날린으로 빼앗아 볼 아이템)
+const TEST_PLAYER = ['magnifier', 'saw', 'inverter', 'adrenaline', 'converter', 'phone', 'cuffs', 'beer'];
+const TEST_DEALER = ['cigarette', 'pill', 'magnifier', 'saw', 'beer', 'inverter', 'phone', 'cuffs'];
+
+const hud = new Hud(document.getElementById('hud'), {
+  onStart: async (test) => {
+    testMode = !!test;
+    hud.showTestPanel(testMode);
+    await sound.init();
+    startGame();
+  },
+  onSpeed: (v) => (SPEED.value = v),
+  onTestReset: () => testReset(),
+  onTestItem: (side, id) => (side === 'player' ? testPlayerItem(id) : testDealerItem(id)),
+  onTestShoot: (side, target) => testShoot(side, target),
+  onTestReload: () => testReload(),
+  onHold: (name, on) => director.setHold(name, on),
+  onHoldRelease: () => director.releaseHold(),
+  onFreeCam: (on) => freeCamToggle(on),
+  onFreeCamSave: (name) => freeCamSave(name),
+  onFreeCamGo: (name) => stage.freeCam.jumpTo(stage.view(name)),
+  onFreeCamClear: (name) => freeCamClear(name),
+  onFreeCamCopy: () => freeCamCopy(),
+});
+const director = new Director(stage, sound, hud);
+hud.showStart();
+
+function updateDev() {
+  hud.dev(game ? director.devInfo(game) : null);
+}
+
+/** 이벤트 묶음을 하나씩 연출한다 */
+async function playBatch(events) {
+  mode = 'busy';
+  const ep = getEpoch();
+  for (const e of events) {
+    await director.play(e, game);
+    if (getEpoch() !== ep) return; // 테스트 [초기화]로 멈췄다
+    if (['damage', 'heal', 'reload', 'shot', 'eject', 'reveal', 'roundStart'].includes(e.type)) updateDev();
+  }
+  if (getEpoch() !== ep) return;
+  if (sound.mood !== 'normal') sound.setMood('normal');
+  stage.vignette(null);
+  stage.syncSlots(game);
+  updateDev();
+  if (game.phase !== 'playing') {
+    hud.showRoundOver(game, { onContinue: continueRound, onNewGame: newGame });
+    return;
+  }
+  if (game.turn === 'dealer') {
+    if (testMode) {
+      // 테스트 모드: 딜러는 패널 버튼으로만 움직인다 → 바로 내 차례로 돌려놓는다
+      game.debugSetTurn('player');
+      await director.play({ type: 'turn', side: 'player' }, game);
+    } else {
+      await runDealer();
+      return;
+    }
+  }
+  await director.goHome(500);
+  mode = 'idle';
+}
+
+async function runDealer() {
+  mode = 'busy';
+  const ep = getEpoch();
+  await director.dealerThink(game);
+  if (getEpoch() !== ep) return;
+  await playBatch(runDealerAction(game, decideDealerAction(game)));
+}
+
+const myTurn = () => game && game.phase === 'playing' && game.turn === 'player';
+
+// ───────── 3D 화면 터치 ─────────
+let down = null;
+stage.canvas.addEventListener('pointerdown', (ev) => (down = { x: ev.clientX, y: ev.clientY }));
+stage.canvas.addEventListener('pointerup', (ev) => {
+  if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 12) return;
+  down = null;
+  if (hud.modalOpen()) return;
+  onTap(stage.pick(ev.clientX, ev.clientY));
+});
+
+function onTap(hit) {
+  if (!hit || !myTurn()) return;
+  if (mode === 'idle') {
+    if (hit.type === 'gun') pickGun();
+    else if (hit.type === 'item') showItem(hit.side, hit.slot);
+  } else if (mode === 'gun') {
+    if (hit.type === 'rect') shoot(hit.target);
+    else if (hit.type === 'gun') putGunDown();
+  } else if (mode === 'select' && hit.type === 'item') {
+    selectHandler?.(hit);
+  }
+}
+
+function showItem(side, slot) {
+  const id = game.items[side][slot];
+  if (!id) return;
+  if (side === 'dealer') {
+    hud.showItem(id, { owner: 'dealer' });
+    return;
+  }
+  hud.showItem(id, { owner: 'player', check: game.canUseItem('player', slot), onUse: () => useItem(slot) });
+}
+
+async function pickGun() {
+  mode = 'busy';
+  await director.playerPickGun();
+  mode = 'gun';
+  hud.banner('누구를 쏠까요? 테이블의 [딜러] 또는 [나] 칸을 누르세요', '내려놓기', putGunDown);
+}
+
+async function putGunDown() {
+  if (mode !== 'gun') return;
+  mode = 'busy';
+  hud.hideBanner();
+  await director.playerPutGunDown();
+  mode = 'idle';
+}
+
+async function shoot(target) {
+  mode = 'busy';
+  hud.hideBanner();
+  await playBatch(game.shoot('player', target));
+}
+
+/** 내 칸이나 딜러 칸 중 하나를 고를 때까지 기다린다 */
+function chooseSlot(side, allowed, text) {
+  stage.highlightSlots(side, allowed);
+  hud.banner(text);
+  mode = 'select';
+  return new Promise((resolve) => {
+    selectHandler = (hit) => {
+      if (hit.side !== side || !allowed.includes(hit.slot)) return;
+      selectHandler = null;
+      mode = 'busy';
+      stage.clearHighlights();
+      hud.hideBanner();
+      resolve(hit.slot);
+    };
+  });
+}
+
+async function useItem(slot) {
+  if (mode !== 'idle' || !myTurn() || !game.canUseItem('player', slot).ok) return;
+  mode = 'busy';
+  const id = game.items.player[slot];
+  if (id === 'adrenaline') {
+    await director.playerAdrenalineIntro(slot);
+    const targetIndex = await chooseSlot('dealer', game.stealableIndices('player'), '💉 빼앗을 딜러의 아이템을 누르세요');
+    director.skipNext.add('itemUsedadrenaline');
+    await playBatch(game.useItem('player', slot, { targetIndex }));
+  } else if (id === 'converter') {
+    await director.playerConverterIntro(slot);
+    const targetIndex = await chooseSlot('player', game.convertibleIndices('player', slot), '🖊️ 바꿀 내 아이템을 누르세요');
+    director.skipNext.add('itemUsedconverter');
+    await playBatch(game.useItem('player', slot, { targetIndex }));
+  } else {
+    await playBatch(game.useItem('player', slot));
+  }
+}
+
+// ───────── 게임 진행 ─────────
+async function continueRound() {
+  await playBatch(game.continueAfterRound());
+}
+
+async function newGame() {
+  await stage.fade(1, 500);
+  stage.resetAll({ keepDealer: true });
+  director.reset();
+  director.dead = true; // 첫 라운드 시작 때 화면을 다시 밝힌다
+  beginGame();
+}
+
+async function startGame() {
+  director.reset();
+  hud.clearLog();
+  stage.resetAll();
+  if (testMode) {
+    // 테스트 모드: 입장 연출 없이 바로 앉는다
+    const sit = stage.view('sit');
+    stage.camPos.copy(sit.pos);
+    stage.camLook.copy(sit.look);
+    stage.gazeAtPlayer();
+    await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
+  } else if (!introDone) {
+    introDone = true;
+    await stage.intro(sound);
+  }
+  beginGame();
+}
+
+function beginGame() {
+  game = new Game();
+  // 개발용: 주소 끝에 ?give=magnifier,adrenaline 처럼 붙이면 그 아이템을 들고 시작 (npm run dev 에서만)
+  const give = new URLSearchParams(location.search).get('give');
+  const events = game.log.slice();
+  if (testMode) {
+    game.debugSetItems('player', TEST_PLAYER);
+    game.debugSetItems('dealer', TEST_DEALER);
+    const reload = events.find((e) => e.type === 'reload');
+    reload.itemsGiven = {
+      player: TEST_PLAYER.map((id, slot) => ({ slot, id })),
+      dealer: TEST_DEALER.map((id, slot) => ({ slot, id })),
+    };
+  } else if (import.meta.env.DEV && give) {
+    const extra = give.split(',').filter((id) => id in ITEMS);
+    for (const id of extra) {
+      const i = game.items.player.findIndex((x) => !x);
+      if (i < 0) break;
+      game.items.player[i] = id;
+      const reload = events.find((e) => e.type === 'reload');
+      reload.itemsGiven.player.push({ slot: i, id });
+    }
+  }
+  playBatch(events);
+}
+
+// ───────── 테스트 모드 ─────────
+/** [초기화]: 하던 연출·행동을 그 자리에서 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채워 내 차례로 */
+function testReset() {
+  if (!testMode || !game) return;
+  cancelAll(); // 진행 중인 애니메이션/대기를 모두 끊는다 (그 연출 코드는 거기서 멈춘다)
+  selectHandler = null;
+  hud.closeModal();
+  hud.hideBanner();
+  // 무대: 물건·효과·시선·딜러 자세를 처음 상태로
+  stage.resetAll({ keepDealer: true });
+  stage.showDealerNow();
+  stage.gazeAtPlayer();
+  stage.fx.fade.style.opacity = '0';
+  sound.mute(false);
+  sound.setMood('normal');
+  // 규칙: 같은 라운드에서 새로 장전 + 아이템 가득 + 체력 최대 + 상태 해제
+  game.debugClearStatus();
+  const events = game.debugFreshLoad(TEST_PLAYER, TEST_DEALER);
+  const reload = events.find((e) => e.type === 'reload');
+  director.resetForTest(game, reload);
+  stage.syncSlots(game);
+  hud.caption(
+    `🧪 초기화 — ${reload.live != null ? `실탄 ${reload.live}, 공포탄 ${reload.blank}` : `${reload.total}발`} 장전, 아이템·체력 가득`,
+    'system',
+  );
+  updateDev();
+  mode = 'idle';
+}
+const testReady = () => testMode && mode === 'idle' && myTurn() && !hud.modalOpen();
+/** side 의 칸에 그 아이템이 없으면 빈 칸(없으면 첫 칸)에 놓고, 칸 번호를 돌려준다 */
+async function testEnsureItem(side, id) {
+  let slot = game.items[side].indexOf(id);
+  if (slot >= 0) return slot;
+  slot = game.items[side].findIndex((x) => !x);
+  if (slot < 0) slot = 0;
+  game.debugSetItem(side, slot, id);
+  await refillSlots();
+  return slot;
+}
+/** 내 아이템 버튼: 내가 그 아이템을 바로 쓴다 (칸에 없으면 먼저 놓는다) */
+async function testPlayerItem(id) {
+  if (!testReady()) return;
+  mode = 'busy';
+  const slot = await testEnsureItem('player', id);
+  const check = game.canUseItem('player', slot);
+  mode = 'idle';
+  if (!check.ok) {
+    hud.caption(`🧪 ${check.reason}`, 'system');
+    return;
+  }
+  await useItem(slot);
+}
+/** 딜러 아이템 버튼: 딜러가 그 아이템을 쓴다 */
+async function testDealerItem(id) {
+  if (!testReady()) return;
+  mode = 'busy';
+  const slot = await testEnsureItem('dealer', id);
+  game.debugSetTurn('dealer');
+  let targetIndex;
+  if (id === 'adrenaline') targetIndex = game.stealableIndices('dealer')[0];
+  if (id === 'converter') targetIndex = game.convertibleIndices('dealer', slot)[0];
+  const check = game.canUseItem('dealer', slot, { targetIndex });
+  if (!check.ok) {
+    game.debugSetTurn('player');
+    hud.caption(`🧪 딜러: ${check.reason}`, 'system');
+    mode = 'idle';
+    return;
+  }
+  director.home = 'sit';
+  await stage.look('sit', 500);
+  await playBatch(game.useItem('dealer', slot, { targetIndex }));
+}
+/** 쏘기 버튼 */
+async function testShoot(side, target) {
+  if (!testReady()) return;
+  mode = 'busy';
+  if (side === 'player') {
+    await director.playerPickGun();
+    await playBatch(game.shoot('player', target));
+    return;
+  }
+  game.debugSetTurn('dealer');
+  director.home = 'sit';
+  await director.dealerThink(game);
+  await playBatch(game.shoot('dealer', target));
+}
+/** 다시 장전 */
+async function testReload() {
+  if (!testReady()) return;
+  await playBatch(game.debugReload());
+}
+async function refillSlots() {
+  const jobs = [];
+  for (const side of ['player', 'dealer']) {
+    game.items[side].forEach((id, i) => {
+      const cur = stage.slots[side][i]?.userData.itemId ?? null;
+      if (id !== cur) jobs.push(id ? stage.spawnSlotItem(side, i, id) : Promise.resolve(stage.setSlotItem(side, i, null)));
+    });
+  }
+  if (jobs.length) sound.insert();
+  await Promise.all(jobs);
+}
+
+// ───────── 자유 카메라 (테스트 모드) ─────────
+// 켜면 지금 화면에서 시작해 마음대로 움직인다. 💾 = 지금 각도를 그 시점으로 저장 → 게임에 바로 적용.
+// 저장한 시점은 새로고침하면 사라진다 (좌표를 복사해서 보내 주면 코드에 고정).
+let fcTimer = null;
+const f3 = (n) => n.toFixed(3);
+const vec = (v) => `(${f3(v.x)}, ${f3(v.y)}, ${f3(v.z)})`;
+const viewText = (v) => `pos${vec(v.pos)} look${vec(v.look)}`;
+
+function freeCamToggle(on) {
+  const fc = stage.freeCam;
+  clearInterval(fcTimer);
+  if (!on) {
+    fc.disable();
+    return;
+  }
+  fc.enable();
+  hud.freeCamViews(Object.keys(stage.viewOverrides));
+  freeCamRefreshSaved();
+  fcTimer = setInterval(() => hud.freeCamNow(`지금\n${viewText(fc.currentView())}`), 120);
+}
+function freeCamSave(name) {
+  stage.setViewOverride(name, stage.freeCam.currentView());
+  hud.freeCamViews(Object.keys(stage.viewOverrides));
+  freeCamRefreshSaved();
+  const label = FREE_VIEWS.find(([n]) => n === name)?.[1] ?? name;
+  hud.caption(`🎥 [${label}] 시점 저장 — 게임에 바로 적용됨`, 'system');
+}
+function freeCamClear(name) {
+  stage.setViewOverride(name, null);
+  hud.freeCamViews(Object.keys(stage.viewOverrides));
+  freeCamRefreshSaved();
+}
+function freeCamSavedText() {
+  const names = FREE_VIEWS.filter(([n]) => stage.viewOverrides[n]);
+  if (!names.length) return '';
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const head = `[자유 카메라 시점] 화면 ${w}x${h} (${stage.portrait ? '세로' : '가로'})`;
+  return [head, ...names.map(([n, label]) => `${label} (${n}): ${viewText(stage.viewOverrides[n])}`)].join('\n');
+}
+function freeCamRefreshSaved() {
+  hud.freeCamSaved(freeCamSavedText());
+}
+async function freeCamCopy() {
+  const text = freeCamSavedText();
+  if (!text) {
+    hud.caption('🎥 아직 저장한 시점이 없다', 'system');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    hud.caption('🎥 좌표를 복사했다 — 채팅에 붙여 넣어 보내 주세요', 'system');
+  } catch {
+    hud.caption('🎥 자동 복사 실패 — 아래 글자를 드래그해서 복사하세요', 'system');
+  }
+}
+
+// 개발 확인용 (브라우저 콘솔/자동 테스트에서 상태 보기)
+if (import.meta.env.DEV) window.__dbg = { stage, director, get game() { return game; }, get mode() { return mode; } };

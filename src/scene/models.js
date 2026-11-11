@@ -1,0 +1,929 @@
+// 3D 모델: 외부 파일 없이 기본 도형으로 만든다. (나중에 직접 만든 모델로 교체할 자리)
+// 아이템 모델은 "세운 상태"로 만들고, userData.restRot 으로 테이블에 눕힌다.
+import * as THREE from 'three';
+import { animate } from './anim.js';
+
+export const TABLE_Y = 0.825; // 테이블(펠트) 윗면 높이
+
+const M = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, ...opts });
+const glow = (color, intensity = 2) =>
+  new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: intensity });
+
+function mesh(geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+// ───────── 탄 (세로로 선 상태, 바닥이 y=0) ─────────
+export const SHELL_COLORS = { live: 0xc8201f, blank: 0x2a62d6, unknown: 0x4a4a52 };
+
+export function makeShell(type = 'unknown') {
+  const g = new THREE.Group();
+  const bodyMat = M(SHELL_COLORS[type], { roughness: 0.4, emissive: SHELL_COLORS[type], emissiveIntensity: 0.12 });
+  g.add(mesh(new THREE.CylinderGeometry(0.0115, 0.0115, 0.046, 14), bodyMat, 0, 0.035, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.012, 14), M(0xc9a24a, { metalness: 0.85, roughness: 0.3 }), 0, 0.006, 0));
+  g.userData.setType = (t) => {
+    bodyMat.color.setHex(SHELL_COLORS[t]);
+    bodyMat.emissive.setHex(SHELL_COLORS[t]);
+  };
+  g.userData.bodyMat = bodyMat;
+  return g;
+}
+
+// ───────── 산탄총 (총구 -z, 바깥 그룹에서 0.75배) ─────────
+export function makeGun() {
+  const outer = new THREE.Group();
+  const g = new THREE.Group();
+  g.scale.setScalar(0.75);
+  outer.add(g);
+
+  const metal = M(0x26262b, { metalness: 0.85, roughness: 0.38 });
+  const barrelMat = M(0x26262b, { metalness: 0.85, roughness: 0.32 });
+  const wood = M(0x4e2c1b, { roughness: 0.7 });
+  const dark = M(0x050505, { roughness: 0.9 });
+
+  g.add(mesh(new THREE.BoxGeometry(0.05, 0.075, 0.2), metal));
+  // 총열/탄창 관은 톱으로 잘리는 자리(CUT_Z, 펌프 바로 앞)에서 앞뒤 두 조각. 앞 조각은 복구 연출용으로 재질을 따로 둔다
+  const CUT_Z = -0.36;
+  const frontMat = barrelMat.clone();
+  const frontTubeMat = metal.clone();
+  const BACK = { z1: -0.1 };
+  const barrel = mesh(new THREE.CylinderGeometry(0.015, 0.015, BACK.z1 - CUT_Z, 16), barrelMat, 0, 0.02, (BACK.z1 + CUT_Z) / 2);
+  barrel.rotation.x = Math.PI / 2;
+  const FRONT = { len: 0.6 + CUT_Z, z0: CUT_Z };
+  const tip = mesh(new THREE.CylinderGeometry(0.015, 0.015, FRONT.len, 16), frontMat, 0, 0.02, FRONT.z0 - FRONT.len / 2);
+  tip.rotation.x = Math.PI / 2;
+  const tube = mesh(new THREE.CylinderGeometry(0.012, 0.012, BACK.z1 - CUT_Z, 12), metal, 0, -0.014, (BACK.z1 + CUT_Z) / 2);
+  tube.rotation.x = Math.PI / 2;
+  const TUBE_FRONT = { len: 0.44 + CUT_Z, z0: CUT_Z };
+  const tubeTip = mesh(new THREE.CylinderGeometry(0.012, 0.012, TUBE_FRONT.len, 12), frontTubeMat, 0, -0.014, TUBE_FRONT.z0 - TUBE_FRONT.len / 2);
+  tubeTip.rotation.x = Math.PI / 2;
+  const pump = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 14), wood, 0, -0.014, -0.22);
+  pump.rotation.x = Math.PI / 2;
+  // 개머리판: 뒤로 갈수록 아래로 처진다 (어깨에 대는 쪽이 아래)
+  const stock = mesh(new THREE.BoxGeometry(0.045, 0.085, 0.3), wood, 0, -0.07, 0.25);
+  stock.rotation.x = 0.28;
+  const grip = mesh(new THREE.BoxGeometry(0.035, 0.07, 0.04), wood, 0, -0.07, 0.1);
+  grip.rotation.x = 0.35;
+  const guard = mesh(new THREE.TorusGeometry(0.02, 0.004, 6, 12, Math.PI), metal, 0, -0.045, 0.04);
+  guard.rotation.set(0, Math.PI / 2, Math.PI);
+  const port = mesh(new THREE.BoxGeometry(0.003, 0.035, 0.075), dark, 0.026, 0.008, -0.03);
+  g.add(barrel, tip, tube, tubeTip, pump, stock, grip, guard, port);
+
+  // 약실 속 탄: 옆구리 창(port)으로 보인다. 돋보기 연출 때만 보임
+  const chamber = makeShell('unknown');
+  chamber.rotation.x = -Math.PI / 2; // 탄 바닥(금속)이 개머리판 쪽
+  chamber.position.set(0.027, 0.008, -0.002); // 약실 창(port) 한가운데에 탄 몸통이 온다
+  chamber.visible = false;
+  g.add(chamber);
+
+  // 총구 + 섬광 + 총구 구멍
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.02, -0.62);
+  const flashMesh = new THREE.Mesh(
+    new THREE.ConeGeometry(0.05, 0.16, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95 }),
+  );
+  flashMesh.rotation.x = -Math.PI / 2;
+  flashMesh.position.z = -0.08;
+  flashMesh.visible = false;
+  muzzle.add(flashMesh);
+  const flashLight = new THREE.PointLight(0xffb050, 0, 4, 2);
+  muzzle.add(flashLight);
+  const bore = new THREE.Mesh(new THREE.CircleGeometry(0.011, 16), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  bore.rotation.y = Math.PI;
+  bore.position.z = 0.019;
+  muzzle.add(bore);
+  g.add(muzzle);
+
+  outer.userData = {
+    inner: g,
+    pump,
+    port,
+    chamber,
+    muzzle,
+    flashMesh,
+    flashLight,
+    barrelMat,
+    tip,
+    /** 약실 창 한가운데 (바깥 그룹 기준) */
+    chamberCenter: new THREE.Vector3(0.027, 0.008, -0.031).multiplyScalar(0.75),
+    /** 톱으로 잘리는 자리 (바깥 그룹 기준) */
+    cutLocal: new THREE.Vector3(0, 0.02, CUT_Z).multiplyScalar(0.75),
+    /** 잘려 나가는 조각의 크기 (바깥 그룹 기준) */
+    cutPiece: { barrelLen: FRONT.len * 0.75, tubeLen: TUBE_FRONT.len * 0.75, z0: CUT_Z * 0.75 },
+    /** 톱으로 잘린 상태: 펌프 앞으로 조금만 남긴다 */
+    setCut(cut) {
+      for (const [m, f, y] of [[tip, FRONT, 0.02], [tubeTip, TUBE_FRONT, -0.014]]) {
+        m.visible = !cut;
+        m.scale.y = 1;
+        m.position.set(0, y, f.z0 - f.len / 2);
+      }
+      for (const mat of [frontMat, frontTubeMat]) {
+        mat.opacity = 1;
+        mat.transparent = false;
+        mat.depthWrite = true;
+      }
+      muzzle.position.z = cut ? CUT_Z : -0.62;
+    },
+    /** 잘린 총열 복구: 투명도 0 에서 총열 전체가 제자리에 스르륵 나타난다 (자라나지 않는다). k: 0 → 1 */
+    setRestore(k) {
+      for (const [m, f, y] of [[tip, FRONT, 0.02], [tubeTip, TUBE_FRONT, -0.014]]) {
+        m.visible = true;
+        m.scale.y = 1;
+        // 앞쪽에서 아주 조금 미끄러져 들어오며 맞물린다
+        m.position.set(0, y, f.z0 - f.len / 2 - 0.012 * (1 - k));
+      }
+      const op = k;
+      for (const mat of [frontMat, frontTubeMat]) {
+        mat.transparent = op < 1;
+        mat.opacity = op;
+        mat.depthWrite = op >= 1;
+      }
+      if (k >= 1) muzzle.position.z = -0.62;
+    },
+  };
+  return outer;
+}
+
+// ───────── 아이템 ─────────
+
+function makeMagnifier() {
+  const g = new THREE.Group();
+  const brass = M(0xb08d4a, { metalness: 0.9, roughness: 0.28 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd6eeff,
+    transparent: true,
+    opacity: 0.4,
+    roughness: 0.05,
+    side: THREE.DoubleSide,
+  });
+  const cy = 0.042;
+  g.add(mesh(new THREE.CylinderGeometry(0.0075, 0.009, 0.07, 12), M(0x2b1a10, { roughness: 0.5 }), 0, -0.028, 0));
+  const lower = mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 18, Math.PI), brass, 0, cy, 0);
+  lower.rotation.z = Math.PI;
+  const lowerGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 20, Math.PI, Math.PI), glassMat);
+  lowerGlass.position.y = cy;
+  g.add(lower, lowerGlass);
+
+  const upper = new THREE.Group();
+  upper.add(mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 18, Math.PI), brass, 0, cy, 0));
+  const upperGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 20, 0, Math.PI), glassMat);
+  upperGlass.position.y = cy;
+  upper.add(upperGlass);
+  g.add(upper);
+
+  // 깨진 뒤 드러나는 뾰족한 유리
+  const spikes = new THREE.Group();
+  const shardMat = glassMat.clone();
+  shardMat.opacity = 0.7;
+  for (let i = 0; i < 7; i++) {
+    const h = 0.008 + Math.random() * 0.014;
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.0045, h, 3), shardMat);
+    c.position.set(-0.03 + i * 0.01, cy + h / 2, 0);
+    c.rotation.z = (Math.random() - 0.5) * 0.6;
+    spikes.add(c);
+  }
+  spikes.visible = false;
+  g.add(spikes);
+
+  g.userData = {
+    restRot: [-Math.PI / 2, 0, 0],
+    restY: 0.006,
+    upper,
+    spikes,
+    /** 동그란 렌즈 절반이 떨어져 나간다. 떨어진 조각을 돌려준다 */
+    breakOff() {
+      spikes.visible = true;
+      g.updateMatrixWorld();
+      const piece = upper;
+      return piece;
+    },
+  };
+  return g;
+}
+
+function makeCuffs() {
+  // 진짜 수갑처럼: 고정된 반원 틀 + 경첩으로 열리고 닫히는 톱니 팔 + 잠금 상자. 두 고리 사이를 사슬이 잇는다.
+  // 고리의 축은 z, 두 고리는 x 방향으로 벌어져 있다. userData.setOpen(i, k): i 번째 고리의 팔을 k(0 닫힘 ~ 1 열림)만큼 연다
+  const g = new THREE.Group();
+  const steel = M(0xa7a7ae, { metalness: 0.95, roughness: 0.25 });
+  const dark = M(0x5c5c63, { metalness: 0.9, roughness: 0.35 });
+  const R = 0.0165;
+  const TUBE = 0.0034;
+  const D = THREE.MathUtils.degToRad;
+  const pivots = [];
+  const makeOne = () => {
+    const c = new THREE.Group();
+    // 고정 틀: 30° → 200°
+    const frame = mesh(new THREE.TorusGeometry(R, TUBE, 8, 20, D(170)), steel);
+    frame.rotation.z = D(30);
+    c.add(frame);
+    // 잠금 상자 (팔이 들어가 물리는 곳, 사슬 쪽)
+    c.add(mesh(new THREE.BoxGeometry(0.011, 0.017, 0.009), dark, R * Math.cos(D(14)), R * Math.sin(D(14)), 0));
+    // 경첩 + 열리는 팔 (200° → 352°), 바깥에 톱니
+    const pivot = new THREE.Group();
+    pivot.position.set(R * Math.cos(D(200)), R * Math.sin(D(200)), 0);
+    const arm = new THREE.Group();
+    arm.position.copy(pivot.position).negate();
+    const armArc = mesh(new THREE.TorusGeometry(R, TUBE * 0.85, 8, 20, D(152)), steel);
+    armArc.rotation.z = D(200);
+    arm.add(armArc);
+    for (let i = 0; i < 6; i++) {
+      const a = D(215 + i * 22);
+      const t = mesh(new THREE.ConeGeometry(0.0018, 0.0032, 4), steel, (R + 0.003) * Math.cos(a), (R + 0.003) * Math.sin(a), 0);
+      t.rotation.z = a - Math.PI / 2;
+      arm.add(t);
+    }
+    pivot.add(arm);
+    c.add(pivot);
+    c.add(mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.01, 10), dark, pivot.position.x, pivot.position.y, 0).rotateX(Math.PI / 2));
+    pivots.push(pivot);
+    return c;
+  };
+  const left = makeOne();
+  left.position.x = -0.047;
+  const right = makeOne();
+  right.position.x = 0.047;
+  right.rotation.y = Math.PI; // 좌우 대칭 (잠금 상자가 서로 사슬 쪽)
+  g.add(left, right);
+  // 사슬: 두 잠금 상자 사이
+  for (let i = 0; i < 4; i++) {
+    const l = mesh(new THREE.TorusGeometry(0.004, 0.0012, 6, 10), steel, -0.0195 + i * 0.013, 0.004, 0);
+    l.rotation.y = i % 2 ? Math.PI / 2 : 0;
+    l.scale.x = 1.3;
+    g.add(l);
+  }
+  g.userData = {
+    restRot: [Math.PI / 2, 0, 0],
+    restY: 0.005,
+    cuffs: [left, right],
+    setOpen(i, k) {
+      pivots[i].rotation.z = -1.7 * k;
+    },
+  };
+  return g;
+}
+
+function makeSaw() {
+  // 접이식 톱 (사용자 사진 참고): 붉은 손잡이 + 검은 고무 그립, 끝이 갈고리처럼 살짝 휜다.
+  // 날 길이는 손잡이와 거의 같고(접으면 손잡이에 쏙 들어간다), 톱니는 펼쳤을 때 날의 아래쪽(-y) 가장자리.
+  // blade 는 경첩(원점)을 축으로 z 회전: 0 = 펼침, -PI = 접힘 (예전과 반대 방향으로 펼쳐진다)
+  const g = new THREE.Group();
+  const red = M(0xc8321e, { roughness: 0.5 });
+  const black = M(0x161618, { roughness: 0.75 });
+  const steel = M(0xc3c6cc, { metalness: 0.9, roughness: 0.28 });
+  // 손잡이: 경첩에서 -x 로 뻗고, 끝은 아래로 휘어 갈고리
+  const hs = new THREE.Shape();
+  hs.moveTo(0.014, 0.012);
+  hs.quadraticCurveTo(-0.06, 0.012, -0.112, 0.004);
+  hs.quadraticCurveTo(-0.128, 0.0, -0.134, -0.012);
+  hs.lineTo(-0.138, -0.026);
+  hs.quadraticCurveTo(-0.13, -0.032, -0.121, -0.022);
+  hs.quadraticCurveTo(-0.07, -0.016, 0.004, -0.014);
+  hs.quadraticCurveTo(0.016, -0.008, 0.014, 0.012);
+  const handle = mesh(
+    new THREE.ExtrudeGeometry(hs, { depth: 0.012, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 2, curveSegments: 10 }),
+    red,
+    0,
+    0,
+    -0.006,
+  );
+  g.add(handle);
+  // 검은 고무 그립 (양쪽 면) + 미끄럼 방지 홈
+  const gs = new THREE.Shape();
+  gs.moveTo(-0.03, -0.001);
+  gs.quadraticCurveTo(-0.075, 0.0, -0.112, -0.004);
+  gs.lineTo(-0.124, -0.02);
+  gs.quadraticCurveTo(-0.08, -0.018, -0.03, -0.0165);
+  gs.closePath();
+  g.add(mesh(new THREE.ExtrudeGeometry(gs, { depth: 0.0172, bevelEnabled: false, curveSegments: 8 }), black, 0, 0, -0.0086));
+  for (let i = 0; i < 6; i++) g.add(mesh(new THREE.BoxGeometry(0.0025, 0.011, 0.0178), red, -0.04 - i * 0.013, -0.0095, 0));
+  // 경첩 볼트
+  g.add(mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.02, 12), steel, 0, 0, 0).rotateX(Math.PI / 2));
+  // 날: 손잡이와 거의 같은 길이, 끝으로 갈수록 좁아지며 톱니 쪽으로 살짝 휜다
+  const blade = new THREE.Group();
+  const L = 0.122;
+  const shape = new THREE.Shape();
+  const teeth = 15;
+  // 2026-11-12: 톱니는 펼쳤을 때 아래쪽(-y, 손잡이 갈고리 쪽) 가장자리, 등은 위
+  const top = (x) => -(0.011 - (0.004 * x) / L + 0.006 * (x / L) ** 2); // 톱니 쪽 가장자리 (-y)
+  const bot = (x) => -(-0.011 + (0.009 * x) / L + 0.004 * (x / L) ** 2); // 등 (+y)
+  shape.moveTo(0, bot(0));
+  for (let i = 1; i <= 10; i++) shape.lineTo((L * i) / 10, bot((L * i) / 10));
+  shape.lineTo(L + 0.004, (top(L) + bot(L)) / 2 + 0.002);
+  for (let i = teeth; i >= 0; i--) {
+    const x = (L * i) / teeth;
+    shape.lineTo(x, top(x));
+    if (i > 0) shape.lineTo(x - L / teeth / 2, top(x) - 0.0055);
+  }
+  shape.closePath();
+  blade.add(mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.0014, bevelEnabled: false }), steel, 0, 0, -0.0007));
+  g.add(blade);
+  blade.rotation.z = -Math.PI; // 처음에는 접혀 손잡이 속에 들어가 있다
+  g.userData = { restRot: [-Math.PI / 2, 0, 0], restY: 0.009, slotScale: 0.82, length: L, blade, openAngle: 0, closedAngle: -Math.PI };
+  return g;
+}
+
+// 담배: 담배 갑(뚜껑을 위로 열고 닫는다, 안에 담배 10개비가 꽉) + 따로 떨어진 라이터.
+// 연출에서 갑은 한 손, 라이터는 다른 손이 따로 든다. 세운 상태: 갑의 위(뚜껑)가 +y
+function makeCigarette() {
+  const g = new THREE.Group();
+  const PW = 0.05; // 갑 폭 (x)
+  const PH = 0.08; // 갑 높이 (y)
+  const PD = 0.022; // 갑 두께 (z)
+  const BODY = 0.06; // 몸통 높이 (그 위는 뚜껑)
+  const packMat = M(0x2f2c28, { roughness: 0.8 });
+  const bandMat = M(0xcfc6b0, { roughness: 0.85 });
+  const foilMat = M(0xb9b4a8, { metalness: 0.6, roughness: 0.4 });
+  const pack = new THREE.Group();
+  // 몸통: 위가 뚫린 상자 (앞뒤옆 + 바닥)
+  pack.add(mesh(new THREE.BoxGeometry(PW, BODY, 0.0016), packMat, 0, BODY / 2, PD / 2));
+  pack.add(mesh(new THREE.BoxGeometry(PW, BODY, 0.0016), packMat, 0, BODY / 2, -PD / 2));
+  for (const sx of [-1, 1]) pack.add(mesh(new THREE.BoxGeometry(0.0016, BODY, PD), packMat, (sx * PW) / 2, BODY / 2, 0));
+  pack.add(mesh(new THREE.BoxGeometry(PW, 0.0016, PD), packMat, 0, 0.0008, 0));
+  // 앞면 띠 + 문양 (상표 없음)
+  pack.add(mesh(new THREE.BoxGeometry(PW * 0.98, 0.012, 0.0005), bandMat, 0, BODY * 0.72, PD / 2 + 0.001));
+  pack.add(mesh(new THREE.TorusGeometry(0.008, 0.0012, 6, 18), bandMat, 0, BODY * 0.36, PD / 2 + 0.001));
+  pack.add(mesh(new THREE.ConeGeometry(0.0065, 0.011, 3), bandMat, 0, BODY * 0.36, PD / 2 + 0.0012).rotateX(Math.PI / 2));
+  // 담배 10개비 (앞줄 5 + 뒷줄 5), 필터가 위. 몸통보다 조금 길어 뚜껑 안으로 들어간다 (갑을 뚫고 나오지 않는다)
+  const CIG_L = 0.07;
+  const FILTER = 0.018;
+  const filterMat = M(0xc98a3e, { roughness: 0.8 });
+  const paperMat = M(0xeeeae0, { roughness: 0.9 });
+  const makeCig = () => {
+    // x 방향 길이 CIG_L, 필터가 +x, 원점이 가운데
+    const c = new THREE.Group();
+    c.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, CIG_L - FILTER, 10), paperMat, -FILTER / 2, 0, 0).rotateZ(Math.PI / 2));
+    c.add(mesh(new THREE.CylinderGeometry(0.0043, 0.0043, FILTER, 10), filterMat, (CIG_L - FILTER) / 2, 0, 0).rotateZ(Math.PI / 2));
+    return c;
+  };
+  let cig = null;
+  for (let row = 0; row < 2; row++) {
+    for (let i = 0; i < 5; i++) {
+      const c = makeCig();
+      c.rotation.z = Math.PI / 2; // 필터가 위
+      c.position.set(-0.0184 + i * 0.0092, 0.0018 + CIG_L / 2, row ? -0.0048 : 0.0048);
+      pack.add(c);
+      if (row === 0 && i === 2) cig = c; // 앞줄 가운데 한 개비를 뽑는다
+    }
+  }
+  // 은박 (뒤쪽 위)
+  pack.add(mesh(new THREE.BoxGeometry(PW * 0.94, 0.012, 0.0008), foilMat, 0, BODY - 0.002, -PD / 2 + 0.002));
+  const ember = mesh(new THREE.SphereGeometry(0.0038, 8, 6), glow(0xff5a10, 0), -CIG_L / 2, 0, 0);
+  cig.add(ember);
+  // 뚜껑: 뒤쪽 경첩. lidPivot.rotation.x = 0 닫힘, -2.0 위로 활짝 열림
+  const lidPivot = new THREE.Group();
+  lidPivot.position.set(0, BODY, -PD / 2);
+  const LH = PH - BODY;
+  const lid = new THREE.Group();
+  lid.add(mesh(new THREE.BoxGeometry(PW, LH, 0.0016), packMat, 0, LH / 2, 0)); // 뒷면
+  lid.add(mesh(new THREE.BoxGeometry(PW, LH, 0.0016), packMat, 0, LH / 2, PD)); // 앞면
+  lid.add(mesh(new THREE.BoxGeometry(PW, 0.0016, PD), packMat, 0, LH, PD / 2)); // 윗면
+  for (const sx of [-1, 1]) lid.add(mesh(new THREE.BoxGeometry(0.0016, LH, PD), packMat, (sx * PW) / 2, LH / 2, PD / 2));
+  lid.add(mesh(new THREE.BoxGeometry(PW * 0.98, 0.004, 0.0005), bandMat, 0, LH * 0.5, PD + 0.001));
+  lidPivot.add(lid);
+  pack.add(lidPivot);
+  g.add(pack);
+  // 라이터 (은색 몸통 + 뚜껑 + 불꽃) — 갑과 떨어져 따로 누워 있다
+  const lighter = new THREE.Group();
+  lighter.add(mesh(new THREE.BoxGeometry(0.022, 0.044, 0.011), M(0xb7b9c0, { metalness: 0.9, roughness: 0.28 }), 0, 0.022, 0));
+  const lighterLid = mesh(new THREE.BoxGeometry(0.022, 0.013, 0.011), M(0x8a8c93, { metalness: 0.9, roughness: 0.3 }), 0, 0.0505, 0);
+  lighter.add(lighterLid);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.0055, 0.022, 8), new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.95 }));
+  flame.position.set(0, 0.068, 0);
+  flame.visible = false;
+  lighter.add(flame);
+  lighter.position.set(0.05, 0.006, -0.012);
+  lighter.rotation.set(0, 0, 0.15);
+  g.add(lighter);
+  g.userData = { restRot: [-Math.PI / 2, 0, 0.25], restY: PD / 2, pack, cig, cigLen: CIG_L, ember, lighter, flame, lid: lighterLid, lidPivot, packH: PH };
+  return g;
+}
+
+// 맥주: 캔맥주 (세워서 놓는다). 남색 몸통 + 크림색 띠 + 흰 별 (상표 글자 없음).
+// 위쪽 따개(tab)는 뒤쪽 리벳을 축으로 들린다 → 앞쪽에 마시는 구멍(hole)이 열린다. 앞 = +z
+function makeBeer() {
+  const g = new THREE.Group();
+  const R = 0.02;
+  const H = 0.07;
+  const body = H * 0.9;
+  const navy = M(0x1c2440, { metalness: 0.55, roughness: 0.38 });
+  const cream = M(0xd8cfb8, { metalness: 0.35, roughness: 0.5 });
+  const alu = M(0xc9ccd2, { metalness: 0.95, roughness: 0.25 });
+  g.add(mesh(new THREE.CylinderGeometry(R, R * 0.92, body, 24), navy, 0, body / 2 + 0.003, 0));
+  g.add(mesh(new THREE.CylinderGeometry(R * 0.92, R * 0.85, 0.004, 24), alu, 0, 0.002, 0));
+  g.add(mesh(new THREE.CylinderGeometry(R * 0.8, R, 0.006, 24), alu, 0, body + 0.006, 0));
+  const lidY = body + 0.0095;
+  g.add(mesh(new THREE.CylinderGeometry(R * 0.82, R * 0.82, 0.002, 24), alu, 0, lidY, 0));
+  // 크림색 띠 두 줄 (위·아래) + 앞면 흰 별
+  for (const y of [body * 0.25, body * 0.86]) g.add(mesh(new THREE.CylinderGeometry(R + 0.0003, R + 0.0003, 0.008, 24, 1, true), M(0xd8cfb8, { metalness: 0.35, roughness: 0.5, side: THREE.DoubleSide }), 0, y, 0));
+  void cream;
+  const starShape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 ? 0.0038 : 0.0085;
+    if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const star = new THREE.Mesh(new THREE.ShapeGeometry(starShape), M(0xf2efe6, { roughness: 0.5 }));
+  star.position.set(0, body * 0.6, R + 0.0006);
+  g.add(star);
+  // 마시는 구멍 (처음엔 닫힌 뚜껑에 홈 자국만)
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.scale.set(0.0055, 0.0042, 1);
+  hole.position.set(0, lidY + 0.0012, 0.0085);
+  hole.visible = false;
+  g.add(hole);
+  g.add(mesh(new THREE.TorusGeometry(0.0055, 0.0005, 4, 16), alu, 0, lidY + 0.0011, 0.0085).rotateX(Math.PI / 2));
+  // 따개: 리벳(가운데 조금 뒤)을 축으로 뒤쪽 고리가 들린다
+  const tabPivot = new THREE.Group();
+  tabPivot.position.set(0, lidY + 0.0014, 0.0005);
+  const tab = new THREE.Group();
+  tab.add(mesh(new THREE.BoxGeometry(0.009, 0.0012, 0.016), alu, 0, 0, -0.004));
+  tab.add(mesh(new THREE.TorusGeometry(0.0035, 0.001, 4, 12), alu, 0, 0, -0.0095).rotateX(Math.PI / 2));
+  tabPivot.add(tab);
+  g.add(tabPivot);
+  g.add(mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.0016, 8), alu, 0, lidY + 0.0014, 0.0005));
+  g.userData = {
+    restRot: [0, 0.4, 0],
+    restY: 0,
+    tab: tabPivot,
+    cap: tabPivot,
+    hole,
+    canH: lidY + 0.002,
+    /** 따개를 든다 k: 0 → 1 (1 = 들렸다가 다시 눕혀짐은 연출에서) */
+    setTab(a) {
+      tabPivot.rotation.x = a;
+    },
+  };
+  return g;
+}
+
+function makeInverter() {
+  // 사용자 사진 참고: 납작한 금속 쟁반 모양 상자 안에 가운데 둥근 금속 받침 + 옆으로 돌리는 가스밸브 레버,
+  // 양옆에 파란 회로판, 다이얼 둘레 작은 금속 버튼 4개, 붉은 전선, 아래쪽 단자들
+  const g = new THREE.Group();
+  const W = 0.08;
+  const D = 0.05;
+  const frame = M(0x9a9a98, { metalness: 0.85, roughness: 0.35 });
+  const dark = M(0x161514, { roughness: 0.8 });
+  g.add(mesh(new THREE.BoxGeometry(W, 0.004, D), dark, 0, 0.002, 0));
+  for (const [w, d, x, z] of [
+    [W, 0.004, 0, D / 2 - 0.002],
+    [W, 0.004, 0, -D / 2 + 0.002],
+    [0.004, D, W / 2 - 0.002, 0],
+    [0.004, D, -W / 2 + 0.002, 0],
+  ]) {
+    g.add(mesh(new THREE.BoxGeometry(w, 0.012, d), frame, x, 0.006, z));
+  }
+  // 회로판 (양옆) + 부품 + LED
+  const pcb = M(0x1d3c5c, { roughness: 0.6 });
+  const leds = [];
+  for (const sx of [-1, 1]) {
+    g.add(mesh(new THREE.BoxGeometry(0.018, 0.002, 0.032), pcb, sx * 0.027, 0.005, -0.002));
+    for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.004, 0.003, 0.006), M(0x0c0c0c), sx * (0.023 + (i % 2) * 0.007), 0.0075, -0.012 + i * 0.009));
+    const l = mesh(new THREE.SphereGeometry(0.0018, 8, 6), glow(sx < 0 ? 0xff2020 : 0x30ff40, 2), sx * 0.031, 0.007, 0.01);
+    leds.push(l);
+    g.add(l);
+  }
+  // 붉은/검은 전선
+  for (const [c, x, r] of [
+    [0xa01818, -0.016, 0.012],
+    [0x2a1010, 0.016, 0.011],
+    [0xa01818, 0.02, 0.008],
+  ]) {
+    const w = mesh(new THREE.TorusGeometry(r, 0.0013, 6, 12, Math.PI), M(c), x, 0.005, -0.014);
+    w.rotation.set(0, Math.PI / 2, 0);
+    g.add(w);
+  }
+  // 아래쪽 단자 4개
+  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.006, 10), M(0x2a2a2a, { metalness: 0.5 }), -0.03 + i * 0.02, 0.007, D / 2 - 0.008));
+  // 다이얼 둘레 버튼 4개
+  for (const [x, z] of [
+    [-0.017, -0.009],
+    [-0.017, 0.009],
+    [0.017, -0.009],
+    [0.017, 0.009],
+  ]) {
+    g.add(mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.004, 12), M(0xd0d0d0, { metalness: 0.9, roughness: 0.25 }), x, 0.008, z));
+  }
+  // 가운데: 둥근 금속 받침 위에 옆으로 돌리는 가스밸브 손잡이 (검은 레버). valve.rotation.y 로 돌린다
+  g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0135, 0.006, 24), M(0xbfbfbd, { metalness: 0.9, roughness: 0.25 }), 0, 0.007, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.0012, 24), M(0xe3e0d6, { roughness: 0.4 }), 0, 0.0105, 0));
+  const valve = new THREE.Group();
+  valve.add(mesh(new THREE.CylinderGeometry(0.0032, 0.0036, 0.008, 12), M(0x8f8f8d, { metalness: 0.9, roughness: 0.3 }), 0, 0.004, 0));
+  const lever = mesh(new THREE.BoxGeometry(0.024, 0.0045, 0.0065), dark, 0.006, 0.0085, 0);
+  valve.add(lever);
+  valve.add(mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.0046, 10), dark, 0.018, 0.0085, 0));
+  valve.position.set(0, 0.011, 0);
+  g.add(valve);
+  g.userData = { restRot: [0, 0.3, 0], restY: 0, valve, leds };
+  return g;
+}
+
+// 대포폰: 접힌 폴더폰. 세운 상태 기준 아래 반쪽(키패드) + 경첩 + 위 반쪽(화면).
+// hinge.rotation.x: CLOSED = 접힘, OPEN = 펼침. 화면은 위 반쪽의 안쪽 면.
+const PHONE_W = 0.046;
+const PHONE_HALF = 0.05;
+const PHONE_T = 0.011;
+function makePhone() {
+  const g = new THREE.Group();
+  const body = M(0x1d1f24, { roughness: 0.45, metalness: 0.3 });
+  const trim = M(0x5b5f68, { roughness: 0.35, metalness: 0.7 });
+  // 아래 반쪽 (키패드가 +z 면)
+  const bottom = new THREE.Group();
+  bottom.add(mesh(new THREE.BoxGeometry(PHONE_W, PHONE_HALF, PHONE_T), body, 0, PHONE_HALF / 2, 0));
+  const keyMat = M(0x9ea3ab, { roughness: 0.5, emissive: 0x1a3a2a, emissiveIntensity: 0.6 });
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 3; c++) {
+      bottom.add(mesh(new THREE.BoxGeometry(0.01, 0.006, 0.002), keyMat, -0.013 + c * 0.013, 0.01 + r * 0.008, PHONE_T / 2 + 0.001));
+    }
+  }
+  // 둥근 방향키
+  bottom.add(mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.002, 18), trim, 0, 0.0425, PHONE_T / 2 + 0.001).rotateX(Math.PI / 2));
+  bottom.add(mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.0026, 12), keyMat, 0, 0.0425, PHONE_T / 2 + 0.0012).rotateX(Math.PI / 2));
+  g.add(bottom);
+
+  // 화면 (알 수 없는 패턴이 지지직)
+  const cv = document.createElement('canvas');
+  cv.width = 96;
+  cv.height = 112;
+  const ctx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  const drawScreen = (mode = 'off') => {
+    ctx.fillStyle = mode === 'off' ? '#05070a' : '#0b1a12';
+    ctx.fillRect(0, 0, 96, 112);
+    if (mode === 'glitch') {
+      // 잡음 블록 + 가로 줄 + 알 수 없는 기호
+      for (let i = 0; i < 70; i++) {
+        const v = Math.random();
+        ctx.fillStyle = v < 0.5 ? `rgba(120,255,170,${0.15 + Math.random() * 0.5})` : `rgba(255,255,255,${Math.random() * 0.35})`;
+        ctx.fillRect(Math.random() * 96, Math.random() * 112, 2 + Math.random() * 14, 1 + Math.random() * 4);
+      }
+      ctx.fillStyle = 'rgba(160,255,190,0.9)';
+      ctx.font = 'bold 16px monospace';
+      const glyphs = '#%&@$?!/\\<>[]{}=+*01';
+      for (let r = 0; r < 4; r++) {
+        let line = '';
+        for (let c = 0; c < 6; c++) line += glyphs[Math.floor(Math.random() * glyphs.length)];
+        ctx.fillText(line, 4 + Math.random() * 6, 24 + r * 24);
+      }
+      const y = Math.random() * 112;
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.fillRect(0, y, 96, 2);
+    }
+    tex.needsUpdate = true;
+  };
+  drawScreen('off');
+
+  // 위 반쪽: 경첩에 매달려 접혔다 펼쳐진다
+  const hinge = new THREE.Group();
+  hinge.position.set(0, PHONE_HALF, PHONE_T / 2);
+  const top = new THREE.Group();
+  top.add(mesh(new THREE.BoxGeometry(PHONE_W, PHONE_HALF, PHONE_T * 0.85), body, 0, PHONE_HALF / 2, -PHONE_T * 0.45));
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(PHONE_W * 0.78, PHONE_HALF * 0.72),
+    new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }),
+  );
+  screen.position.set(0, PHONE_HALF * 0.55, -PHONE_T * 0.02);
+  top.add(screen);
+  top.add(mesh(new THREE.CylinderGeometry(0.004, 0.004, PHONE_W * 0.9, 10), trim, 0, 0, -PHONE_T * 0.45).rotateZ(Math.PI / 2));
+  // 바깥쪽 작은 창
+  top.add(mesh(new THREE.BoxGeometry(0.018, 0.012, 0.001), M(0x0a0c10, { roughness: 0.2 }), 0, PHONE_HALF * 0.55, -PHONE_T * 0.88));
+  hinge.add(top);
+  g.add(hinge);
+  const CLOSED = Math.PI * 0.985;
+  // 옛날 폴더폰처럼 일자로 다 펴지지 않고 넓은 V 자에서 멈춘다 (약 160도)
+  const OPEN = 0.33;
+  hinge.rotation.x = CLOSED;
+
+  g.userData = {
+    restRot: [-Math.PI / 2, 0, 0.35],
+    restY: 0.006,
+    hinge,
+    top,
+    bottom,
+    CLOSED,
+    OPEN,
+    drawScreen,
+  };
+  return g;
+}
+
+function makeAdrenaline() {
+  // 사용자 사진 참고: 검은 금속 틀(세로 막대 4개)로 감싼 유리관 속에 청록빛 코일 약물. 위는 좁은 손잡이 마개,
+  // 아래 뚜껑을 열면 구불구불한 가시가 잔뜩 (가시 쪽이 -y)
+  const g = new THREE.Group();
+  const iron = M(0x1e1d1b, { metalness: 0.75, roughness: 0.45 });
+  const rust = M(0x3a2a20, { metalness: 0.5, roughness: 0.7 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.1 });
+  g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.06, 16), glass));
+  // 코일 약물 (주입하면 줄어든다)
+  const liquid = new THREE.Group();
+  const coilMat = M(0x6fb3bd, { metalness: 0.6, roughness: 0.3, emissive: 0x1f5a63, emissiveIntensity: 0.8 });
+  for (let i = 0; i < 12; i++) liquid.add(mesh(new THREE.TorusGeometry(0.0095, 0.0016, 6, 18), coilMat, 0, -0.026 + i * 0.0047, 0).rotateX(Math.PI / 2));
+  liquid.add(mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.054, 12), M(0x2b5d66, { emissive: 0x153f45, emissiveIntensity: 0.6 })));
+  g.add(liquid);
+  // 위아래 테
+  for (const y of [-0.031, 0.031]) g.add(mesh(new THREE.CylinderGeometry(0.0145, 0.0145, 0.008, 16), iron, 0, y, 0));
+  // 금속 틀 막대 4개 + 마디
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    g.add(mesh(new THREE.BoxGeometry(0.0035, 0.066, 0.0035), iron, Math.cos(a) * 0.0145, 0, Math.sin(a) * 0.0145));
+    for (const y of [-0.015, 0.015]) g.add(mesh(new THREE.BoxGeometry(0.0055, 0.004, 0.0055), rust, Math.cos(a) * 0.0145, y, Math.sin(a) * 0.0145));
+  }
+  // 위: 좁은 손잡이 마개
+  g.add(mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.022, 14), iron, 0, 0.046, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0098, 0.0098, 0.004, 14), rust, 0, 0.056, 0));
+  // 아래: 구불구불한 가시가 잔뜩
+  const spikes = new THREE.Group();
+  const spikeMat = M(0xb0b0b8, { metalness: 0.95, roughness: 0.2 });
+  const N = 26;
+  for (let i = 0; i < N; i++) {
+    const a = i * 2.39996; // 해바라기 배치로 고르게
+    const r = 0.0105 * Math.sqrt((i + 0.5) / N);
+    const len = 0.026 + Math.random() * 0.02;
+    const w = 0.004 + Math.random() * 0.004;
+    const pts = [];
+    for (let j = 0; j <= 6; j++) {
+      const t = j / 6;
+      const ph = a + t * 5 + Math.random() * 0.3;
+      pts.push(new THREE.Vector3(Math.cos(a) * r * (1 + t * 0.6) + Math.cos(ph) * w * t, -0.035 - len * t, Math.sin(a) * r * (1 + t * 0.6) + Math.sin(ph) * w * t));
+    }
+    spikes.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.0008, 4), spikeMat));
+  }
+  g.add(spikes);
+  // 뚜껑 (가시를 덮는다)
+  const cap = new THREE.Group();
+  cap.add(mesh(new THREE.CylinderGeometry(0.0145, 0.013, 0.05, 16), iron, 0, -0.06, 0));
+  cap.add(mesh(new THREE.CylinderGeometry(0.0152, 0.0152, 0.006, 16), rust, 0, -0.038, 0));
+  g.add(cap);
+  g.userData = {
+    restRot: [0, 0.4, Math.PI / 2],
+    restY: 0.015,
+    cap,
+    plunge: (ms) =>
+      animate(ms, (k) => {
+        liquid.scale.y = Math.max(0.02, 1 - k);
+        liquid.position.y = -0.03 * k;
+      }),
+  };
+  return g;
+}
+
+function makePill() {
+  // 성냥갑처럼 생긴 직육면체 약 상자 (사용자 사진 참고): 겉 상자(종이) 안에서 속 서랍이 옆(+x)으로 밀려 나온다.
+  // 서랍 안에는 은박 판에 흰 알약들이 박혀 있다. 밖에서는 알약이 보이지 않는다
+  const g = new THREE.Group();
+  const W = 0.078; // 2026-11-12: 두께는 그대로, 가로·세로를 키움
+  const Hh = 0.012;
+  const D = 0.048;
+  const card = M(0xe6dfcc, { roughness: 0.85 });
+  const ink = M(0x1f1d1a, { roughness: 0.9 });
+  // 겉 상자: 위·아래·앞·뒤 판 (양 옆은 뚫려 있다)
+  g.add(mesh(new THREE.BoxGeometry(W, 0.0012, D), card, 0, Hh, 0));
+  g.add(mesh(new THREE.BoxGeometry(W, 0.0012, D), card, 0, 0.0006, 0));
+  for (const sz of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(W, Hh, 0.0012), card, 0, Hh / 2, (sz * D) / 2));
+  // 윗면 인쇄 (글자 대신 줄 + 마름모 문양)
+  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.BoxGeometry(W * (i ? 0.55 : 0.8), 0.0003, 0.0018), ink, -0.004 + (i ? 0.008 : 0), Hh + 0.0008, -0.012 + i * 0.0045));
+  const dia = mesh(new THREE.BoxGeometry(0.008, 0.0003, 0.008), ink, -0.018, Hh + 0.0008, 0.009);
+  dia.rotation.y = Math.PI / 4;
+  g.add(dia);
+  g.add(mesh(new THREE.BoxGeometry(0.03, 0.0003, 0.0012), ink, 0.006, Hh + 0.0008, 0.012));
+  // 속 서랍 (+x 로 밀면 나온다)
+  const tray = new THREE.Group();
+  const trayMat = M(0xd5cdb6, { roughness: 0.85 });
+  tray.add(mesh(new THREE.BoxGeometry(W * 0.96, 0.001, D * 0.92), trayMat, 0, 0.0018, 0));
+  for (const sx of [-1, 1]) tray.add(mesh(new THREE.BoxGeometry(0.001, Hh * 0.75, D * 0.92), trayMat, (sx * W * 0.96) / 2, Hh * 0.4, 0));
+  for (const sz of [-1, 1]) tray.add(mesh(new THREE.BoxGeometry(W * 0.96, Hh * 0.75, 0.001), trayMat, 0, Hh * 0.4, (sz * D * 0.92) / 2));
+  // 은박 판 + 흰 알약 2x3
+  tray.add(mesh(new THREE.BoxGeometry(W * 0.86, 0.0012, D * 0.8), M(0xbfc3c8, { metalness: 0.7, roughness: 0.35 }), 0, 0.003, 0));
+  const pillMat = M(0xf1eee6, { roughness: 0.45 });
+  let pill = null;
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 3; c++) {
+      const p = mesh(new THREE.CapsuleGeometry(0.0046, 0.009, 6, 10), pillMat, 0.022 - c * 0.022, 0.0058, -0.01 + r * 0.02);
+      p.rotation.z = Math.PI / 2;
+      tray.add(p);
+      if (r === 0 && c === 0) pill = p; // 서랍이 나오면 가장 먼저 드러나는 알약
+    }
+  }
+  g.add(tray);
+  g.userData = { restRot: [0, 0.8, 0], restY: 0, tray, pill, trayOut: W * 0.55 };
+  return g;
+}
+
+function makeConverter() {
+  // 기억 지우개 펜: 은색 몸통, 아래는 검은 손잡이 + 누르는 버튼. 빛은 위쪽 뚜껑 끝(+y)의 발광부에서 나온다.
+  // 물건에 위쪽 끝을 대고 버튼을 누르면 뚜껑 쪽이 번쩍
+  const g = new THREE.Group();
+  const silver = M(0xc8ccd2, { metalness: 0.95, roughness: 0.2 });
+  g.add(mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.07, 14), silver, 0, 0, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0066, 0.0066, 0.03, 14), M(0x111111, { roughness: 0.45 }), 0, -0.046, 0));
+  const button = mesh(new THREE.BoxGeometry(0.003, 0.008, 0.004), M(0xb01818, { roughness: 0.4 }), 0.0072, -0.036, 0);
+  g.add(button);
+  // 위쪽 뚜껑: 검은 고리 + 유리 발광부
+  g.add(mesh(new THREE.CylinderGeometry(0.0071, 0.0066, 0.012, 14), M(0x222226, { metalness: 0.6, roughness: 0.3 }), 0, 0.041, 0));
+  const lensMat = glow(0xff3a3a, 1.2);
+  const lens = mesh(new THREE.SphereGeometry(0.0062, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), lensMat, 0, 0.047, 0);
+  g.add(lens);
+  const ring = mesh(new THREE.TorusGeometry(0.0068, 0.0011, 6, 14), silver, 0, 0.047, 0);
+  ring.rotation.x = Math.PI / 2;
+  g.add(ring);
+  // 클립
+  g.add(mesh(new THREE.BoxGeometry(0.002, 0.03, 0.004), silver, -0.0075, 0.018, 0));
+  g.userData = { restRot: [0, -0.3, Math.PI / 2], restY: 0.0065, lensMat, button, tipY: 0.053 };
+  return g;
+}
+
+const BUILDERS = {
+  magnifier: makeMagnifier,
+  cuffs: makeCuffs,
+  saw: makeSaw,
+  cigarette: makeCigarette,
+  beer: makeBeer,
+  inverter: makeInverter,
+  phone: makePhone,
+  adrenaline: makeAdrenaline,
+  pill: makePill,
+  converter: makeConverter,
+};
+
+export function makeItem(id) {
+  const g = BUILDERS[id]();
+  g.userData.itemId = id;
+  return g;
+}
+
+// ───────── 딜러: 커다란 얼굴 + 흰 천장갑 두 개 (몸은 어둠) ─────────
+function makeGlove(thumbSide) {
+  const g = new THREE.Group();
+  const cloth = M(0xe9e6de, { roughness: 0.95 });
+  g.add(mesh(new THREE.BoxGeometry(0.074, 0.026, 0.078), cloth, 0, 0, 0));
+  for (let i = 0; i < 4; i++) {
+    const f = mesh(new THREE.CapsuleGeometry(0.0095, 0.04, 4, 8), cloth, -0.027 + i * 0.018, -0.004, 0.064 - Math.abs(i - 1.5) * 0.006);
+    f.rotation.x = Math.PI / 2 + 0.25;
+    g.add(f);
+  }
+  const thumb = mesh(new THREE.CapsuleGeometry(0.01, 0.03, 4, 8), cloth, thumbSide * 0.045, -0.006, 0.012);
+  thumb.rotation.set(Math.PI / 2, 0, thumbSide * -0.9);
+  g.add(thumb);
+  // 손목 전까지의 손만 (손목 부분 없음): 손바닥 뒤쪽을 둥글게 마무리
+  const heel = mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.026, 16, 1, false, 0, Math.PI), cloth, 0, 0, -0.039);
+  heel.rotation.set(0, Math.PI / 2, Math.PI / 2);
+  g.add(heel);
+  // 손등의 박음질 세 줄
+  for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.002, 0.001, 0.035), M(0x9a968e), -0.016 + i * 0.016, 0.0135, 0.005));
+  return g;
+}
+
+export function makeDealer() {
+  const root = new THREE.Group();
+  const head = new THREE.Group();
+  const faceMat = M(0xd9d2c4, { roughness: 0.65, emissive: 0x1a1412, emissiveIntensity: 1 });
+  const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const ink = M(0x1a1010, { roughness: 1 });
+
+  // 2026-11-12: 위아래로 길쭉한 달걀형 → 거의 동그란 얼굴 (사용자 초안)
+  const S = { x: 0.225, y: 0.235, z: 0.16 };
+  const face = mesh(new THREE.SphereGeometry(1, 40, 30), faceMat);
+  face.scale.set(S.x, S.y, S.z);
+  head.add(face);
+  // 얼굴 표면 위의 z 좌표
+  const surf = (x, y) => S.z * Math.sqrt(Math.max(0, 1 - (x / S.x) ** 2 - (y / S.y) ** 2));
+
+  // 둥근 눈구멍 + 작은 빛나는 눈동자
+  const eyes = [];
+  [
+    [-0.075, 0.05, 0.042, 0.038, 0.008],
+    [0.075, 0.05, 0.042, 0.038, 0.008],
+  ].forEach(([x, y, w, h, pr]) => {
+    const sock = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), black);
+    sock.scale.set(w, h, 0.018);
+    sock.position.set(x, y, surf(x, y) - 0.007);
+    head.add(sock);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(pr, 10, 8), glow(0xfff4d8, 3));
+    pupil.position.set(x, y - 0.002, surf(x, y) + 0.004);
+    head.add(pupil);
+    eyes.push(pupil);
+  });
+  // 얇게 다문 입 (살짝 올라간 미소)
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.0045, 6, 24, Math.PI * 0.55), ink);
+  mouth.rotation.z = Math.PI + Math.PI * 0.225;
+  mouth.position.set(0, -0.05, surf(0, -0.12) + 0.004);
+  mouth.scale.set(1, 0.55, 1);
+  head.add(mouth);
+  // 위협적인 얼굴용: 안쪽이 내려간 짙은 눈썹 (처음엔 숨겨 둔다)
+  const brows = [-1, 1].map((sx) => {
+    const br = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.009, 0.006), ink);
+    br.position.set(sx * 0.068, 0.103, surf(sx * 0.068, 0.103) + 0.002);
+    br.rotation.z = sx * -0.45; // 안쪽(코 쪽)이 아래로
+    br.visible = false;
+    head.add(br);
+    return br;
+  });
+  /** 'smile' = 실실 웃는 얼굴, 'threat' = 입꼬리가 내려가고 눈썹이 찡그린 위협적인 얼굴 */
+  const setMood = (mood) => {
+    const t = mood === 'threat';
+    mouth.scale.set(1, t ? -0.5 : 0.55, 1);
+    mouth.position.y = t ? -0.095 : -0.05;
+    for (const b of brows) b.visible = t;
+  };
+  // 코 끝 그림자 두 점
+  [-0.01, 0.01].forEach((x) => {
+    const n = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), ink);
+    n.scale.set(0.003, 0.005, 0.003);
+    n.position.set(x, -0.025, surf(x, -0.025));
+    head.add(n);
+  });
+  head.position.set(0, 1.22, -0.9); // 2026-11-12: 더 낮춤 (총을 들고 고개를 들면 보인다)
+  root.add(head);
+
+  // 바깥 그룹은 연출이 움직이고, 안쪽 그룹은 둥둥 떠다니는 흔들림용
+  const wrap = (inner) => {
+    const outer = new THREE.Group();
+    outer.add(inner);
+    outer.userData.inner = inner;
+    return outer;
+  };
+  const gloves = { r: wrap(makeGlove(1)), l: wrap(makeGlove(-1)) };
+  // 쉬는 자세: 손등이 위로, 자기 앞에 붙어 둥둥
+  const gloveRest = {
+    r: { pos: new THREE.Vector3(-0.3, 0.875, -0.64), rot: new THREE.Euler(0.08, 0.25, 0.08) },
+    l: { pos: new THREE.Vector3(0.3, 0.875, -0.64), rot: new THREE.Euler(0.08, -0.25, -0.08) },
+  };
+  for (const k of ['r', 'l']) {
+    gloves[k].position.copy(gloveRest[k].pos);
+    gloves[k].rotation.copy(gloveRest[k].rot);
+    root.add(gloves[k]);
+  }
+
+  // 투명도(어둠에서 나타나기)를 위해 재질 목록을 모아둔다
+  const mats = new Set();
+  root.traverse((o) => {
+    if (o.material) mats.add(o.material);
+  });
+  for (const m of mats) m.transparent = true;
+
+  // 부위별 재질 (얼굴이 먼저, 손은 나중에 어둠에서 나타나게)
+  const partMats = { head: new Set(), r: new Set(), l: new Set() };
+  const partObj = { head, r: gloves.r, l: gloves.l };
+  for (const [k, o] of Object.entries(partObj)) o.traverse((c) => c.material && partMats[k].add(c.material));
+  const setPart = (k, v) => {
+    for (const m of partMats[k]) m.opacity = v;
+    partObj[k].visible = v > 0.001;
+  };
+  root.userData = {
+    head,
+    eyes,
+    setMood,
+    gloves,
+    gloveRest,
+    setOpacity(v) {
+      for (const k of Object.keys(partObj)) setPart(k, v);
+      root.visible = v > 0.001;
+    },
+    /** 'head' | 'r' | 'l' 만 따로 */
+    setPartOpacity(k, v) {
+      root.visible = true;
+      setPart(k, v);
+    },
+  };
+  return root;
+}
+
+// ───────── 방 소품 ─────────
+export function makeChair() {
+  const g = new THREE.Group();
+  const wood = M(0x3b2416, { roughness: 0.8 });
+  g.add(mesh(new THREE.BoxGeometry(0.45, 0.04, 0.42), wood, 0, 0.46, 0));
+  for (const [x, z] of [[-0.2, -0.18], [0.2, -0.18], [-0.2, 0.18], [0.2, 0.18]]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.46, 0.035), wood, x, 0.23, z));
+  for (const x of [-0.2, 0.2]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.5, 0.035), wood, x, 0.71, 0.19));
+  g.add(mesh(new THREE.BoxGeometry(0.42, 0.08, 0.025), wood, 0, 0.88, 0.19));
+  return g;
+}
+
+export function makeDoor() {
+  const g = new THREE.Group();
+  const frameMat = M(0x2a1d14, { roughness: 0.8 });
+  g.add(mesh(new THREE.BoxGeometry(0.08, 2.15, 0.12), frameMat, -0.5, 1.075, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.08, 2.15, 0.12), frameMat, 0.5, 1.075, 0));
+  g.add(mesh(new THREE.BoxGeometry(1.08, 0.08, 0.12), frameMat, 0, 2.15, 0));
+  const hinge = new THREE.Group();
+  hinge.position.set(-0.46, 0, 0);
+  const panel = mesh(new THREE.BoxGeometry(0.92, 2.08, 0.05), M(0x3d2a1c, { roughness: 0.75 }), 0.46, 1.04, 0);
+  hinge.add(panel);
+  hinge.add(mesh(new THREE.SphereGeometry(0.03, 10, 8), M(0x8a7a50, { metalness: 0.9, roughness: 0.3 }), 0.84, 1.0, -0.04));
+  // 문 판자 홈
+  for (let i = 0; i < 3; i++) hinge.add(mesh(new THREE.BoxGeometry(0.004, 2.0, 0.052), M(0x24180f), 0.23 + i * 0.23, 1.04, 0));
+  g.add(hinge);
+  g.userData = { hinge };
+  return g;
+}

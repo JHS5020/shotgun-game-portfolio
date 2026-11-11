@@ -1,0 +1,463 @@
+import { describe, it, expect } from 'vitest';
+import { Game, ROUND_CONFIG, MAX_ITEMS, itemsForLoad } from '../src/engine/game.js';
+import { decideDealerAction, runDealerAction, liveProbability } from '../src/engine/dealerAi.js';
+import { createRng } from '../src/engine/rng.js';
+
+const slots = (list = []) => {
+  const a = Array(MAX_ITEMS).fill(null);
+  list.forEach((id, i) => (a[i] = id));
+  return a;
+};
+
+// 테스트용: 탄과 아이템을 원하는 대로 세팅
+function setup(game, { shells, playerItems = [], dealerItems = [] }) {
+  game.shells = shells.map((type, i) => ({ id: 1000 + i, type, original: type, flipped: false }));
+  game.tally = {
+    live: shells.filter((s) => s === 'live').length,
+    blank: shells.filter((s) => s === 'blank').length,
+  };
+  game.knowledge = { player: new Map(), dealer: new Map() };
+  game.items = { player: slots(playerItems), dealer: slots(dealerItems) };
+  game.turn = 'player';
+  game.sawActive = false;
+  game.cuff = { player: 0, dealer: 0 };
+}
+
+describe('기본 규칙', () => {
+  it('라운드 1은 체력 3으로 시작하고 플레이어가 선공, 아이템은 양쪽 같은 개수', () => {
+    const g = new Game({ seed: 1 });
+    expect(g.round).toBe(1);
+    expect(g.hp).toEqual({ player: 3, dealer: 3 });
+    expect(g.turn).toBe('player');
+    expect(g.items.player).toHaveLength(MAX_ITEMS);
+    expect(g.itemCount('player')).toBeGreaterThanOrEqual(1);
+    expect(g.itemCount('player')).toBe(g.itemCount('dealer'));
+  });
+
+  it('장전된 탄은 설정 범위 안이고 실탄/공포탄 각 1발 이상', () => {
+    for (let seed = 0; seed < 300; seed++) {
+      const g = new Game({ seed });
+      const cfg = ROUND_CONFIG[1];
+      const live = g.shells.filter((s) => s.type === 'live').length;
+      expect(g.shells.length).toBeGreaterThanOrEqual(cfg.minShells);
+      expect(g.shells.length).toBeLessThanOrEqual(cfg.maxShells);
+      expect(live).toBeGreaterThanOrEqual(1);
+      expect(g.shells.length - live).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('실탄 비율은 반반에 묶이지 않고 무작위 (2R 6발이면 1발~5발 모두 나온다)', () => {
+    const seen = new Set();
+    for (let seed = 0; seed < 2000; seed++) {
+      const g = new Game({ seed });
+      g.round = 2;
+      g.debugReload();
+      if (g.shells.length === 6) seen.add(g.shells.filter((s) => s.type === 'live').length);
+    }
+    expect([...seen].sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('상대에게 실탄: 피해 1, 턴 넘어감', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'] });
+    g.shoot('player', 'opponent');
+    expect(g.hp.dealer).toBe(2);
+    expect(g.turn).toBe('dealer');
+  });
+
+  it('자신에게 공포탄: 턴 유지', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank', 'live'] });
+    g.shoot('player', 'self');
+    expect(g.turn).toBe('player');
+  });
+
+  it('자신에게 실탄: 피해 1, 턴 넘어감', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'] });
+    g.shoot('player', 'self');
+    expect(g.hp.player).toBe(2);
+    expect(g.turn).toBe('dealer');
+  });
+
+  it('탄이 다 떨어지면 재장전하고 플레이어 선공, 빈 칸에 아이템 보급', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank'], playerItems: ['cigarette', null, 'pill'] });
+    g.turn = 'dealer';
+    const ev = g.shoot('dealer', 'opponent');
+    const reload = ev.find((e) => e.type === 'reload');
+    expect(reload).toBeTruthy();
+    expect([1, 3, 4, 5, 6, 7]).toContain(reload.itemsGiven.player[0].slot); // 빈 칸 중 하나
+    expect(g.turn).toBe('player');
+    expect(g.items.player[0]).toBe('cigarette');
+    expect(g.items.player[2]).toBe('pill');
+  });
+
+  it('아이템은 8칸이 차면 더 받지 않는다', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank'], playerItems: Array(MAX_ITEMS).fill('cigarette') });
+    g.shoot('player', 'opponent');
+    expect(g.itemCount('player')).toBe(MAX_ITEMS);
+  });
+
+  it('3라운드는 총 개수만 공개, 실탄/공포탄 개수는 비공개', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank'] });
+    g.round = 3;
+    const ev = g.shoot('player', 'opponent'); // 재장전 발생
+    const reload = ev.find((e) => e.type === 'reload');
+    expect(reload.total).toBe(g.shells.length);
+    expect(reload.live).toBeNull();
+    expect(reload.blank).toBeNull();
+    expect(g.getPublicTally()).toBeNull();
+    expect(g.getPublicShellCount()).toBe(g.shells.length);
+  });
+});
+
+describe('라운드 진행', () => {
+  it('딜러 체력 0 → 라운드 승리 → 다음 라운드 체력 4', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'live'] });
+    g.hp.dealer = 1;
+    g.shoot('player', 'opponent');
+    expect(g.phase).toBe('roundOver');
+    g.continueAfterRound();
+    expect(g.round).toBe(2);
+    expect(g.hp).toEqual({ player: 4, dealer: 4 });
+    expect(g.itemCount('player')).toBe(2);
+  });
+
+  it('1라운드에서 지면 같은 라운드 재시작', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'live'] });
+    g.hp.player = 1;
+    g.shoot('player', 'self');
+    g.continueAfterRound();
+    expect(g.round).toBe(1);
+    expect(g.deaths).toBe(1);
+  });
+
+  it('3라운드에서 지면 게임 오버, 이기면 최종 승리', () => {
+    const g = new Game({ seed: 1 });
+    g.round = 3;
+    setup(g, { shells: ['live', 'live'] });
+    g.hp.player = 1;
+    g.shoot('player', 'self');
+    expect(g.phase).toBe('gameOver');
+
+    const g2 = new Game({ seed: 1 });
+    g2.round = 3;
+    setup(g2, { shells: ['live', 'live'] });
+    g2.hp.dealer = 1;
+    g2.shoot('player', 'opponent');
+    expect(g2.phase).toBe('victory');
+  });
+});
+
+describe('아이템', () => {
+  it('아이템을 써도 다른 아이템의 칸은 그대로', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'], playerItems: ['magnifier', 'cigarette', 'pill'] });
+    g.useItem('player', 0);
+    expect(g.items.player.slice(0, 3)).toEqual([null, 'cigarette', 'pill']);
+  });
+
+  it('돋보기: 현재 탄을 나만 안다', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'], playerItems: ['magnifier'] });
+    g.useItem('player', 0);
+    expect(g.knownCurrent('player')).toBe('live');
+    expect(g.knownCurrent('dealer')).toBeNull();
+  });
+
+  it('족쇄: 딜러 턴 1번 건너뛰고, 풀리기 전엔 재사용 불가', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank', 'blank', 'blank', 'live'], playerItems: ['cuffs', 'cuffs'] });
+    g.useItem('player', 0);
+    g.shoot('player', 'opponent');
+    expect(g.turn).toBe('player');
+    expect(g.canUseItem('player', 1).ok).toBe(false);
+    g.shoot('player', 'opponent');
+    expect(g.turn).toBe('dealer');
+  });
+
+  it('톱: 실탄 피해 2, 한 발 후 해제', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'live', 'blank'], playerItems: ['saw'] });
+    g.useItem('player', 0);
+    const ev = g.shoot('player', 'opponent');
+    expect(ev[0].sawed).toBe(true);
+    expect(g.hp.dealer).toBe(1);
+    expect(g.sawActive).toBe(false);
+  });
+
+  it('약초 차: 최대 체력 초과 불가 / 3라운드 위기 시 효과 없음', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'], playerItems: ['cigarette', 'cigarette'] });
+    g.hp.player = 2;
+    g.useItem('player', 0);
+    expect(g.hp.player).toBe(3);
+    g.useItem('player', 1);
+    expect(g.hp.player).toBe(3);
+
+    const g3 = new Game({ seed: 1 });
+    g3.round = 3;
+    g3.maxHp = 6;
+    setup(g3, { shells: ['live', 'blank'], playerItems: ['cigarette'] });
+    g3.hp.player = 2;
+    const ev = g3.useItem('player', 0);
+    expect(g3.hp.player).toBe(2);
+    expect(ev.some((e) => e.type === 'healBlocked')).toBe(true);
+  });
+
+  it('배출 레버: 탄을 버리고 턴 유지', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'], playerItems: ['beer'] });
+    const ev = g.useItem('player', 0);
+    expect(ev.find((e) => e.type === 'eject').shell).toBe('live');
+    expect(g.tally).toEqual({ live: 0, blank: 1 });
+    expect(g.turn).toBe('player');
+  });
+
+  it('인버터: 현재 탄이 바뀐다', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank', 'blank'], playerItems: ['magnifier', 'inverter'] });
+    g.useItem('player', 0);
+    g.useItem('player', 1);
+    expect(g.knownCurrent('player')).toBe('live');
+    g.shoot('player', 'opponent');
+    expect(g.hp.dealer).toBe(2);
+    expect(g.tally).toEqual({ live: 0, blank: 1 });
+  });
+
+  it('대포폰: 현재 탄 제외 1발 공개 / 모든 라운드에서 2발 미만이면 불가 / 항상 정보를 준다', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank', 'live'], playerItems: ['phone'] });
+    const r = g.useItem('player', 0).find((e) => e.type === 'reveal');
+    expect(r.by).toBe('phone');
+    expect(r.position).toBeGreaterThanOrEqual(1);
+    expect(r.shell).toBe(g.shells[r.position].type);
+
+    setup(g, { shells: ['live'], playerItems: ['phone'] });
+    expect(g.canUseItem('player', 0).ok).toBe(false);
+
+    g.round = 3;
+    setup(g, { shells: ['live'], playerItems: ['phone'] });
+    expect(g.canUseItem('player', 0).ok).toBe(false);
+    setup(g, { shells: ['blank', 'live'], playerItems: ['phone'] });
+    const r3 = g.useItem('player', 0).find((e) => e.type === 'reveal');
+    expect(r3.position).toBe(1);
+    expect(r3.shell).toBe('live');
+  });
+
+  it('아드레날린: 딜러 아이템을 빼앗아 즉시 사용, 아드레날린/변환기는 못 뺏음', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, {
+      shells: ['live', 'blank'],
+      playerItems: ['adrenaline'],
+      dealerItems: ['adrenaline', 'converter', 'magnifier'],
+    });
+    expect(g.stealableIndices('player')).toEqual([2]);
+    expect(g.canUseItem('player', 0, { targetIndex: 1 }).ok).toBe(false);
+    g.useItem('player', 0, { targetIndex: 2 });
+    expect(g.items.dealer.slice(0, 3)).toEqual(['adrenaline', 'converter', null]);
+    expect(g.knownCurrent('player')).toBe('live');
+  });
+
+  it('변환기: 내 아이템을 변환기가 아닌 무작위 아이템으로 바꾼다', () => {
+    const seen = new Set();
+    for (let seed = 0; seed < 200; seed++) {
+      const g = new Game({ seed });
+      setup(g, { shells: ['live', 'blank'], playerItems: ['converter', 'cigarette'] });
+      const ev = g.useItem('player', 0, { targetIndex: 1 });
+      const c = ev.find((e) => e.type === 'convert');
+      expect(c.from).toBe('cigarette');
+      expect(c.to).not.toBe('converter');
+      expect(g.items.player[0]).toBeNull();
+      expect(g.items.player[1]).toBe(c.to);
+      seen.add(c.to);
+    }
+    expect(seen.has('cigarette')).toBe(true); // 같은 것이 다시 나와도 된다
+    expect(seen.size).toBe(9);
+  });
+
+  it('변환기: 바꿀 아이템이 없으면 사용 불가, 자기 자신은 못 고름', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'], playerItems: ['converter'] });
+    expect(g.canUseItem('player', 0).ok).toBe(false);
+    setup(g, { shells: ['live', 'blank'], playerItems: ['converter', 'cigarette'] });
+    expect(g.canUseItem('player', 0, { targetIndex: 0 }).ok).toBe(false);
+  });
+
+  it('수상한 알약: 성공 +2 또는 실패 -1, 체력 1에서 실패하면 패배', () => {
+    let sawSuccess = false;
+    let sawFail = false;
+    for (let seed = 0; seed < 50; seed++) {
+      const g = new Game({ seed });
+      g.round = 2;
+      g.maxHp = 4;
+      setup(g, { shells: ['live', 'blank'], playerItems: ['pill'] });
+      g.hp.player = 1;
+      const ok = g.useItem('player', 0).find((e) => e.type === 'pillResult').success;
+      if (ok) {
+        sawSuccess = true;
+        expect(g.hp.player).toBe(3);
+      } else {
+        sawFail = true;
+        expect(g.roundResult).toBe('lose');
+      }
+    }
+    expect(sawSuccess && sawFail).toBe(true);
+  });
+});
+
+describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
+  it('라운드별 탄 수 범위와 체력', () => {
+    expect(ROUND_CONFIG[1]).toMatchObject({ maxHp: 3, minShells: 2, maxShells: 5 });
+    expect(ROUND_CONFIG[2]).toMatchObject({ maxHp: 4, minShells: 4, maxShells: 7 });
+    expect(ROUND_CONFIG[3]).toMatchObject({ maxHp: 6, minShells: 5, maxShells: 8 });
+  });
+  it('아이템 보급량은 탄 수에 비례 (±1은 10%씩)', () => {
+    const mid = () => 0.5; // 보정 없음
+    expect(itemsForLoad(1, 2, mid)).toBe(1);
+    expect(itemsForLoad(1, 3, mid)).toBe(1);
+    expect(itemsForLoad(1, 4, mid)).toBe(2);
+    expect(itemsForLoad(2, 7, mid)).toBe(2);
+    expect(itemsForLoad(3, 5, mid)).toBe(2);
+    expect(itemsForLoad(3, 6, mid)).toBe(3);
+    expect(itemsForLoad(3, 8, mid)).toBe(4);
+    expect(itemsForLoad(3, 8, () => 0.05)).toBe(5);
+    expect(itemsForLoad(1, 2, () => 0.15)).toBe(1); // 최소 1개
+  });
+  it('보급 아이템은 빈 칸 중 무작위 칸에 놓인다', () => {
+    const slotsUsed = new Set();
+    for (let seed = 0; seed < 30; seed++) {
+      const g = new Game({ seed });
+      g.items.player.forEach((id, i) => id && slotsUsed.add(i));
+    }
+    expect(slotsUsed.size).toBeGreaterThan(3);
+  });
+});
+
+describe('딜러 AI', () => {
+  it('실탄이 20%뿐이면 대체로 자기를 쏘지만 가끔 상대를 쏜다', () => {
+    let self = 0;
+    let opp = 0;
+    for (let seed = 0; seed < 300; seed++) {
+      const g = new Game({ seed: 1 });
+      g.round = 2;
+      g.maxHp = 4;
+      g.hp = { player: 4, dealer: 4 };
+      setup(g, { shells: ['blank', 'blank', 'blank', 'blank', 'live'] });
+      g.turn = 'dealer';
+      const t = decideDealerAction(g, createRng(seed)).target;
+      if (t === 'self') self++;
+      else opp++;
+    }
+    expect(self).toBeGreaterThan(opp);
+    expect(opp).toBeGreaterThan(10);
+  });
+  it('실탄 1·공포탄 1이면 자기를 쏘는 쪽이 이득이라 자주 자기를 쏜다', () => {
+    let self = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      const g = new Game({ seed: 1 });
+      setup(g, { shells: ['live', 'blank'] });
+      g.turn = 'dealer';
+      if (decideDealerAction(g, createRng(seed)).target === 'self') self++;
+    }
+    expect(self).toBeGreaterThan(100);
+  });
+  it('실탄을 알면 플레이어를 쏜다', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['live', 'blank'] });
+    g.turn = 'dealer';
+    g.knowledge.dealer.set(g.shells[0].id, 'live');
+    expect(decideDealerAction(g)).toEqual({ kind: 'shoot', target: 'opponent' });
+  });
+
+  it('공포탄을 알면 자신을 쏜다', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank', 'live'] });
+    g.turn = 'dealer';
+    g.knowledge.dealer.set(g.shells[0].id, 'blank');
+    expect(decideDealerAction(g)).toEqual({ kind: 'shoot', target: 'self' });
+  });
+
+  it('1·2라운드: 마지막 1발은 개수로 안다 / 3라운드: 모른다', () => {
+    const g = new Game({ seed: 1 });
+    setup(g, { shells: ['blank'] });
+    g.turn = 'dealer';
+    expect(liveProbability(g)).toBe(0);
+    g.round = 3;
+    expect(liveProbability(g)).toBe(0.5);
+  });
+
+  it('3라운드: 톱을 써도 마지막 탄을 모르므로 공포탄일 수 있다(찍기)', () => {
+    const targets = new Set();
+    for (let seed = 0; seed < 40; seed++) {
+      const g = new Game({ seed: 1 });
+      g.round = 3;
+      setup(g, { shells: ['blank'] });
+      g.turn = 'dealer';
+      targets.add(decideDealerAction(g, createRng(seed)).target);
+    }
+    expect(targets).toEqual(new Set(['opponent', 'self']));
+  });
+});
+
+describe('시뮬레이션 (무작위 플레이어 vs 딜러 AI)', () => {
+  it('500판을 끝까지 돌려도 규칙이 깨지지 않는다', () => {
+    const results = { victory: 0, gameOver: 0 };
+    for (let seed = 0; seed < 500; seed++) {
+      const rng = createRng(seed + 99999);
+      const g = new Game({ seed });
+      let steps = 0;
+      while (g.phase !== 'victory' && g.phase !== 'gameOver') {
+        if (++steps > 20000) throw new Error(`seed ${seed}: 게임이 끝나지 않음`);
+        if (g.phase === 'roundOver') {
+          g.continueAfterRound();
+          continue;
+        }
+        if (g.turn === 'dealer') {
+          runDealerAction(g, decideDealerAction(g, rng));
+        } else {
+          const usable = g.items.player.map((_, i) => i).filter((i) => g.canUseItem('player', i).ok);
+          if (usable.length && rng() < 0.3) {
+            const i = usable[Math.floor(rng() * usable.length)];
+            const opts = {};
+            if (g.items.player[i] === 'adrenaline') opts.targetIndex = g.stealableIndices('player')[0];
+            if (g.items.player[i] === 'converter') opts.targetIndex = g.convertibleIndices('player', i)[0];
+            g.useItem('player', i, opts);
+          } else {
+            g.shoot('player', rng() < 0.5 ? 'self' : 'opponent');
+          }
+        }
+        for (const s of ['player', 'dealer']) {
+          if (g.hp[s] < 0 || g.hp[s] > g.maxHp) throw new Error(`seed ${seed}: 체력 범위 오류`);
+          if (g.items[s].length !== MAX_ITEMS) throw new Error(`seed ${seed}: 칸 수 오류`);
+        }
+        if (g.phase === 'playing') {
+          if (g.shells.length === 0) throw new Error(`seed ${seed}: 탄 없이 진행`);
+          if (g.tally.live + g.tally.blank !== g.shells.length) throw new Error(`seed ${seed}: 개수 불일치`);
+        }
+      }
+      results[g.phase]++;
+    }
+    expect(results.gameOver).toBeGreaterThan(results.victory);
+    console.log('무작위 플레이어 결과:', results);
+  }, 60000);
+});
+
+describe('테스트 모드 도구', () => {
+  it('칸을 통째로 정하고 체력을 채운다', () => {
+    const g = new Game({ seed: 7 });
+    g.debugSetItems('player', ['magnifier', 'saw']);
+    expect(g.items.player).toEqual(['magnifier', 'saw', null, null, null, null, null, null]);
+    g.debugSetItem('player', 7, 'cigarette');
+    expect(g.items.player[7]).toBe('cigarette');
+    g.hp.player = 1;
+    g.debugFullHp();
+    expect(g.hp.player).toBe(g.maxHp);
+    expect(g.canUseItem('player', 0).ok).toBe(true);
+  });
+});

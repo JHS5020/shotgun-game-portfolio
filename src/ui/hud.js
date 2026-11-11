@@ -1,0 +1,333 @@
+// HUD: 3D 화면 위에 겹치는 최소한의 글자/버튼.
+// 게임 조작은 3D 테이블을 직접 누른다. 여기에는 자막, 안내, 설명창, 속도/기록 버튼, 개발용 정보만 있다.
+import { ITEMS } from '../engine/items.js';
+import { describeEvent } from './text.js';
+
+const TEMPLATE = `
+  <div class="corner">
+    <button class="mini" data-act="speed">1x</button>
+    <button class="mini" data-act="log">기록</button>
+  </div>
+  <div class="dev"></div>
+  <div class="test-panel hidden">
+    <div class="test-head"><b>🧪 테스트 모드</b><button class="mini" data-act="test-reset" title="하던 연출을 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채운다">초기화</button></div>
+    <div class="test-label">나 — 누르면 내가 바로 사용</div>
+    <div class="test-items" data-side="player"></div>
+    <div class="test-acts">
+      <button class="mini" data-act="test-shoot" data-side="player" data-target="opponent">🔫 딜러 쏘기</button>
+      <button class="mini" data-act="test-shoot" data-side="player" data-target="self">🔫 나 쏘기</button>
+    </div>
+    <div class="test-label">딜러 — 누르면 딜러가 사용</div>
+    <div class="test-items" data-side="dealer"></div>
+    <div class="test-acts">
+      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="opponent">🔫 나를 쏨</button>
+      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
+    </div>
+    <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
+    <div class="test-label">장면 고정 — 체크한 자세에서 멈춤</div>
+    <div class="hold-list">
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="stab" /> 돋보기 꽂음</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="peek" /> 약실 확인</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="aimSelf" /> 나를 겨눔</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="aimDealer" /> 딜러를 겨눔</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="dealerReady" /> 딜러 준비 자세</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="dealerSelf" /> 딜러 자기 겨눔</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="dealerAim" /> 딜러가 나를 겨눔</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="eject" /> 맥주 후 총 든 자세</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="saw" /> 톱질 자세</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="dealerSaw" /> 딜러 톱 박음</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="cuff" /> 딜러 수갑 시점</label>
+      <label><input type="checkbox" data-act="hold-toggle" data-hold="cuffMe" /> 내 수갑 시점</label>
+    </div>
+    <button class="mini" data-act="hold-release">▶ 계속</button>
+    <button class="mini fc-toggle" data-act="fc-toggle">🎥 자유 카메라 켜기</button>
+    <div class="fc-body hidden">
+      <div class="fc-help">W/A/S/D 이동 · Space 위 · C 아래<br />마우스 드래그 = 시선 · Shift = 천천히</div>
+      <label class="fc-check"><input type="checkbox" data-act="fc-cross" checked /> 십자선</label>
+      <div class="fc-now"></div>
+      <div class="fc-sub">지금 보는 각도를 저장 (💾) · 👁 = 그 시점으로 이동 · ↺ = 원래대로</div>
+      <div class="fc-views"></div>
+      <button class="mini fc-copy" data-act="fc-copy">📋 저장한 좌표 복사</button>
+      <pre class="fc-saved"></pre>
+    </div>
+  </div>
+  <div class="crosshair hidden"></div>
+  <div class="title-card"></div>
+  <div class="caption-wrap"><div class="caption"></div></div>
+  <div class="banner hidden"><span class="banner-text"></span><button class="mini hidden" data-act="banner"></button></div>
+  <div class="log-panel hidden">
+    <div class="log-head"><b>기록</b><button class="mini" data-act="log">닫기</button></div>
+    <ul class="log"></ul>
+  </div>
+  <div class="layer modal-layer hidden"></div>
+  <div class="layer start-layer hidden">
+    <div class="start-box">
+      <h1>샷건 룰렛</h1>
+      <p>지하 클럽 끝방. 테이블 하나, 총 한 자루.<br />살아서 나가려면 세 판을 버텨라.</p>
+      <button class="primary big" data-act="start">테이블에 앉기</button>
+      <button class="big test-btn" data-act="start-test">🧪 테스트 모드</button>
+      <p class="hint">🔊 소리를 켜고 플레이하세요<br />테이블 위 물건과 샷건을 직접 눌러서 조작합니다</p>
+    </div>
+  </div>
+`;
+
+const SPEEDS = [1, 1.5, 2];
+// 자유 카메라로 저장할 수 있는 시점 (이름은 stage.view() 의 이름)
+export const FREE_VIEWS = [
+  ['base', '기본 시점'],
+  ['gunHeld', '총 든 시점'],
+  ['aimSelf', '나를 겨눔'],
+  ['aimDealer', '딜러를 겨눔'],
+  ['board', '라이프 확인'],
+  ['strip', '탄 확인'],
+  ['sit', '딜러 보기'],
+  ['myItems', '내 아이템'],
+  ['dealerItems', '딜러 아이템'],
+  ['gun', '총 집기'],
+  ['rim', '돋보기 테두리'],
+  ['hold', '총 들고 보기'],
+];
+const SHELL = { live: '실탄', blank: '공포탄' };
+
+export class Hud {
+  /** @param handlers { onStart(test), onSpeed(v), onTestReset(), onTestItem(side, id), onTestShoot(side, target), onTestReload(), onFreeCam(on), onFreeCamSave(name), onFreeCamGo(name), onFreeCamClear(name), onFreeCamCopy() } */
+  constructor(root, handlers) {
+    this.root = root;
+    this.h = handlers;
+    root.innerHTML = TEMPLATE;
+    this.$ = (sel) => root.querySelector(sel);
+    this.speedIdx = 0;
+    this.bannerCb = null;
+    this.modalButtons = {};
+    root.addEventListener('click', (ev) => this._onClick(ev));
+  }
+
+  _onClick(ev) {
+    const el = ev.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    switch (el.dataset.act) {
+      case 'start':
+      case 'start-test':
+        this.$('.start-layer').classList.add('hidden');
+        this.h.onStart(el.dataset.act === 'start-test');
+        break;
+      case 'test-reset':
+        this.h.onTestReset?.();
+        break;
+      case 'test-item':
+        this.h.onTestItem?.(el.dataset.side, el.dataset.id);
+        break;
+      case 'test-shoot':
+        this.h.onTestShoot?.(el.dataset.side, el.dataset.target);
+        break;
+      case 'test-reload':
+        this.h.onTestReload?.();
+        break;
+      case 'hold-toggle':
+        this.h.onHold?.(el.dataset.hold, el.checked);
+        break;
+      case 'hold-release':
+        this.h.onHoldRelease?.();
+        break;
+      case 'fc-toggle': {
+        const on = this.$('.fc-body').classList.contains('hidden');
+        this.$('.fc-body').classList.toggle('hidden', !on);
+        el.textContent = on ? '🎥 자유 카메라 끄기' : '🎥 자유 카메라 켜기';
+        el.classList.toggle('on', on);
+        this._crosshair();
+        el.blur();
+        this.h.onFreeCam?.(on);
+        break;
+      }
+      case 'fc-cross':
+        this._crosshair();
+        break;
+      case 'fc-save':
+        this.h.onFreeCamSave?.(el.dataset.view);
+        el.blur();
+        break;
+      case 'fc-go':
+        this.h.onFreeCamGo?.(el.dataset.view);
+        el.blur();
+        break;
+      case 'fc-clear':
+        this.h.onFreeCamClear?.(el.dataset.view);
+        el.blur();
+        break;
+      case 'fc-copy':
+        this.h.onFreeCamCopy?.();
+        el.blur();
+        break;
+      case 'speed':
+        this.speedIdx = (this.speedIdx + 1) % SPEEDS.length;
+        el.textContent = `${SPEEDS[this.speedIdx]}x`;
+        this.h.onSpeed(SPEEDS[this.speedIdx]);
+        break;
+      case 'log':
+        this.$('.log-panel').classList.toggle('hidden');
+        break;
+      case 'banner':
+        this.bannerCb?.();
+        break;
+      case 'modal': {
+        const cb = this.modalButtons[el.dataset.key];
+        this.closeModal();
+        cb?.();
+        break;
+      }
+    }
+  }
+
+  showStart() {
+    this.$('.start-layer').classList.remove('hidden');
+  }
+
+  /** 테스트 모드 패널: 나/딜러 각각 아이템 10종 버튼(누르면 그쪽이 바로 사용) + 쏘기 + 장전 + 초기화 */
+  showTestPanel(on) {
+    const p = this.$('.test-panel');
+    p.classList.toggle('hidden', !on);
+    if (on) {
+      for (const el of this.root.querySelectorAll('.test-items')) {
+        const side = el.dataset.side;
+        el.innerHTML = Object.entries(ITEMS)
+          .map(([id, it]) => `<button class="mini" data-act="test-item" data-side="${side}" data-id="${id}" title="${it.name}">${it.icon}</button>`)
+          .join('');
+      }
+    }
+  }
+
+  // ───────── 자유 카메라 ─────────
+  _crosshair() {
+    const on = !this.$('.fc-body').classList.contains('hidden') && this.$('[data-act="fc-cross"]').checked;
+    this.$('.crosshair').classList.toggle('hidden', !on);
+  }
+  /** 시점 버튼 목록. saved = 저장해 둔 시점 이름들 */
+  freeCamViews(saved) {
+    this.$('.fc-views').innerHTML = FREE_VIEWS.map(
+      ([name, label]) => `<div class="fc-row ${saved.includes(name) ? 'saved' : ''}">
+        <button class="mini" data-act="fc-save" data-view="${name}">💾 ${label}</button>
+        <button class="mini" data-act="fc-go" data-view="${name}" title="이 시점으로 이동">👁</button>
+        <button class="mini" data-act="fc-clear" data-view="${name}" title="원래대로" ${saved.includes(name) ? '' : 'disabled'}>↺</button>
+      </div>`,
+    ).join('');
+  }
+  /** 지금 자유 카메라 위치 (계속 갱신) */
+  freeCamNow(text) {
+    this.$('.fc-now').textContent = text;
+  }
+  /** 저장한 좌표 (복사해서 보내 줄 글) */
+  freeCamSaved(text) {
+    this.$('.fc-saved').textContent = text;
+  }
+
+  // ───────── 자막 / 제목 ─────────
+  caption(text, tone = '') {
+    const el = this.$('.caption');
+    el.className = `caption ${tone}`;
+    el.textContent = text ?? '';
+    void el.offsetWidth;
+    if (text) el.classList.add('show');
+  }
+  title(text) {
+    const el = this.$('.title-card');
+    el.textContent = text;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+  }
+
+  // ───────── 안내 띠 (예: 누구를 쏠까요?) ─────────
+  banner(text, button = null, onButton = null) {
+    this.$('.banner-text').textContent = text;
+    const b = this.$('[data-act="banner"]');
+    b.classList.toggle('hidden', !button);
+    b.textContent = button ?? '';
+    this.bannerCb = onButton;
+    this.$('.banner').classList.remove('hidden');
+  }
+  hideBanner() {
+    this.$('.banner').classList.add('hidden');
+    this.bannerCb = null;
+  }
+
+  // ───────── 기록 ─────────
+  log(e) {
+    const d = describeEvent(e);
+    if (!d) return;
+    const li = document.createElement('li');
+    li.className = d.tone;
+    li.textContent = d.text;
+    const ul = this.$('.log');
+    ul.appendChild(li);
+    while (ul.children.length > 200) ul.firstChild.remove();
+    ul.scrollTop = ul.scrollHeight;
+  }
+  clearLog() {
+    this.$('.log').innerHTML = '';
+  }
+
+  // ───────── 개발용 정보 (나중에 지울 예정) ─────────
+  dev(info) {
+    if (!info) {
+      this.$('.dev').innerHTML = '';
+      return;
+    }
+    const bolts = (hp, max) => '⚡'.repeat(hp) + '·'.repeat(Math.max(0, max - hp));
+    // 3라운드는 총 개수만 (실탄/공포탄 비율은 비공개)
+    const shells = info.tally ? `실 ${info.tally.live} / 공 ${info.tally.blank}` : info.total != null ? `총 ${info.total}발` : '…';
+    const hints = info.hints.length ? info.hints.map((h) => `${h.position + 1}번째 ${SHELL[h.type]}`).join(', ') : '-';
+    this.$('.dev').innerHTML = `
+      <div><b>R${info.round}</b> 남은 탄: ${shells}</div>
+      <div>딜러 ${bolts(info.hp.dealer, info.maxHp)}</div>
+      <div>나 ${bolts(info.hp.player, info.maxHp)}</div>
+      <div class="hint-line">힌트: ${hints}</div>`;
+  }
+
+  // ───────── 설명창 / 결과창 ─────────
+  /** 아이템 설명. check = {ok, reason} 이 있으면 [사용] 버튼을 보여준다 */
+  showItem(id, { owner, check, onUse }) {
+    const it = ITEMS[id];
+    const useRow =
+      owner === 'player'
+        ? `<div class="row">
+            <button class="primary" data-act="modal" data-key="use" ${check.ok ? '' : 'disabled'}>사용</button>
+            <button data-act="modal" data-key="close">닫기</button>
+          </div>
+          ${check.ok ? '' : `<p class="reason">${check.reason}</p>`}`
+        : `<p class="muted">딜러의 아이템</p><div class="row"><button data-act="modal" data-key="close">닫기</button></div>`;
+    this._modal(
+      `<div class="big-icon">${it.icon}</div><h3>${it.name}</h3><p>${it.desc}</p>${useRow}`,
+      { use: onUse },
+    );
+  }
+  showRoundOver(game, { onContinue, onNewGame }) {
+    let html;
+    if (game.phase === 'victory') {
+      html = `<div class="big-icon">🏆</div><h2>살아남았다</h2><p>세 판을 모두 버텼다. 문이 열린다.</p>
+        <div class="row"><button class="primary" data-act="modal" data-key="new">처음부터 다시</button></div>`;
+    } else if (game.phase === 'gameOver') {
+      html = `<div class="big-icon">💀</div><h2>게임 오버</h2><p>마지막 판에서 쓰러졌다.</p>
+        <div class="row"><button class="primary" data-act="modal" data-key="new">처음부터 다시</button></div>`;
+    } else if (game.roundResult === 'win') {
+      html = `<div class="big-icon">🏆</div><h2>${game.round}라운드 승리</h2><p>딜러가 고개를 떨군다… 아직 끝이 아니다.</p>
+        <div class="row"><button class="primary" data-act="modal" data-key="next">다음 라운드</button></div>`;
+    } else {
+      html = `<div class="big-icon">💀</div><h2>쓰러졌다</h2><p>정신을 차려 보니 다시 테이블 앞이다. ${game.round}라운드를 다시 한다.</p>
+        <div class="row"><button class="primary" data-act="modal" data-key="next">다시 도전</button></div>`;
+    }
+    this._modal(html, { next: onContinue, new: onNewGame });
+  }
+  _modal(html, buttons) {
+    this.modalButtons = buttons;
+    const layer = this.$('.modal-layer');
+    layer.innerHTML = `<div class="modal">${html}</div>`;
+    layer.classList.remove('hidden');
+  }
+  closeModal() {
+    this.$('.modal-layer').classList.add('hidden');
+    this.$('.modal-layer').innerHTML = '';
+  }
+  modalOpen() {
+    return !this.$('.modal-layer').classList.contains('hidden');
+  }
+}

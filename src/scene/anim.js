@@ -1,0 +1,83 @@
+// 아주 작은 애니메이션 도구. animate()는 끝나면 resolve 되는 Promise를 돌려준다.
+import * as THREE from 'three';
+
+export const SPEED = { value: 1 }; // 속도 버튼(1x, 1.5x, 2x)
+
+const tasks = new Set();
+// 테스트 모드 [초기화]: 진행 중인 모든 연출을 그 자리에서 멈춘다.
+// 멈춘 애니메이션/대기는 영원히 끝나지 않으므로, 그것을 기다리던 연출 코드도 거기서 멈춘다.
+let epoch = 0;
+export const getEpoch = () => epoch;
+export function cancelAll() {
+  epoch++;
+  tasks.clear();
+}
+
+export const ease = {
+  linear: (t) => t,
+  inOut: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
+  out: (t) => 1 - Math.pow(1 - t, 3),
+  in: (t) => t * t * t,
+  back: (t) => {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  },
+};
+
+export function animate(ms, fn, easing = ease.inOut) {
+  return new Promise((resolve) => {
+    const dur = Math.max(1, ms / SPEED.value);
+    let start = null;
+    const my = epoch;
+    const task = (now) => {
+      if (my !== epoch) return tasks.delete(task);
+      if (start === null) start = now;
+      const t = Math.min(1, (now - start) / dur);
+      fn(easing(t), t);
+      if (t >= 1) {
+        tasks.delete(task);
+        resolve();
+      }
+    };
+    tasks.add(task);
+  });
+}
+
+/** 매 프레임 stage 가 호출 */
+export function tick(now) {
+  for (const t of [...tasks]) t(now);
+}
+
+export const wait = (ms) =>
+  new Promise((r) => {
+    const my = epoch;
+    setTimeout(() => my === epoch && r(), ms / SPEED.value);
+  });
+
+/** 위치/회전/크기를 부드럽게 이동 */
+export function moveTo(obj, { pos, quat, rot, scale }, ms, easing = ease.inOut) {
+  const p0 = obj.position.clone();
+  const q0 = obj.quaternion.clone();
+  const s0 = obj.scale.clone();
+  const q1 = quat ?? (rot ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)) : null);
+  const s1 =
+    scale === undefined ? null : typeof scale === 'number' ? new THREE.Vector3(scale, scale, scale) : scale;
+  return animate(
+    ms,
+    (k) => {
+      if (pos) obj.position.lerpVectors(p0, pos, k);
+      if (q1) obj.quaternion.slerpQuaternions(q0, q1, Math.min(1, Math.max(0, k)));
+      if (s1) obj.scale.lerpVectors(s0, s1, k);
+    },
+    easing,
+  );
+}
+
+/** from 위치에서 총구(-z 방향)가 target 을 향하게 하는 회전 */
+export function aimQuat(from, target) {
+  const o = new THREE.Object3D();
+  o.position.copy(from);
+  o.lookAt(from.clone().multiplyScalar(2).sub(target));
+  return o.quaternion.clone();
+}
