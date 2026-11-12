@@ -330,10 +330,17 @@ export class Sound {
   }
   rack() {
     this._play((t) => {
-      for (const dt of [0, 0.2]) {
-        this._noiseAt(t + dt, { type: 'bandpass', freq: 900, q: 2, gain: 0.7, attack: 0.002, decay: 0.07 });
-        this._toneAt(t + dt, { type: 'square', freq: 320, gain: 0.1, attack: 0.001, decay: 0.04 });
-      }
+      const slide = (at, dur, f0, f1, g) => this._noiseAt(at, { type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, gain: g, attack: 0.01, decay: dur });
+      const clack = (at, g, f) => {
+        this._noiseAt(at, { type: 'bandpass', freq: f, q: 2.2, gain: 0.75 * g, attack: 0.001, decay: 0.045 });
+        this._noiseAt(at, { type: 'lowpass', freq: 500, gain: 0.5 * g, attack: 0.001, decay: 0.05 });
+        this._toneAt(at, { type: 'square', freq: 210, freqEnd: 120, gain: 0.09 * g, attack: 0.001, decay: 0.045 });
+        this._toneAt(at, { type: 'triangle', freq: 1650, gain: 0.03 * g, attack: 0.001, decay: 0.03 });
+      };
+      slide(t, 0.09, 1900, 900, 0.3); // 뒤로 당김: 쇠가 긁히며
+      clack(t + 0.1, 1, 1300); // 철컥 (끝에 걸림)
+      slide(t + 0.2, 0.08, 1000, 2100, 0.28); // 앞으로 밂
+      clack(t + 0.29, 1.15, 1700); // 착 (잠김)
     });
   }
   insert() {
@@ -461,6 +468,18 @@ export class Sound {
       this._toneAt(t + 0.25, { freq: 200, freqEnd: 100, gain: 0.3, attack: 0.01, decay: 0.12 });
     });
   }
+  /** 깨진 유리를 나무에 콱 박아 넣는 소리: 둔탁한 나무 충격 + 유리가 갈리며 으스러지는 소리 */
+  glassStab() {
+    this._play((t) => {
+      this._toneAt(t, { freq: 150, freqEnd: 62, gain: 0.55, attack: 0.001, decay: 0.11 });
+      this._noiseAt(t, { type: 'lowpass', freq: 520, gain: 0.7, attack: 0.001, decay: 0.09 });
+      this._noiseAt(t, { type: 'bandpass', freq: 900, q: 1.2, gain: 0.3, attack: 0.001, decay: 0.06 }); // 나무 결이 쪼개짐
+      for (let i = 0; i < 7; i++) {
+        this._noiseAt(t + 0.004 + i * 0.011 + Math.random() * 0.006, { type: 'highpass', freq: 4200 + Math.random() * 3000, gain: 0.22 * (1 - i * 0.1), attack: 0.001, decay: 0.022 });
+      }
+      this._noiseAt(t + 0.02, { type: 'bandpass', freq: 5200, q: 2, gain: 0.12, attack: 0.005, decay: 0.12 }); // 유리 가루
+    });
+  }
   stab() {
     this._play((t) => {
       this._noiseAt(t, { type: 'highpass', freq: 2000, gain: 0.4, attack: 0.001, decay: 0.05 });
@@ -521,26 +540,63 @@ export class Sound {
       this._toneAt(t, { type: 'square', freq: 260, gain: 0.08, attack: 0.001, decay: 0.05 });
     });
   }
-  sawStroke() {
+  sawStroke(dur = 0.15, pull = false) {
     this._play((t) => {
-      this._noiseAt(t, { type: 'bandpass', freq: 2600, freqEnd: 1600, q: 3, gain: 0.45, attack: 0.02, decay: 0.16 });
-      this._noiseAt(t, { type: 'highpass', freq: 5000, gain: 0.12, attack: 0.02, decay: 0.12 });
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(pull ? 2300 : 3100, t);
+      bp.frequency.linearRampToValueAtTime(pull ? 2900 : 2400, t + dur);
+      bp.Q.value = 1.1;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1200;
+      // 톱니 하나하나가 걸리는 거칢: 빠른 떨림으로 소리를 잘게 끊는다
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(pull ? 0.3 : 0.42, t + dur * 0.25);
+      g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      const trem = ctx.createGain();
+      trem.gain.value = 0.55;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sawtooth';
+      lfo.frequency.value = pull ? 95 : 120;
+      const lg = ctx.createGain();
+      lg.gain.value = 0.45;
+      lfo.connect(lg).connect(trem.gain);
+      src.connect(bp).connect(hp).connect(trem).connect(g).connect(this.sfx);
+      src.start(t, Math.random());
+      src.stop(t + dur + 0.05);
+      lfo.start(t);
+      lfo.stop(t + dur + 0.05);
     });
   }
-  /** 잘린 총열(쇠토막)이 떨어지는 소리 (2026-11-13: 띠링 같은 울림 없이 둔탁한 쇳소리). delay = 떨어지는 데 걸리는 시간 */
+  /** 딜러가 톱으로 총열을 한 번에 그어 벨 때: 슥 + 챙 (쇠가 잘리는 날카로운 소리) */
+  sawSlash() {
+    this.sawStroke(0.12, false);
+    this._play((t) => {
+      const t1 = t + 0.05;
+      this._noiseAt(t1, { type: 'highpass', freq: 3500, gain: 0.45, attack: 0.001, decay: 0.07 });
+      for (const [f, a, d] of [[1870, 0.07, 0.22], [2930, 0.06, 0.18], [4410, 0.04, 0.12], [6100, 0.025, 0.09]]) this._toneAt(t1, { type: 'triangle', freq: f * (0.98 + Math.random() * 0.04), gain: a, attack: 0.001, decay: d });
+    });
+  }
+  /** 잘린 총열(쇠토막)이 딱딱한 바닥에 떨어지는 소리: 쇠파이프가 콘크리트에 쨍 부딪혀 튀고 구른다. delay = 떨어지는 데 걸리는 시간 */
   metalDrop(delay = 0) {
     this._play((t0) => {
-      const hit = (t, g) => {
-        this._noiseAt(t, { type: 'lowpass', freq: 1800, freqEnd: 400, gain: 0.55 * g, attack: 0.001, decay: 0.09 });
-        this._noiseAt(t, { type: 'bandpass', freq: 2400, q: 2.5, gain: 0.25 * g, attack: 0.001, decay: 0.05 });
-        // 쇠 파이프의 짧은 울림 (배음이 고르지 않고 금방 죽는다)
-        for (const [f, a] of [[410, 0.1], [1130, 0.06], [2290, 0.035]]) this._toneAt(t, { type: 'square', freq: f * (0.97 + Math.random() * 0.06), gain: a * g, attack: 0.001, decay: 0.07 });
-        this._toneAt(t, { freq: 120, freqEnd: 60, gain: 0.25 * g, attack: 0.001, decay: 0.08 });
+      // 쇠파이프의 울림은 음이 고르지 않은 여러 배음 (맑은 "띠링"이 아니라 거친 "쨍")
+      const PART = [[742, 0.11, 0.3], [1563, 0.1, 0.24], [2618, 0.07, 0.2], [3907, 0.05, 0.14], [5320, 0.03, 0.1]];
+      const hit = (t, g, pitch = 1) => {
+        this._noiseAt(t, { type: 'highpass', freq: 2200, gain: 0.5 * g, attack: 0.001, decay: 0.035 }); // 부딪히는 순간
+        this._noiseAt(t, { type: 'lowpass', freq: 700, gain: 0.45 * g, attack: 0.001, decay: 0.07 }); // 바닥의 둔탁함
+        for (const [f, a, d] of PART) this._toneAt(t, { type: 'triangle', freq: f * pitch * (0.985 + Math.random() * 0.03), gain: a * g, attack: 0.001, decay: d * (0.6 + g * 0.4) });
       };
       const t = t0 + delay;
       hit(t, 1);
-      hit(t + 0.16, 0.45); // 한 번 튀고
-      for (let i = 0; i < 4; i++) this._noiseAt(t + 0.27 + i * 0.045 + Math.random() * 0.02, { type: 'bandpass', freq: 1500 + Math.random() * 900, q: 2, gain: 0.12 * (1 - i * 0.2), attack: 0.001, decay: 0.03 }); // 데구루루
+      hit(t + 0.17, 0.55, 1.07); // 한 번 튀고
+      hit(t + 0.29, 0.3, 0.94); // 또 작게
+      for (let i = 0; i < 5; i++) this._noiseAt(t + 0.38 + i * 0.05 + Math.random() * 0.02, { type: 'bandpass', freq: 2400 + Math.random() * 1500, q: 3, gain: 0.1 * (1 - i * 0.17), attack: 0.001, decay: 0.03 }); // 데구루루
     });
   }
   /** 쇠토막이 펠트 위에 툭 떨어져 밀리는 소리 */
@@ -571,10 +627,10 @@ export class Sound {
     });
   }
   beep() {
-    // 전광판 깜빡임: 삐 소리 대신 낡은 전기 장치의 지직
+    // 전광판 기계에서 직접 나는 전자음 (낡은 피에조 스피커: 살짝 찌그러진 짧은 삑)
     this._play((t) => {
-      this._noiseAt(t, { type: 'bandpass', freq: 1200, q: 3, gain: 0.12, attack: 0.001, decay: 0.05 });
-      this._toneAt(t, { type: 'square', freq: 110, gain: 0.04, attack: 0.001, decay: 0.06 });
+      this._toneAt(t, { type: 'square', freq: 1320, gain: 0.05, attack: 0.002, decay: 0.08 });
+      this._toneAt(t, { type: 'square', freq: 1980, gain: 0.012, attack: 0.002, decay: 0.05 });
     });
   }
   /** 메시지 상자에 글자가 하나 찍힐 때의 작은 지직 소리 */
