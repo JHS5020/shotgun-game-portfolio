@@ -860,6 +860,7 @@ export function makeDealer() {
     l: { pos: new THREE.Vector3(0.3, 0.875, -0.64), rot: new THREE.Euler(0.08, -0.25, -0.08) },
   };
   for (const k of ['r', 'l']) {
+    gloves[k].userData.arc = 0.05; // 손은 곡선으로 움직인다 (anim.moveTo)
     gloves[k].position.copy(gloveRest[k].pos);
     gloves[k].rotation.copy(gloveRest[k].rot);
     root.add(gloves[k]);

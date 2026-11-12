@@ -63,11 +63,18 @@ export function moveTo(obj, { pos, quat, rot, scale }, ms, easing = ease.inOut) 
   const q1 = quat ?? (rot ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)) : null);
   const s1 =
     scale === undefined ? null : typeof scale === 'number' ? new THREE.Vector3(scale, scale, scale) : scale;
+  // 손(딜러 장갑)처럼 userData.arc 가 있는 물체는 직선이 아니라 위로 살짝 볼록한 곡선으로 움직이고,
+  // 손목은 이동보다 조금 먼저 돌아간다 (사람 손처럼). 아주 짧은 움직임(펀치 등)은 그대로 직선
+  const arc = obj.userData?.arc && pos && ms >= 150 ? Math.min(obj.userData.arc, p0.distanceTo(pos) * 0.3) : 0;
+  const lead = obj.userData?.arc ? 1.25 : 1;
   return animate(
     ms,
-    (k) => {
-      if (pos) obj.position.lerpVectors(p0, pos, k);
-      if (q1) obj.quaternion.slerpQuaternions(q0, q1, Math.min(1, Math.max(0, k)));
+    (k, t) => {
+      if (pos) {
+        obj.position.lerpVectors(p0, pos, k);
+        if (arc) obj.position.y += Math.sin(Math.PI * t) * arc;
+      }
+      if (q1) obj.quaternion.slerpQuaternions(q0, q1, Math.min(1, Math.max(0, k * lead)));
       if (s1) obj.scale.lerpVectors(s0, s1, k);
     },
     easing,

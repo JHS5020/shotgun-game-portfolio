@@ -159,7 +159,6 @@ export class Director {
     for (const side of ['player', 'dealer']) this._removeCuffs(side);
     if (st.gun.userData.tip.visible === false) st.setCut(false);
     st.clearCutPiece();
-    st.clearShells(); // 지난 장전의 탄피를 치운다
     // 아이템 보급이 먼저: "딜러"/"나" 칸에서 상자가 올라와 빈 칸에 하나씩
     const gp = e.itemsGiven.player;
     const gd = e.itemsGiven.dealer;
@@ -175,7 +174,8 @@ export class Director {
     // (보여 주는 순서는 실제 장전 순서와 무관)
     const types = known ? shuffled([...Array(e.live).fill('live'), ...Array(e.blank).fill('blank')]) : Array(e.total).fill('unknown');
     this.hud.caption(known ? `장전 — 실탄 ${e.live}, 공포탄 ${e.blank}` : `장전 — ${e.total}발 (실탄·공포탄은 알 수 없다)`, 'system');
-    await st.look('strip', 650);
+    // 탄 확인으로 확대되는 동안 지난 장전의 탄피를 치운다
+    await Promise.all([st.look('strip', 650), wait(150).then(() => st.clearShells(400))]);
     await st.table.flipStrip(types, {
       onWhirr: () => this.sound.whirr(),
       onClack: () => this.sound.mechClack(),
@@ -794,10 +794,16 @@ export class Director {
     const hHit = handOf(oHit, TH_HIT);
     const hWind = R.clone().add(V(0, 0.15, 0.07 * fz));
     const base = st.view(this.home);
-    // 내 시선: 내려치는 내 앞 테두리 쪽을 내려다본다 (깨지는 것이 보이게)
-    const swingView = { pos: base.pos.clone().add(V(0.05, 0.02, 0.05)), look: R.clone().add(V(-0.02, 0.1, -0.1)) };
-    // 깨는 순간: 테두리 쪽으로 확 당겨(확대) 본다
-    const hitView = { pos: swingView.pos.clone().lerp(R, 0.35), look: R.clone().add(V(-0.01, 0.02, -0.04)) };
+    // 내 시선: 눈은 내 자리 그대로(진짜 내 눈), 고개만 살짝 숙여 오른손이 내려치는 앞 테두리 쪽을 본다.
+    // 확대·순간 이동 없이 고개를 까딱하는 정도로만 움직인다
+    const nod = (amount, lean = V(0, 0, 0)) => {
+      const pos = base.pos.clone().add(lean);
+      const d0 = base.look.clone().sub(base.pos);
+      const d1 = R.clone().sub(pos).setLength(d0.length());
+      return { pos, look: pos.clone().add(d0.lerp(d1, amount)) };
+    };
+    const swingView = nod(0.5);
+    const hitView = nod(0.56, V(0, -0.006, -0.004)); // 내려치는 순간 고개가 살짝 따라 까딱
     if (!mine) st.gazeAt(R);
     // 1) 돋보기를 치켜든다
     s.whoosh();
@@ -826,7 +832,6 @@ export class Director {
     ]);
     // 쨍그랑 — 렌즈 앞쪽 절반이 떨어져 나간다
     s.glass();
-    if (mine) st.zoomTo(1.25, 90);
     const piece = m.userData.upper;
     m.updateMatrixWorld();
     const pw = piece.getWorldPosition(new THREE.Vector3());
@@ -868,13 +873,12 @@ export class Director {
     }
 
     // 3) 위로 튕겨 올라 반대 방향으로 휙 한 바퀴 → 깨진 쪽을 아래로, 내리친 그 자리 테두리에 가로로 꽂는다.
-    //    시점은 내 자리 쪽 그대로: 깨질 때 확대했던 것을 풀며 살짝 물러났다가, 꽂을 때 테이블이 살짝 보이게 비스듬히 다가간다
-    //    (시점이 테두리 반대편으로 돌아가지 않는다)
+    //    시점은 진짜 내 눈 자리 그대로, 고개만 살짝 움직여 내 오른손이 꽂는 모습을 본다
     const hUp = hHit.clone().add(V(0, 0.17, 0.03));
     const TH_STUCK = -Math.PI; // 렌즈(깨진 쪽)가 아래
     const oStuck = R.clone().add(V(0, 0.05 * S - 0.006, 0));
-    const close = { pos: R.clone().add(V(0.09, 0.2, 0.16)), look: R.clone().add(V(-0.03, 0.02, -0.12)) };
-    st.zoomTo(1, 300);
+    // 꽂을 때: 눈은 그대로, 오른손이 꽂는 곳을 내려다본다 (몸을 아주 살짝 앞으로)
+    const close = nod(0.62, V(0.01, -0.01, -0.02));
     await st.cameraTo(swingView, 280, ease.out);
     s.whoosh();
     await Promise.all([
@@ -897,7 +901,6 @@ export class Director {
     s.stab();
     s.thud();
     st.spawnBits(R.clone().add(V(0, 0.005, 0)), { count: 10, color: 0x222222, size: 0.004, speed: 0.5, life: 0.5 });
-    st.zoomTo(1.18, 60).then(() => st.zoomTo(1, 450));
     st.temps.delete(m);
     st.stuck.push(m);
     this.active = null;

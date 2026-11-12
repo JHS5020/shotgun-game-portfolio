@@ -288,14 +288,6 @@ export function buildTable(scene) {
     group.add(leg);
   }
 
-  // 장식용 탄피
-  [[-0.11, -0.3, 'live', 1.2], [0.1, 0.33, 'blank', 2.4]].forEach(([x, z, t, ry]) => {
-    const s = makeShell(t);
-    s.rotation.set(0, ry, Math.PI / 2);
-    s.position.set(x, T + 0.012, z);
-    group.add(s);
-  });
-
   // ───────── "딜러"/"나" 칸: 뚜껑 판 + 그 밑의 어두운 구덩이 (보급 상자가 여기로 올라온다) ─────────
   const rects = {};
   for (const side of ['player', 'dealer']) {

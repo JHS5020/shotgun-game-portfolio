@@ -993,9 +993,9 @@ export class Stage {
         return { pos, quat: gunBasis(V(1, -0.13, 0.35), V(0, -1, 0)) };
       }
       case 'dealerTurn': {
-        // 자기를 겨누러 가는 중간: 왼손(펌프)은 위로, 오른손(손잡이)은 아래로 — 총이 비스듬히 선다
-        const pos = V(0.0, 0.98, -0.6);
-        return { pos, quat: gunBasis(V(0.35, 1, 0.25), V(0.2, 0, 1)) };
+        // 자기를 겨누기 직전: 준비 자세에서 펌프 쥔 왼손(총구 쪽)을 살짝 올리고, 방아쇠 쥔 오른손은 아주 살짝 내린다
+        const pos = V(-0.02, 0.95, -0.63);
+        return { pos, quat: gunBasis(V(1, 0.25, 0.3), V(0, -1, 0.15)) };
       }
       case 'dealerAim': {
         // 오른쪽 어깨(딜러 기준 오른쪽 = 내 왼쪽)에 견착하고 나를 겨눈다
@@ -1003,12 +1003,13 @@ export class Stage {
         return { pos, quat: aimQuat(pos, this.camPos) };
       }
       case 'dealerSelf': {
-        // 자기를 겨눔: 총구는 자기 턱 밑, 몸통은 나(테이블) 쪽으로 낮게 뻗어 개머리판이 테이블 쪽을 향한다.
-        // 오른손은 테이블 쪽으로 뻗어 손잡이, 왼손은 펌프
-        const tip = head.clone().add(V(0, -0.215, 0.13));
-        const muzzle = V(0.38, 0.22, -1).normalize(); // 몸통이 내 쪽 왼편으로 비스듬히 (정면으로 겨눠 막대처럼 보이지 않게)
+        // 자기를 겨눔: 총구는 자기 턱 밑, 총은 나와 거의 일직선(개머리판이 내 쪽)으로 낮게 눕힌다.
+        // 개머리판이 테이블을 뚫지 않도록 기울기를 낮게 하고(가장 낮은 곳이 테이블보다 약 4.5cm 위),
+        // 펌프·손잡이(총의 아랫면)는 딜러의 오른쪽(내 기준 왼쪽)을 보게 옆으로 눕힌다
+        const tip = head.clone().add(V(0, -0.18, 0.14));
+        const muzzle = V(-0.05, 0.2, -1).normalize();
         const pos = tip.clone().addScaledVector(muzzle, -GUN_MUZZLE_LEN);
-        return { pos, quat: gunBasis(muzzle, V(0, -1, 0)) };
+        return { pos, quat: gunBasis(muzzle, V(-1, 0, 0)) };
       }
       case 'dealerInspect': {
         const pos = V(0.0, 1.07, -0.62);
@@ -1037,6 +1038,8 @@ export class Stage {
       return;
     }
     if (name === 'rest' && !atRest) {
+      // 딜러가 쥐고 있으면: 내려놓는 동안 손도 위에서 덮어 쥔 모양으로 서서히 고쳐 쥔다 (손이 테이블을 뚫지 않게)
+      if (this.gloveFollow) this._morphGrip(this.gripRest(), ms * 0.9);
       await this._arcGun({ pos: GUN_REST.pos.clone().add(LIFT), quat: GUN_REST.quat }, ms * 0.75, easing);
       await moveTo(g, { pos: GUN_REST.pos.clone() }, ms * 0.3, ease.inOut);
       return;
@@ -1048,7 +1051,7 @@ export class Stage {
     const g = this.gun;
     const p0 = g.position.clone();
     const q0 = g.quaternion.clone();
-    const bump = Math.min(0.06, p0.distanceTo(p.pos) * 0.15);
+    const bump = Math.min(0.1, p0.distanceTo(p.pos) * 0.25); // 총이 돌면서 테이블을 스치지 않을 만큼 위로
     return animate(
       ms,
       (k) => {
@@ -1102,16 +1105,29 @@ export class Stage {
     vel.y += 0.5 * 9.8 * t;
     this.particles.push({ mesh: sh, vel, spin: 12, gravity: 1, life: Infinity, floorY: T + 0.012, settle: true });
   }
-  /** 테이블에 남은 탄피를 치운다 (장전할 때) */
-  clearShells() {
-    for (const sh of this.shells) this.scene.remove(sh);
-    this.shells = [];
+  /** 테이블에 남은 탄피를 치운다. ms > 0 이면 그동안 스르륵 옅어지며 사라진다 */
+  clearShells(ms = 0) {
+    const meshes = [...this.shells];
     for (let i = this.particles.length - 1; i >= 0; i--) {
       if (this.particles[i].settle) {
-        this.scene.remove(this.particles[i].mesh);
+        meshes.push(this.particles[i].mesh);
         this.particles.splice(i, 1);
       }
     }
+    this.shells = [];
+    if (ms <= 0 || !meshes.length) {
+      for (const sh of meshes) this.scene.remove(sh);
+      return Promise.resolve();
+    }
+    const mats = [];
+    for (const sh of meshes)
+      sh.traverse((o) => {
+        if (o.isMesh) {
+          o.material.transparent = true;
+          mats.push(o.material);
+        }
+      });
+    return animate(ms, (k) => mats.forEach((mt) => (mt.opacity = 1 - k))).then(() => meshes.forEach((sh) => this.scene.remove(sh)));
   }
   async pumpClose() {
     const { pump } = this.gun.userData;
@@ -1321,30 +1337,60 @@ export class Stage {
       l: { p: V(0.024, -0.02, -0.165), basis: back },
     });
   }
-  /** 자기를 겨눌 때 쥐는 법: 오른손은 테이블 쪽으로 뻗어 손잡이, 왼손은 펌프 (손등이 위·바깥) */
+  /** 자기를 겨눌 때 쥐는 법: 오른손은 손등이 위로 손잡이를 위에서 감싸 쥐고(손가락은 내 쪽),
+   *  왼손은 손등이 아래로 펌프를 밑에서 받친다(손가락은 딜러의 오른쪽으로 감아 쥠) */
   gripSelf() {
+    const B = (Y, Z) => [new THREE.Vector3().crossVectors(Y, Z), Y, Z];
     return this._grip('dealerSelf', {
-      r: { p: V(-0.038, -0.045, 0.075), basis: [V(0.8, 0.6, 0), V(-0.6, 0.8, 0), V(0, 0, 1)] },
-      l: { p: V(0.038, -0.006, -0.165), basis: [V(0.8, -0.6, 0), V(0.6, 0.8, 0), V(0, 0, 1)] },
+      r: { p: V(-0.03, -0.055, 0.075), basis: B(V(0, 1, 0), V(0, 0, 1)) },
+      l: { p: V(0.03, -0.0105, -0.165), basis: B(V(0, -1, 0), V(-1, 0, 0)) },
     });
   }
-  /** 딜러가 장갑으로 총을 잡는다 (준비 자세의 쥐는 법으로) */
-  async dealerGrabGun(ms = 380) {
-    const grip = this.gripReady();
+  /** 테이블에 놓인 총을 쥐는 법: 두 손 모두 손등이 위로, 위에서 덮어 쥔다 (손가락은 총을 가로질러 감싼다).
+   *  오른손은 손잡이, 왼손은 펌프. (총은 옆으로 누워 있어 총의 +x 가 하늘) */
+  gripRest() {
+    const across = V(0.91, -0.35, 0.42); // 총을 가로지르는 방향(손가락), 살짝 아래로 굽힘
+    const Y = UP.clone();
+    const B = (Z) => {
+      const z = Z.clone().addScaledVector(Y, -Z.dot(Y)).normalize().addScaledVector(Y, -0.35).normalize();
+      const y = Y.clone().addScaledVector(z, -Y.dot(z)).normalize();
+      return [new THREE.Vector3().crossVectors(y, z), y, z];
+    };
+    return this._grip('rest', {
+      r: { p: V(0.042, -0.045, 0.08), basis: B(across) },
+      l: { p: V(0.046, -0.012, -0.165), basis: B(across.clone().negate()) },
+    });
+  }
+  /** 딜러가 테이블의 총을 집는다: 총을 보고 → 오른손이 먼저 곡선을 그리며 손잡이를 위에서 덮어 쥐고, 왼손이 조금 늦게 펌프 →
+   *  쥔 채 살짝 들어 올린다. (그다음 준비 자세로 가져가는 건 호출하는 쪽에서 dealerMoveGun) */
+  async dealerGrabGun(ms = 520) {
+    const atRest = this.gun.position.distanceTo(GUN_REST.pos) < 0.01;
+    const grip = atRest ? this.gripRest() : this.gripReady();
     this.gun.updateMatrixWorld();
     this.gazeAt(this.gun.position);
     const gl = this.dealer.userData.gloves;
-    await Promise.all(
-      ['r', 'l'].map((k) =>
-        moveTo(gl[k], { pos: this.gun.localToWorld(grip[k].p.clone()), quat: this.gun.quaternion.clone().multiply(grip[k].q) }, ms),
-      ),
-    );
+    const target = (k) => ({ pos: this.gun.localToWorld(grip[k].p.clone()), quat: this.gun.quaternion.clone().multiply(grip[k].q) });
+    // 손은 쥘 자리 바로 위까지 와서 → 살며시 내려 쥔다
+    const reach = async (k, delay) => {
+      await wait(delay);
+      const t = target(k);
+      await moveTo(gl[k], { pos: t.pos.clone().add(V(0, 0.035, 0)), quat: t.quat }, ms * 0.75, ease.inOut);
+      await moveTo(gl[k], { pos: t.pos }, ms * 0.25, ease.out);
+    };
+    await Promise.all([reach('r', 0), reach('l', ms * 0.25)]);
     this.gloveFollow = grip;
+    if (atRest) {
+      await wait(80);
+      // 쥔 채로 살짝 들어 올린다 (테이블에서 바로 끌고 가지 않는다)
+      await this.dealerMoveGun([{ pos: GUN_REST.pos.clone().add(V(0, 0.06, -0.02)), quat: GUN_REST.quat.clone() }], 260, grip, ease.out, 0);
+    }
   }
   /** 총과 쥐는 손을 함께 움직인다: poses 를 차례로 지나며, 손은 gripTo 쪽으로 서서히 고쳐 쥔다 */
-  async dealerMoveGun(poses, ms, gripTo, easing = ease.inOut) {
+  async dealerMoveGun(poses, ms, gripTo, easing = ease.inOut, arc = null) {
     const g = this.gun;
-    const pts = [{ pos: g.position.clone(), quat: g.quaternion.clone() }, ...poses.map((n) => this.gunPose(n))];
+    // 테이블 가까이에서 출발하면 위로 볼록하게 들어 올리며 옮긴다 (돌아가는 총이 테이블을 뚫지 않게)
+    if (arc === null) arc = g.position.y < T + 0.1 ? 0.1 : 0;
+    const pts = [{ pos: g.position.clone(), quat: g.quaternion.clone() }, ...poses.map((n) => (typeof n === 'string' ? this.gunPose(n) : n))];
     const f0 = this.gloveFollow ?? gripTo;
     const from = {};
     for (const k of ['r', 'l']) from[k] = f0[k]?.p ? f0[k] : gripTo[k];
@@ -1356,6 +1402,7 @@ export class Stage {
         const i = Math.min(n - 1, Math.floor(t));
         const u = t - i;
         g.position.lerpVectors(pts[i].pos, pts[i + 1].pos, u);
+        if (arc) g.position.y += Math.sin(Math.PI * k) * arc;
         g.quaternion.slerpQuaternions(pts[i].quat, pts[i + 1].quat, u);
         this.gloveFollow = {
           r: { p: from.r.p.clone().lerp(gripTo.r.p, k), q: from.r.q.clone().slerp(gripTo.r.q, k) },
@@ -1366,17 +1413,46 @@ export class Stage {
     );
     this.gloveFollow = gripTo;
   }
-  /** 준비 자세 → 자기 겨눔: 왼손은 위로, 오른손은 아래로 가다가 오른손을 테이블 쪽으로 뻗고 왼손은 펌프에 */
-  dealerAimSelf(ms = 1100) {
-    // 한 번에 부드럽게 (예전의 "오른손 먼저 → 왼손 → 자세" 두 단계 동작은 부자연스러워서 없앰)
-    return this.dealerMoveGun(['dealerSelf'], ms, this.gripSelf());
+  /** 준비 자세 → 자기 겨눔: 펌프 손을 살짝 올리고 방아쇠 손을 살짝 내린 뒤(dealerTurn), 턱 밑으로 겨눈다 */
+  async dealerAimSelf(ms = 1100) {
+    await this.dealerMoveGun(['dealerTurn'], ms * 0.35, this.gripReady());
+    await this.dealerMoveGun(['dealerSelf'], ms * 0.65, this.gripSelf());
   }
   /** 자기 겨눔 → 준비 자세 (거꾸로) */
-  dealerBackToReady(ms = 900) {
-    return this.dealerMoveGun(['dealerReady'], ms, this.gripReady());
+  async dealerBackToReady(ms = 900) {
+    await this.dealerMoveGun(['dealerTurn'], ms * 0.6, this.gripReady());
+    await this.dealerMoveGun(['dealerReady'], ms * 0.4, this.gripReady());
   }
+  /** 쥔 손의 위치/방향(총 기준)을 지금 것에서 gripTo 로 서서히 바꾼다 */
+  _morphGrip(gripTo, ms) {
+    const f0 = this.gloveFollow;
+    if (!f0) return Promise.resolve();
+    return animate(ms, (k) => {
+      if (!this.gloveFollow) return;
+      const out = {};
+      for (const kk of ['r', 'l']) {
+        const a = f0[kk];
+        const b = gripTo[kk];
+        out[kk] = a?.p && b ? { p: a.p.clone().lerp(b.p, k), q: a.q.clone().slerp(b.q, k) } : b;
+      }
+      this.gloveFollow = out;
+    });
+  }
+  /** 총을 놓는다: 손을 살짝 들어 총에서 뗀 뒤, 오른손 먼저 천천히 제자리로 */
   async dealerReleaseGun() {
+    const held = !!this.gloveFollow;
     this.gloveFollow = null;
+    if (held) {
+      const gl = this.dealer.userData.gloves;
+      await Promise.all(['r', 'l'].map((k) => moveTo(gl[k], { pos: gl[k].position.clone().add(V(0, 0.04, -0.03)) }, 160, ease.out)));
+      const rest = this.gloveRestPose();
+      await Promise.all(
+        ['r', 'l'].map((k, i) =>
+          wait(i * 90).then(() => moveTo(gl[k], { pos: rest[k].pos, rot: [rest[k].rot.x, rest[k].rot.y, rest[k].rot.z] }, 420)),
+        ),
+      );
+      return;
+    }
     await this.glovesRest(400);
   }
   hideDealer() {
