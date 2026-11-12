@@ -7,8 +7,8 @@
   --muted: #9a90a5;
   --accent: #ff2bd6;
   --cyan: #22d3ff;
-  --live: #ff4a3f;
-  --blank: #4f94ff;
+  --live: #d9675f;
+  --blank: #6f92cf;
   --heal: #5fd38a;
   --secret: #f4c95d;
   color-scheme: dark;
@@ -554,4 +554,66 @@ button.test-btn {
 .test-panel {
   touch-action: pan-y;
   overscroll-behavior: contain;
+}
+
+/* 말 상자 (참고 GIF): 화면 아래 가운데 검은 상자, 글자가 지지직 한 글자씩 */
+.say-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(18vh + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.say {
+  display: none;
+  max-width: min(640px, 92vw);
+  min-width: min(300px, 80vw);
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 14px 22px;
+  font-family: 'Courier New', 'Malgun Gothic', 'Apple SD Gothic Neo', monospace;
+  font-size: clamp(16px, 2.6vw, 24px);
+  letter-spacing: 0.06em;
+  color: #e9e4d8;
+  text-align: left;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.say.show {
+  display: block;
+}
+.say.out {
+  animation: say-out 0.35s steps(4) forwards;
+}
+@keyframes say-out {
+  to {
+    opacity: 0;
+  }
+}
+.say .ch {
+  display: inline-block;
+  animation: say-jit 1.9s steps(1) infinite;
+}
+.say .ch.new {
+  animation: none;
+  opacity: 0.35;
+  filter: blur(1.6px);
+  transform: translate(var(--jx), var(--jy)) scale(1.12);
+  text-shadow: 2px 0 rgba(255, 60, 60, 0.6), -2px 0 rgba(80, 200, 255, 0.6);
+}
+@keyframes say-jit {
+  0%, 86%, 100% {
+    transform: none;
+    text-shadow: none;
+  }
+  88% {
+    transform: translate(var(--jx), 0);
+    text-shadow: 1px 0 rgba(255, 60, 60, 0.5), -1px 0 rgba(80, 200, 255, 0.5);
+  }
+  92% {
+    transform: translate(0, var(--jy));
+  }
 }

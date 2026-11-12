@@ -13,22 +13,30 @@ import { animate, ease, wait } from './anim.js';
 const T = TABLE_Y;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
+// 2026-11-13: 참고 GIF 사진에 맞춰(오차 약 2px) 앞뒤로 긴 테이블로 바꿈. 폭 1.1m · 길이 1.44m.
+// 테이블 가운데는 z=TZ (딜러 쪽 끝은 예전 그대로 z≈-0.555, 내 쪽으로 길어졌다).
+// 아래 상수/함수 중 L 로 시작하는 것은 테이블 그룹 안(가운데 기준) 좌표, export 된 위치 함수는 세상 좌표.
+export const TZ = 0.165; // 테이블 가운데의 z
 export const HALF_W = 0.55; // 펠트 반폭 (x)
-export const HALF_D = 0.56; // 펠트 반길이 (z)
+export const HALF_D = 0.72; // 펠트 반길이 (z)
+export const NEAR_Z = TZ + HALF_D; // 내 쪽 펠트 끝 (세상 z)
+export const FAR_Z = TZ - HALF_D; // 딜러 쪽 펠트 끝 (세상 z)
 export const RIM_W = 0.035; // 테두리 두께
 export const RIM_TOP = T + 0.016; // 테두리 윗면 높이
-export const CELL_X = 0.16; // 칸 하나의 가로
-export const CELL_Z = 0.225; // 칸 하나의 세로 (내 시점에서 위아래로 길쭉)
-const GRID_X = [-0.33, 0.33]; // 왼쪽/오른쪽 2x2 칸의 중심 x
-// 가운데 띠(탄 막대) 폭만큼만 떨어져 있고, 바깥쪽은 테두리에 거의 닿는다
-const SIDE_Z = { player: 0.08 + CELL_Z, dealer: -(0.08 + CELL_Z) };
+export const CELL_X = 0.15; // 칸 하나의 가로
+export const CELL_Z = 0.257; // 칸 하나의 세로 (내 시점에서 위아래로 길쭉)
+const GRID_X = [-0.305, 0.305]; // 왼쪽/오른쪽 2x2 칸의 중심 x
+// 가운데 띠(탄 막대) 폭만큼 떨어져 있고, 바깥쪽은 테두리와 조금 떨어져 있다 (GIF)
+const SIDE_Z = { player: 0.1 + CELL_Z, dealer: -(0.1 + CELL_Z) };
 export const ITEM_SCALE = 1.4; // 칸에 놓인 아이템 크기
-export const RECT = { x: 0, w: 0.26, d: 0.12, z: 0.47 }; // "딜러"/"나" 칸: 양쪽 칸 사이, 테이블 끝
-export const STRIP = { x: 0.3, z: 0, cell: 0.032, n: 8, w: 0.07 }; // 내 오른쪽 칸 바로 위
-export const BOARD_POS = V(0.505, T, 0); // 오른쪽 끝, 탄 막대 옆
+export const RECT = { x: 0, w: 0.27, d: 0.155, z: 0.6 }; // "딜러"/"나" 칸: 양쪽 칸 사이, 테이블 끝 (z 는 가운데 기준)
+export const STRIP = { x: 0.313, z: 0, cell: 0.0375, n: 8, w: 0.095 }; // 내 오른쪽 칸 바로 위 (z 는 가운데 기준)
+const LBOARD = V(0.6, T, -0.02); // 전광판: 오른쪽 테두리 위, 탄 막대 옆 (가운데 기준)
+export const BOARD_POS = LBOARD.clone().setZ(LBOARD.z + TZ);
+const W = (v) => v.setZ(v.z + TZ); // 가운데 기준 → 세상 좌표
 
 /** 아이템 칸의 테이블 위 위치 (slot 0~3 왼쪽 칸, 4~7 오른쪽 칸) */
-export function slotPos(side, slot) {
+function lSlot(side, slot) {
   const gx = GRID_X[slot < 4 ? 0 : 1];
   const c = slot % 4;
   const col = c % 2;
@@ -36,16 +44,18 @@ export function slotPos(side, slot) {
   const z = SIDE_Z[side] + (side === 'player' ? 1 : -1) * (row === 0 ? -CELL_Z / 2 : CELL_Z / 2);
   return V(gx - CELL_X / 2 + col * CELL_X, T, z);
 }
-export const rectPos = (side) => V(RECT.x, T, side === 'player' ? RECT.z : -RECT.z);
-// 가운데 원 문양의 반지름
-export const CIRCLE_R = RECT.z - RECT.d / 2 - 0.02;
+export const slotPos = (side, slot) => W(lSlot(side, slot));
+const lRect = (side) => V(RECT.x, T, side === 'player' ? RECT.z : -RECT.z);
+export const rectPos = (side) => W(lRect(side));
+// 가운데 원 문양의 반지름 (GIF: 칸을 가로지른다)
+export const CIRCLE_R = 0.46;
 // 총을 들었을 때 보이는 "딜러"/"나" 글자 크기
 const LABEL = { w: 0.36, d: 0.17 };
-// 총을 들었을 때 누르는 칸: "나" = 내 쪽 네모 칸, "딜러" = 딜러 쪽 네모 칸보다 조금 아래, 원 안쪽
-// (2026-11-12: "나" 글자는 총을 든 시점에서도 잘 보이게 원 안쪽으로 조금 올림)
-export const targetPos = (side) => (side === 'player' ? V(0, T, CIRCLE_R - RECT.d / 2 - 0.04) : V(0, T, -(CIRCLE_R - RECT.d / 2 - 0.03)));
-export const gridCenter = (side) => V(0, T, SIDE_Z[side]);
-export const stripCenter = () => V(STRIP.x, T, STRIP.z);
+// (GIF) "나" = 내 네모 칸 안, "딜러" = 딜러 네모 칸 바로 안쪽(원 안)
+const lTarget = (side) => (side === 'player' ? V(0, T, RECT.z) : V(0, T, -(RECT.z - RECT.d / 2 - 0.09)));
+export const targetPos = (side) => W(lTarget(side));
+export const gridCenter = (side) => W(V(0, T, SIDE_Z[side]));
+export const stripCenter = () => W(V(STRIP.x, T, STRIP.z));
 
 // ───────── 총이 놓이는 자리 (가운데 사선, 총구는 딜러 쪽 오른쪽 위, 펌프는 오른쪽) ─────────
 const MUZZLE_DIR = V(0.42, 0, -0.91).normalize();
@@ -54,7 +64,7 @@ const G_Z = MUZZLE_DIR.clone().negate(); // 총의 로컬 z
 const G_Y = GUN_RIGHT.clone().negate(); // 총의 로컬 y (펌프/아래가 오른쪽을 보도록)
 const G_X = new THREE.Vector3().crossVectors(G_Y, G_Z); // 위쪽 (약실 창이 위를 본다)
 export const GUN_REST = {
-  pos: V(-0.03, T + 0.019, 0.01),
+  pos: V(-0.03, T + 0.019, 0.01 + TZ),
   quat: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(G_X, G_Y, G_Z)),
 };
 
@@ -140,7 +150,7 @@ function makeFeltTexture() {
       c.lineTo(X(gx + CELL_X), Y(SIDE_Z[side]));
       c.stroke();
     }
-    const rp = rectPos(side);
+    const rp = lRect(side);
     rect(rp.x, rp.z, RECT.w, RECT.d);
   }
   // 탄 막대: 큰 직사각형 + 안에 세로 직사각형 8개 (일정한 간격, 가운데 선 없음)
@@ -162,7 +172,7 @@ function makeFeltTexture() {
   // "딜러"/"나" 칸 뚜껑 판 윗면도 펠트의 같은 자리를 잘라 쓴다
   const rtex = {};
   for (const side of ['player', 'dealer']) {
-    const rp = rectPos(side);
+    const rp = lRect(side);
     const rc = document.createElement('canvas');
     rc.width = Math.round(RHOLE.hx * 2 * ppm);
     rc.height = Math.round(RHOLE.hz * 2 * ppm);
@@ -198,7 +208,7 @@ function makeFeltGeometry() {
   h.closePath();
   s.holes.push(h);
   for (const side of ['player', 'dealer']) {
-    const rp = rectPos(side);
+    const rp = lRect(side);
     const rh = new THREE.Path();
     const ry = -rp.z;
     rh.moveTo(rp.x - RHOLE.hx, ry - RHOLE.hz);
@@ -236,6 +246,7 @@ function labelTexture(text) {
 
 export function buildTable(scene) {
   const group = new THREE.Group();
+  group.position.z = TZ; // 테이블 가운데
   scene.add(group);
 
   // 펠트
@@ -291,7 +302,7 @@ export function buildTable(scene) {
   // ───────── "딜러"/"나" 칸: 뚜껑 판 + 그 밑의 어두운 구덩이 (보급 상자가 여기로 올라온다) ─────────
   const rects = {};
   for (const side of ['player', 'dealer']) {
-    const rp = rectPos(side);
+    const rp = lRect(side);
     const dir = side === 'player' ? 1 : -1; // 테이블 끝(바깥) 방향
     // 구덩이: 가운데 쪽으로는 뚜껑이 숨을 만큼, 바깥쪽으로는 테이블 몸통 안쪽 벽까지
     const inner = rp.z - dir * (RHOLE.hz + RECT.d + 0.03);
@@ -385,8 +396,8 @@ export function buildTable(scene) {
   // ───────── LED 전광판: 오른쪽 가장자리에서 테이블 가운데를 바라본다 ─────────
   const led = new Led();
   const board = new THREE.Group();
-  board.position.copy(BOARD_POS);
-  board.lookAt(V(0, T, BOARD_POS.z)); // +z(화면) 가 가운데(-x)를 향한다
+  board.position.copy(LBOARD);
+  board.lookAt(V(0, T, LBOARD.z)); // +z(화면) 가 가운데(-x)를 향한다
   const housingMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1f, metalness: 0.6, roughness: 0.45 });
   const tilt = new THREE.Group();
   tilt.position.y = 0.062;
@@ -411,7 +422,7 @@ export function buildTable(scene) {
   boardLight.position.set(0, 0.06, 0.08);
   board.add(boardLight);
   group.add(board);
-  board.updateMatrixWorld(true);
+  group.updateMatrixWorld(true);
   const screenWorld = screen.getWorldPosition(new THREE.Vector3());
   const screenNormal = V(0, 0, 1).applyQuaternion(screen.getWorldQuaternion(new THREE.Quaternion()));
 
@@ -425,13 +436,13 @@ export function buildTable(scene) {
       new THREE.MeshBasicMaterial({ map: labelTexture(text), transparent: true, opacity: 0, depthWrite: false }),
     );
     m.rotation.x = -Math.PI / 2;
-    m.position.copy(targetPos(side)).add(V(0, 0.001, 0));
+    m.position.copy(lTarget(side)).add(V(0, 0.001, 0));
     group.add(m);
     labels[side] = m;
     // 누르는 칸도 더 크게 (글자보다 넉넉히)
     const hit = new THREE.Mesh(new THREE.PlaneGeometry(LABEL.w * 1.25, LABEL.d * 1.45), new THREE.MeshBasicMaterial({ visible: false }));
     hit.rotation.x = -Math.PI / 2;
-    hit.position.copy(targetPos(side)).add(V(0, 0.002, 0));
+    hit.position.copy(lTarget(side)).add(V(0, 0.002, 0));
     hit.userData.pick = { type: 'rect', target: side === 'dealer' ? 'opponent' : 'self' };
     hit.visible = false;
     group.add(hit);

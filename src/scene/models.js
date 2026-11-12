@@ -18,7 +18,8 @@ function mesh(geo, mat, x = 0, y = 0, z = 0) {
 }
 
 // ───────── 탄 (세로로 선 상태, 바닥이 y=0) ─────────
-export const SHELL_COLORS = { live: 0xc8201f, blank: 0x2a62d6, unknown: 0x4a4a52 };
+// 2026-11-13: 너무 진하지 않게 채도를 낮춤 (빨강·파랑 구분은 쉽게). 색은 여기서만 바꾸면 된다
+export const SHELL_COLORS = { live: 0x9e3a34, blank: 0x3c5f9c, unknown: 0x4a4a52 };
 
 export function makeShell(type = 'unknown') {
   const g = new THREE.Group();
@@ -843,7 +844,9 @@ export function makeDealer() {
     n.position.set(x, -0.025, surf(x, -0.025));
     head.add(n);
   });
-  head.position.set(0, 1.22, -0.9); // 2026-11-12: 더 낮춤 (총을 들고 고개를 들면 보인다)
+  // 2026-11-13: 참고 GIF 사진에 맞춤 — 얼굴 가운데는 테이블 면보다 약 37cm 위, 딜러 쪽 테이블 끝에서 약 20cm 뒤, 폭 약 39cm
+  head.position.set(0, 1.2, -0.755);
+  head.scale.setScalar(0.87);
   root.add(head);
 
   // 바깥 그룹은 연출이 움직이고, 안쪽 그룹은 둥둥 떠다니는 흔들림용
@@ -856,8 +859,8 @@ export function makeDealer() {
   const gloves = { r: wrap(makeGlove(1)), l: wrap(makeGlove(-1)) };
   // 쉬는 자세: 손등이 위로, 자기 앞에 붙어 둥둥
   const gloveRest = {
-    r: { pos: new THREE.Vector3(-0.3, 0.875, -0.64), rot: new THREE.Euler(0.08, 0.25, 0.08) },
-    l: { pos: new THREE.Vector3(0.3, 0.875, -0.64), rot: new THREE.Euler(0.08, -0.25, -0.08) },
+    r: { pos: new THREE.Vector3(-0.3, 0.87, -0.69), rot: new THREE.Euler(0.08, 0.25, 0.08) },
+    l: { pos: new THREE.Vector3(0.3, 0.87, -0.69), rot: new THREE.Euler(0.08, -0.25, -0.08) },
   };
   for (const k of ['r', 'l']) {
     gloves[k].userData.arc = 0.05; // 손은 곡선으로 움직인다 (anim.moveTo)

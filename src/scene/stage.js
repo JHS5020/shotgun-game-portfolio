@@ -3,23 +3,27 @@
 import * as THREE from 'three';
 import { tick, animate, moveTo, aimQuat, ease, wait } from './anim.js';
 import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor } from './models.js';
-import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z } from './table.js';
+import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 
 const T = TABLE_Y;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 const DOOR_Z = 2.4;
-// 내 자리 눈 위치 (사용자 좌표, 2026-11-12: 기본 시점 pos 그대로)
-const SEAT = V(-0.011, 1.217, 0.659);
-// 가로 화면 고정 시점 (사용자 좌표). 탄 막대·전광판은 그 물건 기준 상대 좌표라서 물건을 옮겨도 따라간다
+// 내 자리 눈 위치 (2026-11-13: 참고 GIF 사진에 맞춘 값. 테이블 내 쪽 끝에서 약 18cm 뒤, 테이블 면보다 49cm 위)
+const SEAT = V(0.003, 1.311, 1.067);
+// 시선 방향: 아래로 숙인 각도(도)로 만든다
+const pitchLook = (pos, deg, d = 1) => pos.clone().add(V(0, -Math.sin((deg * Math.PI) / 180) * d, -Math.cos((deg * Math.PI) / 180) * d));
+// 가로 화면 고정 시점. 탄 막대·전광판은 그 물건 기준 상대 좌표라서 물건을 옮겨도 따라간다
+// (GIF 맞춤 2026-11-13: 딜러 시선 = 12.6도 숙임, 기본 시선 = 41.7도 숙임. 고개를 숙이면 눈이 아주 조금 올라가고 뒤로 간다)
+const BASE_EYE = V(0.002, 1.349, 1.11);
 const FIXED = {
-  base: { pos: SEAT, look: V(-0.015, 0.825, 0.26) }, // 내 차례(행동 고르기): 테이블 전체, 딜러는 안 보임 (사용자 좌표 2026-11-12)
-  sit: { pos: SEAT, look: V(-0.008, 0.962, -0.308) }, // 딜러를 쏠 때, 딜러가 장전·행동할 때
-  // 총을 들었을 때: 테이블 느낌은 그대로, 고개를 살짝 들고 머리를 뒤로 살짝 빼서 딜러가 조금 보인다
-  gunHeld: { pos: V(-0.011, 1.237, 0.729), look: V(-0.013, 0.971, 0.229) },
-  // 나를 겨눌 때 (사용자 GIF 2026-11-12): 고개를 들어 딜러를 본다 (딜러를 쏠 때 시선과 같음). 총구가 화면 아래 가운데에서 나를 본다
-  aimSelf: { pos: SEAT, look: V(-0.008, 0.962, -0.308) },
+  base: { pos: BASE_EYE, look: pitchLook(BASE_EYE, 41.7, 0.8) }, // 내 차례(행동 고르기): 테이블 전체를 내려다봄
+  sit: { pos: SEAT, look: pitchLook(SEAT, 12.6) }, // 딜러를 쏠 때, 딜러가 장전·행동할 때
+  // 총을 들었을 때 (참고 GIF 2026-11-13): 시선은 기본 시선 그대로
+  gunHeld: { pos: BASE_EYE, look: pitchLook(BASE_EYE, 41.7, 0.8) },
+  // 나를 겨눌 때 (사용자 GIF): 고개를 들어 딜러를 본다 (딜러를 쏠 때 시선과 같음)
+  aimSelf: { pos: SEAT, look: pitchLook(SEAT, 12.6) },
   stripRel: { pos: V(-0.119, 0.153, 0.157), look: V(-0.059, 0, 0.005) }, // 탄 확인 (탄 막대 가운데 기준)
   boardRel: { pos: V(-0.11, 0.11, 0.103), look: V(-0.027, 0.064, 0.027) }, // 라이프 확인 (전광판 바닥 가운데 기준)
 };
@@ -45,11 +49,11 @@ export const CUFF_POINT = V(0, 0.88, -0.716); // 수갑이 걸리는 손목 사�
 // 수갑에 묶인 딜러가 평소 바라보는 곳: 수갑이 아니라 앞쪽 조금 아래 (죄지은 듯 시선을 피한다)
 export const CUFF_IDLE_GAZE = V(0, 1.0, 0.0);
 // 딜러가 나에게 수갑을 채울 때/채워진 채 쉴 때 보여 주는 시선 (사용자 좌표): 내 왼쪽 아래
-export const PLAYER_CUFF_VIEW = { pos: SEAT.clone(), look: V(-0.2, 0.825, 0.367) };
+export const PLAYER_CUFF_VIEW = { pos: SEAT.clone(), look: V(-0.2, 0.825, NEAR_Z - 0.2) };
 // 수갑 보여 주기 (사용자 좌표를 딜러 손이 낮아진 만큼 옮김)
 export const CUFF_VIEW = { pos: V(-0.289, 1.147, -0.427), look: V(0.982, -0.07, -1.456) };
 // 딜러가 톱을 테이블에 박았을 때의 클로즈업 (사용자 좌표 2026-11-12). 이 시점 그대로 잘린 자리를 벤다
-export const SAW_VIEW = { pos: V(0.045, 0.98, -0.031), look: V(0.095, 0.826, -0.264) };
+export const SAW_VIEW = { pos: V(0.045, 0.98, -0.031 + TZ), look: V(0.095, 0.826, -0.264 + TZ) };
 
 function noiseTexture(base, spots, size = 256, repeat = 4) {
   const cv = document.createElement('canvas');
@@ -74,6 +78,33 @@ function noiseTexture(base, spots, size = 256, repeat = 4) {
   return tex;
 }
 
+/** 오른쪽 벽 벽돌 무늬 */
+function brickTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#1c1512';
+  c.fillRect(0, 0, 256, 256);
+  const bh = 32;
+  for (let row = 0; row < 8; row++) {
+    const off = row % 2 ? 32 : 0;
+    for (let col = -1; col < 5; col++) {
+      const r = 58 + Math.random() * 25;
+      c.fillStyle = `rgb(${r},${r * 0.55},${r * 0.45})`;
+      c.fillRect(col * 64 + off + 3, row * bh + 3, 58, bh - 6);
+      for (let i = 0; i < 30; i++) {
+        c.fillStyle = 'rgba(0,0,0,0.15)';
+        c.fillRect(col * 64 + off + 3 + Math.random() * 56, row * bh + 3 + Math.random() * 26, 3, 3);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 2.5);
+  return tex;
+}
+
 export class Stage {
   constructor(container) {
     this.container = container;
@@ -86,6 +117,7 @@ export class Stage {
     renderer.toneMappingExposure = 1.1;
     container.appendChild(renderer.domElement);
     this.canvas = renderer.domElement;
+    this._initRetro();
 
     this.fx = {};
     for (const name of ['vignette', 'flash', 'fade']) {
@@ -98,9 +130,9 @@ export class Stage {
 
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color(0x000000);
-    scene.fog = new THREE.FogExp2(0x000000, 0.28);
+    scene.fog = new THREE.FogExp2(0x000000, 0.16);
 
-    this.camera = new THREE.PerspectiveCamera(58, 1, 0.01, 40);
+    this.camera = new THREE.PerspectiveCamera(54.6, 1, 0.01, 40);
     this.base = { pos: V(0, 2, 0.8), look: V(0, T, 0) };
     this.camPos = this.base.pos.clone();
     this.camLook = this.base.look.clone();
@@ -108,6 +140,7 @@ export class Stage {
     this.roll = 0; // 고개 기울임 (라디안)
     this.zoom = 1; // 1보다 크면 살짝 당겨 본다 (시야각을 좁힘)
     this.shakeAmt = 0;
+    this.idleSway = 1; // 0 이면 미세한 흔들림 없음
 
     this._buildRoom();
     this.table = buildTable(scene);
@@ -120,9 +153,11 @@ export class Stage {
     this.dealer = makeDealer();
     scene.add(this.dealer);
     this.headBase = this.dealer.userData.head.position.clone();
+    this.headScale = this.dealer.userData.head.scale.x;
     this.headDrop = 0;
     this.gazeTarget = SEAT.clone();
     this.gazeOn = true;
+    this.headTilt = 0;
     this.gloveFollow = null;
     this.hideDealer();
 
@@ -153,25 +188,42 @@ export class Stage {
     floor.receiveShadow = true;
     s.add(floor);
 
+    // 2026-11-13: 참고 GIF처럼 방을 좁게 — 딜러 시선에서 양옆 벽과 소품, 딜러 뒤 조명이 보인다 (모양은 우리 디자인)
+    const RX = 1.45; // 양옆 벽
+    const BZ = -1.75; // 딜러 뒤 벽
+    const CH = 2.45; // 천장 높이
     const wallMat = new THREE.MeshStandardMaterial({ map: noiseTexture('#2a2724', 40, 256, 3), roughness: 0.95 });
-    const wall = (w, h, x, y, z, ry) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat);
+    const brickMat = new THREE.MeshStandardMaterial({ map: brickTexture(), roughness: 0.9 });
+    const wall = (w, h, x, y, z, ry, mat = wallMat) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
       m.position.set(x, y, z);
       m.rotation.y = ry;
       m.receiveShadow = true;
       s.add(m);
+      return m;
     };
-    wall(4.6, 3, 0, 1.5, -3.0, 0); // 딜러 뒤 (어둠 속)
-    wall(5.4, 3, -2.3, 1.5, -0.3, Math.PI / 2);
-    wall(5.4, 3, 2.3, 1.5, -0.3, -Math.PI / 2);
-    // 문이 있는 뒷벽 (가운데에 문 구멍)
-    wall(1.8, 3, -1.4, 1.5, DOOR_Z, Math.PI);
-    wall(1.8, 3, 1.4, 1.5, DOOR_Z, Math.PI);
-    wall(1.0, 0.85, 0, 2.575, DOOR_Z, Math.PI);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 5.6), wallMat);
+    const depth = DOOR_Z - BZ;
+    const midZ = (DOOR_Z + BZ) / 2;
+    wall(RX * 2, CH, 0, CH / 2, BZ, 0); // 딜러 뒤 (어둠 속)
+    wall(depth, CH, -RX, CH / 2, midZ, Math.PI / 2);
+    wall(depth, CH, RX, CH / 2, midZ, -Math.PI / 2, brickMat); // 오른쪽: 벽돌
+    // 문이 있는 뒷벽 (가운데에 문 구멍, 폭 1.0)
+    const sideW = RX - 0.5;
+    wall(sideW, CH, -(0.5 + sideW / 2), CH / 2, DOOR_Z, Math.PI);
+    wall(sideW, CH, 0.5 + sideW / 2, CH / 2, DOOR_Z, Math.PI);
+    wall(1.0, CH - 2.15, 0, (CH + 2.15) / 2, DOOR_Z, Math.PI);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(RX * 2, depth), wallMat);
     ceil.rotation.x = Math.PI / 2;
-    ceil.position.set(0, 2.9, -0.3);
+    ceil.position.set(0, CH, midZ);
     s.add(ceil);
+    // 딜러 뒤 검은 천 (주름)
+    const curtainMat = new THREE.MeshStandardMaterial({ color: 0x0b0909, roughness: 1, side: THREE.DoubleSide });
+    for (let i = 0; i < 14; i++) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, CH - 0.15, 10, 1, true, 0, Math.PI), curtainMat);
+      c.position.set(-1.3 + i * 0.2, (CH - 0.15) / 2, BZ + 0.12);
+      c.rotation.y = Math.PI;
+      s.add(c);
+    }
 
     // 문 밖 복도
     const cor = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.6), floorMat);
@@ -195,10 +247,90 @@ export class Stage {
     s.add(this.door);
 
     const chair = makeChair();
-    chair.position.set(0, 0, 0.88);
+    chair.position.set(0, 0, SEAT.z + 0.2);
     s.add(chair);
 
-    // 배관, 늘어진 전선, 상자 같은 불규칙한 디테일
+    // ── 소품 (크기·자리는 GIF, 모양은 우리 것) ──
+    const dark = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...o });
+    const box = (w, h, d, mat, x, y, z, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.y = ry;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      s.add(m);
+      return m;
+    };
+    // 왼쪽: 큰 스피커 두 대 + 앰프 (클럽 지하 창고)
+    const cone = (parent, r, y, z) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.12, 8, 24), dark(0x2c2a27, { metalness: 0.4 }));
+      const mem = new THREE.Mesh(new THREE.CircleGeometry(r * 0.95, 24), dark(0x121110));
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 0.25, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), dark(0x1d1c1a));
+      cap.rotation.x = Math.PI / 2;
+      for (const m of [ring, mem, cap]) {
+        m.position.set(0, y, z);
+        parent.add(m);
+      }
+    };
+    const spk = (x, z, h, ry) => {
+      const cab = box(0.5, h, 0.42, dark(0x1b1917), x, h / 2, z, ry);
+      cone(cab, 0.15, -h * 0.17, 0.212);
+      cone(cab, 0.08, h * 0.25, 0.212);
+      return cab;
+    };
+    spk(-1.22, -1.05, 0.9, Math.PI / 2 - 0.5);
+    spk(-1.25, -0.45, 0.62, Math.PI / 2 - 0.25);
+    box(0.5, 0.18, 0.42, dark(0x3a3631, { metalness: 0.5 }), -1.22, 0.99, -1.05, Math.PI / 2 - 0.5); // 앰프
+    box(0.08, 0.1, 0.12, dark(0x5c5650, { metalness: 0.6 }), -1.15, 1.13, -1.0, 0.3);
+    // 왼쪽 벽 선반 + 쌓인 테이프·서류
+    box(0.35, 0.03, 1.0, dark(0x2a2018), -RX + 0.18, 1.35, -0.1);
+    for (let i = 0; i < 5; i++) box(0.22, 0.03, 0.14, dark([0x3b3530, 0x2f2a26, 0x4a4038][i % 3]), -RX + 0.2, 1.38 + i * 0.03, -0.35 + (i % 2) * 0.04, i * 0.2);
+    // 오른쪽: 낡은 장비 선반(라디오 같은 상자) + 상자들
+    box(0.45, 0.8, 0.5, dark(0x231d18), 1.0, 0.4, -1.05);
+    const radio = box(0.36, 0.22, 0.28, dark(0x4b453d, { metalness: 0.35 }), 0.95, 0.91, -1.0, -0.5);
+    for (let i = 0; i < 4; i++) {
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.02, 10), dark(0x111111));
+      knob.rotation.x = Math.PI / 2;
+      knob.position.set(-0.12 + i * 0.05, -0.05, 0.145);
+      radio.add(knob);
+    }
+    const dial = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.06), new THREE.MeshBasicMaterial({ color: 0x6a5a30 }));
+    dial.position.set(0, 0.05, 0.141);
+    radio.add(dial);
+    box(0.45, 0.4, 0.45, dark(0x2b2015), 1.15, 0.2, 0.0, 0.3);
+    box(0.35, 0.3, 0.35, dark(0x33261a), 1.1, 0.55, 0.03, 0.1);
+    // 딜러 뒤: 천장 가로대에 매달린 무대 조명 두 개 (테이블 쪽을 향함)
+    const truss = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.4, 8), dark(0x2a2a2a, { metalness: 0.7 }));
+    truss.rotation.z = Math.PI / 2;
+    truss.position.set(0, 2.05, -1.25);
+    s.add(truss);
+    for (const sx of [-1, 1]) {
+      const lamp = new THREE.Group();
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.3, 14, 1, true), dark(0x3a3836, { metalness: 0.6, side: THREE.DoubleSide }));
+      can.rotation.x = Math.PI / 2;
+      const back = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14), dark(0x2a2826));
+      back.position.z = -0.15;
+      back.rotation.y = Math.PI;
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.13, 14), new THREE.MeshStandardMaterial({ color: 0x110c0a, emissive: 0x3a1408, emissiveIntensity: 0.6 }));
+      lens.position.z = 0.14;
+      lamp.add(can, back, lens);
+      // 날개(빛 가리개) 4장
+      for (let i = 0; i < 4; i++) {
+        const flap = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.12), dark(0x2e2c2a, { metalness: 0.5, side: THREE.DoubleSide }));
+        const a = (i * Math.PI) / 2;
+        flap.position.set(Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0.2);
+        flap.rotation.z = a + Math.PI / 2;
+        flap.rotateX(-0.5);
+        lamp.add(flap);
+      }
+      lamp.position.set(sx * 0.75, 1.32, -1.25);
+      lamp.lookAt(sx * 0.1, 0.95, 0.3);
+      s.add(lamp);
+      const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.6, 0.02), dark(0x2a2a2a, { metalness: 0.7 }));
+      yoke.position.set(sx * 0.75, 1.75, -1.25);
+      s.add(yoke);
+    }
+    // 천장 들보와 배관
     const pipeMat = new THREE.MeshStandardMaterial({ color: 0x3a3632, metalness: 0.7, roughness: 0.5 });
     const pipe = (len, x, y, z, rx, rz, r = 0.04) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), pipeMat);
@@ -206,24 +338,15 @@ export class Stage {
       m.rotation.set(rx, 0, rz);
       s.add(m);
     };
-    pipe(5.4, -1.6, 2.75, -0.3, Math.PI / 2, 0, 0.06);
-    pipe(5.4, -1.4, 2.65, -0.3, Math.PI / 2, 0, 0.035);
-    pipe(5.4, 1.5, 2.72, -0.3, Math.PI / 2, 0);
-    pipe(2.9, -2.22, 1.45, 0.8, 0, 0, 0.05);
-    pipe(2.9, 2.2, 1.45, -1.6, 0, 0, 0.035);
-    pipe(1.2, 2.2, 0.6, -1.0, Math.PI / 2, 0, 0.03);
+    for (const z of [-1.2, -0.3, 0.6, 1.5]) box(RX * 2, 0.12, 0.1, dark(0x1e1a17), 0, CH - 0.06, z);
+    pipe(depth, -1.15, CH - 0.15, midZ, Math.PI / 2, 0, 0.05);
+    pipe(depth, 1.2, CH - 0.18, midZ, Math.PI / 2, 0, 0.035);
+    pipe(CH, -RX + 0.06, CH / 2, 0.9, 0, 0, 0.04);
+    // 늘어진 전선
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.8 });
-    for (const [x1, z1, x2, z2, sag] of [[-1.6, -1.5, 0.4, -0.6, 0.25], [1.5, 1.4, -0.3, 0.9, 0.2], [-1.0, 1.8, 1.4, -2.2, 0.3]]) {
-      const curve = new THREE.CatmullRomCurve3([V(x1, 2.75, z1), V((x1 + x2) / 2, 2.75 - sag, (z1 + z2) / 2), V(x2, 2.75, z2)]);
+    for (const [x1, z1, x2, z2, sag] of [[-1.3, -1.4, 0.5, -1.3, 0.35], [-0.6, -1.3, 1.3, -1.0, 0.25], [1.3, -1.5, 1.2, 0.8, 0.3], [-1.3, 0.6, -0.4, -1.2, 0.3]]) {
+      const curve = new THREE.CatmullRomCurve3([V(x1, CH - 0.1, z1), V((x1 + x2) / 2, CH - 0.1 - sag, (z1 + z2) / 2), V(x2, CH - 0.1, z2)]);
       s.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.01, 5), cableMat));
-    }
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x2b2015, roughness: 0.9 });
-    for (const [x, z, w, h, ry] of [[-1.85, -1.9, 0.6, 0.6, 0.2], [-1.6, -2.4, 0.5, 0.9, -0.1], [1.9, 1.7, 0.5, 0.45, 0.4], [-1.9, 1.9, 0.4, 0.35, 0.1]]) {
-      const c = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), crateMat);
-      c.position.set(x, h / 2, z);
-      c.rotation.y = ry;
-      c.castShadow = true;
-      s.add(c);
     }
     // 고장 나서 깜빡이는 먼 전구
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffa040, emissiveIntensity: 2 }));
@@ -252,6 +375,12 @@ export class Stage {
     const bounce = new THREE.PointLight(0x5fb3a6, 0.7, 1.6, 2);
     bounce.position.set(0, 0.95, -0.4);
     s.add(bounce);
+    // 방 벽·소품이 어둠 속에 희미하게 보이도록 (GIF: 붉고 어두운 지하)
+    for (const [x, y, z, c, i] of [[-1.05, 1.9, -0.8, 0xff7a50, 0.5], [1.05, 1.8, -0.8, 0xff6a48, 0.45], [0, 2.2, -1.3, 0xff5030, 0.3]]) {
+      const l = new THREE.PointLight(c, i, 2.6, 1.6);
+      l.position.set(x, y, z);
+      s.add(l);
+    }
 
     // 빛 속을 떠다니는 먼지
     const n = 260;
@@ -276,19 +405,82 @@ export class Stage {
     return m;
   }
 
+  /**
+   * 화면 색감 (참고 GIF 느낌, 2026-11-13 시험): 장면을 한 번 그린 뒤
+   * 조금 굵은 픽셀 + 색 단계를 줄이고(4x4 디더링) + 채도를 낮추고 붉은 갈색 쪽으로.
+   * stage.retro = false 면 끈다 (테스트 패널 🎨 버튼)
+   */
+  _initRetro() {
+    this.retro = true;
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0 });
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: rt.texture }, res: { value: new THREE.Vector2(4, 4) }, px: { value: 2 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        uniform sampler2D tDiffuse; uniform vec2 res; uniform float px; varying vec2 vUv;
+        float bayer(vec2 p) {
+          int x = int(mod(p.x, 4.0)); int y = int(mod(p.y, 4.0)); int i = x + y * 4;
+          float m[16]; m[0]=0.;m[1]=8.;m[2]=2.;m[3]=10.;m[4]=12.;m[5]=4.;m[6]=14.;m[7]=6.;m[8]=3.;m[9]=11.;m[10]=1.;m[11]=9.;m[12]=15.;m[13]=7.;m[14]=13.;m[15]=5.;
+          for (int k = 0; k < 16; k++) if (k == i) return m[k] / 16.0;
+          return 0.0;
+        }
+        void main() {
+          vec2 cell = floor(gl_FragCoord.xy / px);
+          vec2 uv = (cell * px + px * 0.5) / res;
+          gl_FragColor = vec4(texture2D(tDiffuse, uv).rgb, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          vec3 c = gl_FragColor.rgb;
+          float l = dot(c, vec3(0.299, 0.587, 0.114));
+          c = mix(vec3(l), c, 0.72);          // 채도 낮춤
+          c *= vec3(1.07, 0.95, 0.88);        // 붉은 갈색 쪽으로
+          float lv = 9.0;                      // 색 단계
+          c = floor(c * lv + bayer(cell) * 0.95) / lv;
+          gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+        }`,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: true,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+    quad.frustumCulled = false;
+    const scene = new THREE.Scene();
+    scene.add(quad);
+    this.post = { rt, mat, scene, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+  }
+  _sizeRetro() {
+    if (!this.post) return;
+    const pr = this.renderer.getPixelRatio();
+    const w = Math.round(window.innerWidth * pr);
+    const h = Math.round(window.innerHeight * pr);
+    this.post.rt.setSize(w, h);
+    this.post.mat.uniforms.res.value.set(w, h);
+    this.post.mat.uniforms.px.value = Math.max(2, Math.round(2 * pr));
+  }
+  _render() {
+    if (this.retro && this.post) {
+      this.renderer.setRenderTarget(this.post.rt);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.post.scene, this.post.cam);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h);
+    this._sizeRetro();
     this.camera.aspect = w / h;
     this.portrait = w / h < 0.8;
-    this.baseFov = this.portrait ? 85 : 58;
+    this.baseFov = this.portrait ? 85 : 54.6; // 가로: GIF 사진과 같은 시야 (세로 54.6도 ≈ 가로 86도)
     this._applyFov();
     this.camera.updateProjectionMatrix(); // 화면 비율이 바뀌었으니 항상 다시 계산
     // 기본 시선: 테이블을 위에서 내려다본다 (딜러는 화면 밖). 내가 행동할 때 이 시선
     const D = THREE.MathUtils.degToRad;
     const newBase = this.portrait
-      ? this._fit(V(0, T, 0.02), HALF_W + 0.04, HALF_D + 0.04, D(86))
+      ? this._fit(V(0, T, TZ + 0.02), HALF_W + 0.04, HALF_D + 0.04, D(86))
       : { pos: FIXED.base.pos.clone(), look: FIXED.base.look.clone() };
     // 기본 자세로 있는 중이면 바로 반영 (자유 카메라로 저장한 기본 시점이 있으면 그대로 둔다)
     if (!this.viewOverrides.base && this.camPos.distanceTo(this.base.pos) < 0.01) {
@@ -334,8 +526,11 @@ export class Stage {
     if (this.gazeOn) {
       this._dummy.position.copy(d.head.position);
       this._dummy.lookAt(this.gazeTarget);
-      d.head.quaternion.slerp(this._dummy.quaternion, 1 - Math.exp(-dt * 4));
-    }
+      if (!this._headQ) this._headQ = d.head.quaternion.clone();
+      this._headQ.slerp(this._dummy.quaternion, 1 - Math.exp(-dt * 4));
+      d.head.quaternion.copy(this._headQ);
+      if (this.headTilt) d.head.rotateZ(this.headTilt); // 고개 갸웃 (내 기준 + = 왼쪽 아래)
+    } else this._headQ = null;
     if (this.gloveFollow) {
       this.gun.updateMatrixWorld();
       for (const k of ['r', 'l']) {
@@ -403,7 +598,7 @@ export class Stage {
       // 자유 카메라: 게임 연출(흔들림·기울임 포함)과 상관없이 내가 움직이는 대로
       this.freeCam.update(dt);
       this.freeCam.apply(this.camera);
-      this.renderer.render(this.scene, this.camera);
+      this._render();
       return;
     }
     const s = this.shakeAmt;
@@ -414,7 +609,14 @@ export class Stage {
     );
     this.camera.lookAt(this.camLook);
     if (this.roll) this.camera.rotateZ(this.roll);
-    this.renderer.render(this.scene, this.camera);
+    // 가만히 있어도 사람 눈처럼 아주 미세하게 숨 쉬고 흔들린다 (0.2도 이하)
+    if (this.idleSway) {
+      const a = this.idleSway;
+      this.camera.position.y += Math.sin(t * 1.15) * 0.0022 * a;
+      this.camera.rotateY((Math.sin(t * 0.31) * 0.6 + Math.sin(t * 0.73 + 1.3) * 0.4) * 0.0022 * a);
+      this.camera.rotateX((Math.sin(t * 0.47 + 0.7) * 0.6 + Math.sin(t * 1.15) * 0.4) * 0.0018 * a);
+    }
+    this._render();
   }
 
   // ───────── 기본 도구 ─────────
@@ -492,18 +694,39 @@ export class Stage {
     const up = new THREE.Vector3().crossVectors(right, fw).normalize();
     return view.pos.clone().addScaledVector(fw, f).addScaledVector(right, r).addScaledVector(up, u);
   }
+  /**
+   * 시선 이동 (2026-11-13: 사람 고개처럼).
+   * 바라보는 점을 직선으로 옮기지 않고, 좌우(요)·위아래(피치) 각도를 함께 돌린다.
+   * 고개(회전)가 먼저 출발하고 몸(눈 위치)은 살짝 늦게 따라오며, 좌우로 크게 돌 땐 고개가 아주 살짝 숙여졌다 올라온다.
+   */
   cameraTo(view, ms = 700, easing = ease.inOut) {
     const p0 = this.camPos.clone();
-    const l0 = this.camLook.clone();
     const p1 = view.pos.clone();
-    const l1 = view.look.clone();
+    const d0 = this.camLook.clone().sub(p0);
+    const d1 = view.look.clone().sub(p1);
+    const L0 = d0.length() || 1;
+    const L1 = d1.length() || 1;
+    const yp = (d) => [Math.atan2(d.x, -d.z), Math.asin(THREE.MathUtils.clamp(d.y / d.length(), -1, 1))];
+    const [y0, q0] = yp(d0);
+    let [y1, q1] = yp(d1);
+    while (y1 - y0 > Math.PI) y1 -= Math.PI * 2;
+    while (y1 - y0 < -Math.PI) y1 += Math.PI * 2;
+    const dip = Math.min(0.035, Math.abs(y1 - y0) * 0.06); // 좌우로 돌 때 살짝 숙임
+    const lag = ms >= 160 ? 0.08 : 0; // 몸이 따라오는 시간차
+    const c = (x) => Math.min(1, Math.max(0, x));
     return animate(
       ms,
-      (k) => {
-        this.camPos.lerpVectors(p0, p1, k);
-        this.camLook.lerpVectors(l0, l1, k);
+      (_, t) => {
+        const kr = easing(c(t / (1 - lag * 0.5)));
+        const kp = easing(c((t - lag) / (1 - lag)));
+        this.camPos.lerpVectors(p0, p1, kp);
+        const yaw = y0 + (y1 - y0) * kr;
+        const pitch = q0 + (q1 - q0) * kr - dip * Math.sin(Math.PI * kr);
+        const L = L0 + (L1 - L0) * kr;
+        const dir = V(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+        this.camLook.copy(this.camPos).addScaledVector(dir, L);
       },
-      easing,
+      ease.linear,
     );
   }
   /** 미리 정한 시선들 */
@@ -549,7 +772,7 @@ export class Stage {
         return { pos: sw.clone().addScaledVector(this.table.screenNormal, d), look: sw.clone() };
       }
       case 'strip': // 탄 막대를 가까이
-        if (!this.portrait) return rel(V(STRIP.x, T, STRIP.z), FIXED.stripRel);
+        if (!this.portrait) return rel(stripCenter(), FIXED.stripRel);
         return this._fit(this.table.stripCenter.clone(), 0.2, 0.07, E(62));
       // ── 아이템을 쓸 때의 시선: 기본 시선에서 고개만 살짝 돌리거나 숙인다 (크게 움직이지 않는다) ──
       case 'myItems':
@@ -581,15 +804,16 @@ export class Stage {
   /** 딜러가 내 왼손목에 채운 수갑이 놓이는 자리 */
   playerCuffPoint() {
     // 내 왼손목: 테이블 내 쪽 끝 왼편, 테이블 면보다 조금 위
-    return V(-0.22, T + 0.05, 0.6); // 테이블 끝 바로 바깥 (풀리면 바닥으로 떨어진다)
+    return V(-0.22, T + 0.05, NEAR_Z + 0.04); // 테이블 끝 바로 바깥 (풀리면 바닥으로 떨어진다)
   }
   /** 수갑이 걸린 내 왼손 쪽을 보는 시선 (사용자 좌표) */
   playerCuffView() {
     return { pos: PLAYER_CUFF_VIEW.pos.clone(), look: PLAYER_CUFF_VIEW.look.clone() };
   }
   /** 돋보기가 꽂히는 내 앞 테두리 위의 점 */
-  rimPoint() {
-    return V(0.24, RIM_TOP, HALF_D + RIM_W / 2);
+  rimPoint(dealer = false) {
+    if (dealer) return V(-0.24, RIM_TOP, FAR_Z - RIM_W / 2); // 딜러 앞 테두리 (내 것의 반대편)
+    return V(0.24, RIM_TOP, NEAR_Z + RIM_W / 2);
   }
   rollTo(r, ms = 400) {
     const r0 = this.roll;
@@ -716,7 +940,11 @@ export class Stage {
     const p = rectPos(side);
     const dir = side === 'player' ? 1 : -1;
     const g = new THREE.Group(); // 판 + 상자. g.position.y = 판 윗면 높이(테이블 기준)
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(RHOLE.hx * 2 - 0.002, 0.006, RHOLE.hz * 2 - 0.002), new THREE.MeshStandardMaterial({ color: 0x1b1b1f, metalness: 0.7, roughness: 0.4 }));
+    // 2026-11-13: 상자 바닥 판도 테이블과 같은 펠트(같은 무늬·색) → 다 올라오면 원래 테이블 위에 상자가 그냥 놓인 것처럼 보인다
+    const feltTop = this.table.rects[side].lid.children[0].material;
+    const edge = new THREE.MeshStandardMaterial({ color: 0x0d2624, roughness: 0.9 });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(RHOLE.hx * 2 - 0.002, 0.006, RHOLE.hz * 2 - 0.002), [edge, edge, feltTop, edge, edge, edge]);
+    plate.receiveShadow = true;
     plate.position.y = -0.003;
     g.add(plate);
     // 상자 (어두운 나무 + 쇠 테두리) + 경첩에 달린 뚜껑
@@ -914,11 +1142,8 @@ export class Stage {
       case 'held': {
         // 총을 든 자세 (오른손잡이): 오른손(방아쇠)은 명치 앞, 왼손(펌프)은 왼쪽 어깨 라인.
         // 총열은 왼쪽 앞을 향한다. 몸 기준이라 시선과 상관없이 늘 같은 자리
-        const eye = this.view('gunHeld').pos;
-        const grip = eye.clone().add(V(0.01, -0.29, -0.2)); // 명치 앞
-        const muzzle = V(-0.66, 0.1, -0.74).normalize(); // 왼쪽 앞, 살짝 위
-        const pos = grip.clone().addScaledVector(muzzle, 0.075); // 총 원점(몸통 가운데)은 손잡이보다 조금 앞
-        return { pos, quat: gunBasis(muzzle, V(0.15, -1, 0.1)) };
+        // (참고 GIF 2026-11-13) 기본 시선 그대로: 개머리판은 화면 오른쪽 아래 밖(가슴), 총구는 화면 왼쪽 위 — 테이블 먼 왼쪽 위까지 길게
+        return this.gunInView('gunHeld', [0.72, -0.3, 0.24], [0.42, -0.6, 0.57], V(0.15, -1, 0.1));
       }
       case 'eject': {
         // 맥주 마신 뒤: 오른손 방아쇠(가슴 오른쪽), 왼손 펌프. 총구는 왼쪽 위, 옆면이 완전히 눕지 않고 살짝 앞을 본다
@@ -929,8 +1154,16 @@ export class Stage {
         return { pos, quat: gunBasis(muzzle, UP.clone().negate().addScaledVector(right, 0.15).addScaledVector(flat, 0.45)) };
       }
       case 'aimDealer': {
-        // 딜러를 겨눔 (사용자 GIF): 개머리판은 화면 오른쪽 아래 밖(오른쪽 허리께), 총구는 화면 가운데 딜러 얼굴 바로 아래
-        return this.gunFromAnchor('aimDealer', [0.55, 0.02, -0.02], V(0.2, -0.4, -0.05));
+        // 딜러를 겨눔 (사용자 GIF, 2026-11-13 다시): 개머리판을 오른쪽 어깨에 견착하고 총열은 딜러 머리를 향해 거의 수평 일직선.
+        // 화면에서는 오른쪽 아래 모서리에서 가운데로 뻗은 대각선처럼 보이지만 그건 원근 때문이다
+        const v = this.view('aimDealer');
+        const flat = v.look.clone().sub(v.pos).setY(0).normalize();
+        const right = new THREE.Vector3().crossVectors(flat, UP).normalize();
+        const shoulder = v.pos.clone().addScaledVector(right, 0.09).add(V(0, -0.14, 0)); // 뺨을 개머리판에 댄다: 총이 오른쪽 눈 바로 아래
+        const target = head.clone().add(V(0.02, -0.1, 0)); // 턱 바로 아래
+        const dir = target.sub(shoulder).normalize();
+        const pos = shoulder.addScaledVector(dir, this.gunBackLen());
+        return { pos, quat: gunBasis(dir, V(0, -1, 0).addScaledVector(right, 0.15)) };
       }
       case 'aimSelf': {
         // 나를 겨눔 (사용자 GIF): 딜러를 보는 시선 그대로, 총은 거의 세워 대부분 화면 아래 밖에 있고
@@ -1028,6 +1261,23 @@ export class Stage {
   }
   // ───────── GIF 따라 하기용: 시선 기준으로 총구 끝 자리와 방향을 정해 총 자세를 만든다 ─────────
   /** 총구 끝(tip, 세상 좌표)·총구 방향·펌프(아랫면) 방향으로 총 자세 */
+  /** 총 원점에서 개머리판 끝까지의 길이 (어깨에 견착할 때) */
+  gunBackLen() {
+    if (this._gunBack == null) {
+      const box = new THREE.Box3();
+      const inv = this.gun.matrixWorld.clone().invert();
+      this.gun.updateMatrixWorld(true);
+      inv.copy(this.gun.matrixWorld).invert();
+      this.gun.traverse((o) => {
+        if (!o.isMesh || !o.visible || o.material?.visible === false || o.userData.pick) return;
+        const g = o.geometry;
+        if (!g.boundingBox) g.computeBoundingBox();
+        box.union(g.boundingBox.clone().applyMatrix4(o.matrixWorld).applyMatrix4(inv));
+      });
+      this._gunBack = Math.max(0.15, box.max.z * this.gun.scale.z);
+    }
+    return this._gunBack;
+  }
   tipPose(tip, muzzle, pumpDir = V(0, 0, -1)) {
     const m = muzzle.clone().normalize();
     return { pos: tip.clone().addScaledVector(m, -GUN_MUZZLE_LEN), quat: gunBasis(m, pumpDir) };
@@ -1307,20 +1557,21 @@ export class Stage {
     g.quaternion.copy(q0);
   }
   /** 손으로 집어 든 것처럼: 살짝 들어 올렸다가 곡선을 그리며 target 으로 */
+  /** 칸의 물건을 집어 target 으로: 멈춤 없이 한 번에 — 살짝 들리며 출발해 곡선으로 와서 부드럽게 멈춘다 */
   async liftArc(m, target, ms = 520, extra = {}) {
     const p0 = m.position.clone();
-    await moveTo(m, { pos: p0.clone().add(V(0, 0.05, 0)) }, ms * 0.3, ease.out);
-    const p1 = m.position.clone();
     const s0 = m.scale.x;
     const s1 = extra.scale ?? s0;
     const q0 = m.quaternion.clone();
-    const bump = Math.min(0.08, p1.distanceTo(target) * 0.2);
-    await animate(ms * 0.7, (k) => {
-      m.position.lerpVectors(p1, target, k);
-      m.position.y += Math.sin(k * Math.PI) * bump;
+    const bump = Math.min(0.08, p0.distanceTo(target) * 0.2);
+    const c1 = p0.clone().add(V(0, 0.07, 0));
+    const c2 = target.clone().add(V(0, bump, 0));
+    await animate(ms, (k) => {
+      const u = 1 - k;
+      m.position.copy(p0).multiplyScalar(u * u * u).addScaledVector(c1, 3 * u * u * k).addScaledVector(c2, 3 * u * k * k).addScaledVector(target, k * k * k);
       m.scale.setScalar(s0 + (s1 - s0) * k);
       // 오는 동안 손에 쥔 방향으로 서서히 돌린다 (도착해서 갑자기 휙 돌지 않게)
-      if (extra.quat) m.quaternion.slerpQuaternions(q0, extra.quat, k);
+      if (extra.quat) m.quaternion.slerpQuaternions(q0, extra.quat, Math.min(1, k * 1.1));
     });
   }
   /** 화면 흐림 (px). 정신이 들 때 흐릿하다 또렷해지는 연출 */
@@ -1630,12 +1881,12 @@ export class Stage {
       420,
       (k) => {
         d.setOpacity(1 - k);
-        d.head.scale.setScalar(1 + 0.35 * k);
+        d.head.scale.setScalar(this.headScale * (1 + 0.35 * k));
         d.head.position.z = this.headBase.z - 0.2 * k;
       },
       ease.out,
     );
-    d.head.scale.setScalar(1);
+    d.head.scale.setScalar(this.headScale);
     d.head.position.z = this.headBase.z;
     d.setOpacity(0);
   }
@@ -1743,8 +1994,8 @@ export class Stage {
     const gl = d.gloves;
     // 1) 두 손이 어둠 속에서 동시에 나와 테이블 끝(딜러 쪽 테두리)을 꽉 잡는다
     const edge = {
-      r: { pos: V(-0.2, RIM_TOP + 0.016, -(HALF_D + RIM_W) + 0.012), rot: [0.75, 0.12, 0.05] },
-      l: { pos: V(0.2, RIM_TOP + 0.016, -(HALF_D + RIM_W) + 0.012), rot: [0.75, -0.12, -0.05] },
+      r: { pos: V(-0.2, RIM_TOP + 0.016, FAR_Z - RIM_W + 0.012), rot: [0.75, 0.12, 0.05] },
+      l: { pos: V(0.2, RIM_TOP + 0.016, FAR_Z - RIM_W + 0.012), rot: [0.75, -0.12, -0.05] },
     };
     const from = {
       r: edge.r.pos.clone().add(V(-0.05, 0.12, -0.55)),
@@ -1801,7 +2052,7 @@ export class Stage {
   showDealerNow() {
     this.dealer.position.z = 0;
     const d = this.dealer.userData;
-    d.head.scale.setScalar(1);
+    d.head.scale.setScalar(this.headScale);
     d.setOpacity(1);
     this.resetDealerPose();
   }
@@ -1814,7 +2065,7 @@ export class Stage {
     this.headDrop = 0;
     d.head.position.copy(this.headBase);
     d.head.rotation.set(0, 0, 0);
-    d.head.scale.setScalar(1);
+    d.head.scale.setScalar(this.headScale);
     for (const e of d.eyes) e.material.emissiveIntensity = 3;
     this.glovesRest(0);
   }
@@ -1905,6 +2156,7 @@ export class Stage {
   /** 새 게임: 모든 연출 상태 초기화 */
   resetAll({ keepDealer = false } = {}) {
     for (const o of [...this.temps]) this.remove(o);
+    this.headTilt = 0;
     for (const r of Object.values(this.table.rects)) {
       r.lid.position.copy(r.home);
       r.lid.visible = true;

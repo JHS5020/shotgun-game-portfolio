@@ -43,6 +43,7 @@ const hud = new Hud(document.getElementById('hud'), {
   onTestItem: (side, id) => (side === 'player' ? testPlayerItem(id) : testDealerItem(id)),
   onTestShoot: (side, target) => testShoot(side, target),
   onTestReload: () => testReload(),
+  onRetro: () => (stage.retro = !stage.retro),
   onHold: (name, on) => director.setHold(name, on),
   onHoldRelease: () => director.releaseHold(),
   onFreeCam: (on) => freeCamToggle(on),
@@ -408,4 +409,4 @@ async function freeCamCopy() {
 }
 
 // 개발 확인용 (브라우저 콘솔/자동 테스트에서 상태 보기)
-if (import.meta.env.DEV) window.__dbg = { stage, director, get game() { return game; }, get mode() { return mode; } };
+if (import.meta.env.DEV) window.__dbg = { stage, director, hud, sound, cancelAll, get game() { return game; }, get mode() { return mode; } };

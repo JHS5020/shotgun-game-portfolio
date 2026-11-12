@@ -24,6 +24,7 @@ const TEMPLATE = `
       <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
     </div>
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
+    <button class="mini" data-act="retro">🎨 색감 끄기</button>
     <div class="test-label">장면 고정 — 체크한 자세에서 멈춤</div>
     <div class="hold-list">
       <label><input type="checkbox" data-act="hold-toggle" data-hold="stab" /> 돋보기 꽂음</label>
@@ -54,6 +55,7 @@ const TEMPLATE = `
   <div class="crosshair hidden"></div>
   <div class="title-card"></div>
   <div class="caption-wrap"><div class="caption"></div></div>
+  <div class="say-wrap"><div class="say"></div></div>
   <div class="banner hidden"><span class="banner-text"></span><button class="mini hidden" data-act="banner"></button></div>
   <div class="log-panel hidden">
     <div class="log-head"><b>기록</b><button class="mini" data-act="log">닫기</button></div>
@@ -123,6 +125,11 @@ export class Hud {
       case 'test-reload':
         this.h.onTestReload?.();
         break;
+      case 'retro': {
+        const on = this.h.onRetro?.();
+        el.textContent = on ? '🎨 색감 끄기' : '🎨 색감 켜기';
+        break;
+      }
       case 'hold-toggle':
         this.h.onHold?.(el.dataset.hold, el.checked);
         break;
@@ -227,6 +234,56 @@ export class Hud {
     el.textContent = text ?? '';
     void el.offsetWidth;
     if (text) el.classList.add('show');
+  }
+  /**
+   * 말 상자 (참고 GIF처럼): 검은 상자 안에 글자가 왼쪽부터 한 글자씩 지지직 나타난다.
+   * 막 나온 글자는 흐릿하게 흔들리다 또렷해진다. 딜러의 말·대포폰 정보에만 쓴다.
+   * 다 찍히면 hold 동안 남았다가 사라진다. 다 찍힐 때 resolve.
+   */
+  say(text, { hold = 2200, step = 90, tick = null } = {}) {
+    const el = this.$('.say');
+    const my = (this._sayId = (this._sayId ?? 0) + 1);
+    clearTimeout(this._sayHide);
+    el.innerHTML = '';
+    el.classList.remove('out');
+    el.classList.add('show');
+    const chars = [...text];
+    return new Promise((resolve) => {
+      let i = 0;
+      const next = () => {
+        if (my !== this._sayId) return resolve();
+        if (i >= chars.length) {
+          this._sayHide = setTimeout(() => {
+            if (my !== this._sayId) return;
+            el.classList.add('out');
+            setTimeout(() => my === this._sayId && el.classList.remove('show', 'out'), 350);
+          }, hold);
+          return resolve();
+        }
+        const ch = chars[i++];
+        const sp = document.createElement('span');
+        sp.className = ch === ' ' ? 'sp' : 'ch new';
+        sp.textContent = ch === ' ' ? ' ' : ch;
+        sp.style.setProperty('--jx', `${(Math.random() - 0.5) * 4}px`);
+        sp.style.setProperty('--jy', `${(Math.random() - 0.5) * 3}px`);
+        sp.style.animationDelay = `${-Math.random() * 2}s`;
+        el.appendChild(sp);
+        if (ch !== ' ') {
+          tick?.();
+          setTimeout(() => sp.classList.remove('new'), 160);
+        }
+        // 띄어쓰기·문장부호 뒤는 조금 쉬고, 한글은 한 글자씩
+        const pause = /[.…,!?」]/.test(ch) ? step * 2.2 : ch === ' ' ? step * 0.6 : step;
+        setTimeout(next, pause);
+      };
+      next();
+    });
+  }
+  sayClear() {
+    this._sayId = (this._sayId ?? 0) + 1;
+    const el = this.$('.say');
+    el.classList.remove('show', 'out');
+    el.innerHTML = '';
   }
   title(text) {
     const el = this.$('.title-card');

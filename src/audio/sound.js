@@ -476,6 +476,13 @@ export class Sound {
   beep() {
     this._play((t) => this._toneAt(t, { type: 'square', freq: 1320, gain: 0.05, attack: 0.002, decay: 0.08 }));
   }
+  /** 메시지 상자에 글자가 하나 찍힐 때의 작은 지직 소리 */
+  typeTick() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 2600 + Math.random() * 1400, q: 4, gain: 0.07, attack: 0.001, decay: 0.025 });
+      this._toneAt(t, { type: 'square', freq: 180 + Math.random() * 60, gain: 0.018, attack: 0.001, decay: 0.03 });
+    });
+  }
   /** 숨소리 (들이쉬고 내쉰다) — 자신을 겨눌 때 */
   breath() {
     this._play((t) => {
