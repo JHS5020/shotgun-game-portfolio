@@ -275,9 +275,20 @@ export class Director {
           ease.linear,
         );
       } else {
-        // 내 손목에 걸린 수갑: 늘어진 고리가 흔들린다
-        const r0 = m ? m.rotation.z : 0;
-        await animate(140, (k) => m && (m.rotation.z = r0 + Math.sin(k * Math.PI * 2) * 0.15), ease.linear);
+        // 내 손목의 수갑: 테이블 위에서 달그락 (손목을 당겨 보는 것처럼 살짝 들썩이며 돈다)
+        const y0 = m ? m.position.y : 0;
+        const q0 = m ? m.quaternion.clone() : null;
+        await animate(
+          140,
+          (k) => {
+            if (!m) return;
+            m.position.y = y0 + Math.sin(k * Math.PI) * 0.008;
+            m.quaternion.copy(q0);
+            m.rotateOnWorldAxis(UP, Math.sin(k * Math.PI * 2) * 0.12);
+          },
+          ease.linear,
+        );
+        if (m) m.quaternion.copy(q0);
       }
       st.shake(side === 'dealer' ? 0.004 : 0.012);
     }
@@ -339,7 +350,9 @@ export class Director {
       m.userData.setOpen?.(1, k);
     });
     st.temps.delete(m);
-    st.particles.push({ mesh: m, vel: V(0, -0.15, 0), spin: 2, gravity: 1, life: 1.2, floorY: -10, baseScale: m.scale.x });
+    // 딜러 것은 그대로 아래로, 내 것은 테이블 위에서 풀려 왼쪽 밖으로 밀려 떨어진다
+    const vel = side === 'player' ? V(-1.3, 0.5, 0.5) : V(0, -0.15, 0);
+    st.particles.push({ mesh: m, vel, spin: side === 'player' ? 6 : 2, gravity: 1, life: 1.2, floorY: -10, baseScale: m.scale.x });
     await wait(250);
   }
   _removeCuffs(side, animated = false) {
@@ -626,26 +639,34 @@ export class Director {
     st.roll = 0;
     st.zoom = 1;
     s.mute(false); // 효과음만 되살린다 (BGM 은 아직 끊긴 채)
-    // 위이잉 → 퉁!
+    // 위이잉 → 퉁! (GIF 8, 2026-11-13): 충격과 함께 눈이 번쩍 뜨인다 — 화면이 하얗게 날아간 채 딜러 쪽이 보이고,
+    // 내 가슴에 댄 제세동기 패드 두 개가 화면 아래 양쪽에 보인다. 밝기가 돌아오고 → 패드가 빠진다
     s.defibCharge();
     await wait(1050);
+    const sit = st.view('sit');
+    st.camPos.copy(sit.pos);
+    st.camLook.copy(sit.look);
+    st.snapCam();
+    st.roll = -0.06; // 고개가 살짝 꺾인 채 깬다
+    st.showPaddles();
+    st.renderer.toneMappingExposure = 5;
     s.defibShock();
     s.gasp();
-    st.fx.fade.style.opacity = '0.35';
-    st.flash('#ffffff', 800, 1);
-    st.shake(0.07);
-    await st.blur(9, 1);
+    st.fx.fade.style.opacity = '0';
+    st.flash('#ffffff', 450, 1);
+    st.headKick(0.06);
+    st.joltPaddles();
+    await st.blur(5, 1);
     // 아드레날린처럼 BGM 이 잠깐 선명하게 들렸다가 원래대로
     s.setMood('adrenaline');
-    // 눈을 뜬다: 고개를 살짝 숙인 시선에서 흐릿하다 또렷해지며 고개를 든다
-    const home = st.view(this.home);
-    const down = st.view('down');
-    st.camPos.copy(down.pos);
-    st.camLook.copy(down.look);
     s.heartbeatFor(4.5, 0.35);
     this.hud.caption(caption ?? (e.amount > 1 ? '💥 실탄! (피해 2)' : '💥 실탄!'), 'live');
-    await Promise.all([st.fade(0, 1100), st.blur(0, 2000), wait(700).then(() => st.cameraTo(home, 1500))]);
-    await wait(300);
+    // 하얗게 날아간 채 잠깐 있다가 서서히 원래 밝기로 (GIF: 약 1초)
+    await Promise.all([wait(350).then(() => st.exposure(1.1, 1000)), st.blur(0, 1300)]);
+    await wait(200);
+    await Promise.all([st.hidePaddles(380), st.rollTo(0, 500)]);
+    const home = st.view(this.home);
+    if (st.camPos.distanceTo(home.pos) > 0.01 || st.camLook.distanceTo(home.look) > 0.01) await st.cameraTo(home, 700);
     s.setMood('normal');
   }
 
@@ -1240,54 +1261,57 @@ export class Director {
     await wait(900);
     st.gazeAtPlayer();
   }
-  /** 딜러가 나에게: 수갑을 쥔 손을 테이블 위로 길게 뻗어 와서 내 왼손목에 채운다 (수갑은 내 왼손에 걸린 채 보인다) */
+  /** 딜러가 나에게 (GIF 7, 2026-11-13): 수갑을 쥔 손이 테이블 위로 길게 뻗어 오는 동안 내 고개가 왼쪽 아래로 확 돌아가고,
+   *  손은 테이블 내 쪽 왼편(내 왼손 자리)에 수갑을 탁 채워 놓고 곧바로 빠진다. 수갑은 테이블 위에 놓인 채 보인다 */
   async _cuffPlayer(m, gloveKey) {
     const st = this.stage;
     const k = gloveKey ?? 'r';
     const gl = st.dealer.userData.gloves[k];
     const cu = m.userData;
-    await st.look('sit', 550);
-    // 내 왼손목: 테이블 가장자리 조금 위 (테이블을 뚫지 않게)
+    await st.look('sit', 450);
     const P = st.playerCuffPoint();
-    const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.15, 0.25, -1.0));
+    // 테이블에 눕힌 방향 (칸에 놓였을 때처럼) + 살짝 비스듬히
+    const o = new THREE.Object3D();
+    o.rotation.set(...(m.userData.restRot ?? [0, 0, 0]));
+    o.rotateOnWorldAxis(UP, 0.9);
+    const q1 = o.quaternion.clone();
     st.gazeAt(P);
-    // 손이 테이블 위로 볼록하게 지나 내 왼쪽으로 쭉 (시선도 그쪽으로 따라간다)
     const m0 = m.position.clone();
     const mq0 = m.quaternion.clone();
     const s0 = m.scale.x;
-    const off = V(0.03, 0.03, -0.05);
-    const v0 = { pos: st.camPos.clone(), look: st.camLook.clone() };
-    const v1 = st.playerCuffView();
-    animate(500, (k) => cu.setOpen(0, 0.7 * k));
-    await animate(
-      1000,
-      (k) => {
-        const p = m0.clone().lerp(P, k);
-        p.y += Math.sin(k * Math.PI) * 0.18;
-        m.position.copy(p);
-        m.quaternion.slerpQuaternions(mq0, q1, k);
-        m.scale.setScalar(s0 + (1.5 - s0) * k);
-        gl.position.copy(p).add(off);
-        const kk = Math.max(0, (k - 0.35) / 0.65);
-        st.camPos.lerpVectors(v0.pos, v1.pos, kk);
-        st.camLook.lerpVectors(v0.look, v1.look, kk);
-      },
-      ease.inOut,
-    );
+    const off = V(0.02, 0.035, -0.06);
+    animate(450, (kk) => cu.setOpen(0, 0.7 * kk));
+    // 손이 볼록한 곡선으로 넘어오고(0.75초), 고개는 중간부터 왼쪽 아래로 홱 (0.22초)
+    await Promise.all([
+      animate(
+        750,
+        (kk) => {
+          const p = m0.clone().lerp(P, kk);
+          p.y += Math.sin(kk * Math.PI) * 0.16;
+          m.position.copy(p);
+          m.quaternion.slerpQuaternions(mq0, q1, Math.min(1, kk * 1.2));
+          m.scale.setScalar(s0 + (1.5 - s0) * kk);
+          gl.position.copy(p).add(off);
+        },
+        ease.inOut,
+      ),
+      wait(430).then(() => st.cameraTo(st.playerCuffView(), 240, ease.inOut)),
+    ]);
     await this._hold('cuffMe');
-    // 철컥 — 고리가 닫힌다
-    await animate(90, (k) => cu.setOpen(0, 0.7 * (1 - k)));
+    // 철컥 — 고리가 닫히고, 손은 바로 빠진다
+    await animate(80, (kk) => cu.setOpen(0, 0.7 * (1 - kk)));
     this.sound.clank();
-    st.shake(0.02);
+    st.headKick(-0.01);
     this.cuffMesh.player = m;
     st.add(m);
-    await wait(150);
-    await st.glovesRest(500);
+    st.glovesRest(380);
     st.gazeAtPlayer();
-    // 철컥철컥
-    await wait(200);
+    // 수갑을 내려다본 채 잠깐 (시선이 아주 천천히 흐른다) → 철컥철컥
+    const v = st.playerCuffView();
+    st.cameraTo({ pos: v.pos.clone().add(V(0.012, 0.004, 0)), look: v.look.clone().add(V(0.03, 0, -0.02)) }, 1300, ease.out);
+    await wait(350);
     await this._clink('player', 2);
-    await wait(700);
+    await wait(600);
   }
 
   // ───────── 톱 ─────────
@@ -1383,68 +1407,88 @@ export class Director {
       st.toss(m, V(0.35, -0.2, 0.25), 2.5, 1.0);
       await wait(350);
     } else {
-      // 딜러: 오른손으로 톱을 바로 쥐고 있다가 위로 펼친다
+      // 딜러 (GIF 7, 2026-11-13 다시 — "매우 중요"):
+      // 톱을 쥔 손(내 기준 오른쪽)을 얼굴 옆으로 들어 철컥 펼치고 → 잠깐 보여 준 뒤 → 머리 위로 치켜들며 날을 아래로 →
+      // 시점이 총 바로 위(펌프 쪽)로 홱 낮게 붙는 순간 총열 오른쪽 테이블에 팍 박는다 → 0.35초 → 내 왼쪽으로 샥 그어 자른다 →
+      // 잘린 총열 조각은 앞으로 튕겨 구르고, 시점은 살짝 왼쪽으로 따라가 잘린 총구 끝을 보여 준다
       const d = st.dealer.userData;
-      if (a.glove === 'l') st.gloveTo('l', st.gloveRestPose().l.pos, 400);
-      a.glove = 'r';
-      const gr = d.gloves.r;
-      const hold = V(-0.12, 0.99, -0.56);
+      if (a.glove === 'r') st.gloveTo('r', st.gloveRestPose().r.pos, 400);
+      a.glove = 'l';
+      const gr = d.gloves.l;
+      const hp = st.headPos();
+      const hold = hp.clone().add(V(0.25, -0.05, 0.1)); // 얼굴 옆 (내 기준 오른쪽)
       const qUp = basis(V(0, 1, 0), V(1, 0, 0), V(0, 0, -1)); // 날이 위, 톱니는 내 왼쪽, 손잡이는 주먹 속(아래)
+      const gripUp = (o) => o.clone().add(V(0, -0.09, -0.02));
       st.gazeAt(hold);
-      await Promise.all([moveTo(m, { pos: hold, quat: qUp, scale: SC }, 420), st.gloveTo('r', hold.clone().add(V(0, -0.09, -0.02)), 420, [-1.2, 0, 0])]);
-      await unfold(260);
-      await wait(250);
+      await Promise.all([moveTo(m, { pos: hold, quat: qUp, scale: SC }, 450), st.gloveTo('l', gripUp(hold), 450, [-1.2, 0, 0])]);
+      await unfold(240);
+      st.gazeAtPlayer();
+      await wait(650);
+      st.gun.updateMatrixWorld();
       const C = st.gun.localToWorld(cutLocal.clone());
-      // 총열 오른쪽(내 기준) 테이블에 박는다: 날이 아래, 톱니는 내 왼쪽(벨 방향), 손잡이는 위 (손을 옮기며 자연스럽게 고쳐 쥔다)
+      const gd = V(0, 0, -1).applyQuaternion(st.gun.quaternion).setY(0).normalize(); // 총구 방향(테이블 위)
+      const side = new THREE.Vector3().crossVectors(gd, UP).normalize(); // 총구를 볼 때 오른쪽
+      // 박는 자세: 날이 아래, 톱니는 내 왼쪽(벨 방향), 손잡이는 위
       const qDown = basis(V(0, -1, 0), V(1, 0, 0), V(0, 0, 1));
       const BL = L * SC;
-      const S = V(C.x + 0.075, T + BL * 0.5, C.z); // 날 절반이 테이블 속으로
+      const S = V(C.x + 0.07, T + BL * 0.78, C.z); // 날 끝만 테이블에 박힌다
       const handAt = (o) => o.clone().add(V(0, 0.105, -0.015));
+      // 머리 위로 치켜든다 (날이 아래로 돌아간다)
+      const wind = hp.clone().add(V(0.2, 0.2, 0.12));
       st.gazeAt(C);
       await Promise.all([
-        moveTo(m, { pos: S.clone().add(V(0, 0.16, 0)), quat: qDown }, 520),
-        moveTo(gr, { pos: handAt(S.clone().add(V(0, 0.16, 0))), rot: [0.2, 0, 0] }, 520),
+        moveTo(m, { pos: wind, quat: qDown }, 420, ease.inOut),
+        moveTo(gr, { pos: handAt(wind), rot: [0.2, 0, 0] }, 420, ease.inOut),
       ]);
-      // 팍 — 엄청 빠르게 박고, 그 순간 사용자 좌표까지 순식간에 클로즈업
+      await wait(120);
+      // 시점: 총 위(펌프 뒤)에 낮게 붙어 총열을 따라 앞을 본다
+      const camA = { pos: C.clone().addScaledVector(gd, -0.24).addScaledVector(side, -0.035).add(V(0, 0.1, 0)), look: C.clone().addScaledVector(gd, 0.16).addScaledVector(side, 0.03).add(V(0, 0.1, 0)) };
+      const camB = { pos: camA.pos.clone().addScaledVector(gd, 0.03).add(V(0, -0.012, 0)), look: camA.look.clone() };
+      const camC = { pos: camA.pos.clone().addScaledVector(side, -0.05).addScaledVector(gd, -0.03).add(V(0, 0.01, 0)), look: C.clone().addScaledVector(gd, 0.12).addScaledVector(side, -0.07).add(V(0, 0.07, 0)) };
+      // 팍 — 내려찍는 동안 시점이 홱 붙는다
+      const w0 = m.position.clone();
       await Promise.all([
-        animate(60, (k) => {
-          m.position.copy(S).add(V(0, 0.16 * (1 - k), 0));
+        animate(130, (k) => {
+          m.position.lerpVectors(w0, S, k);
           gr.position.copy(handAt(m.position));
         }, ease.in),
-        st.cameraTo(SAW_VIEW, 200, ease.out),
+        st.cameraTo(camA, 130, ease.inOut),
       ]);
       s.stab();
-      st.shake(0.03);
+      s.thud();
+      st.headKick(-0.015);
       st.spawnBits(V(S.x, T + 0.006, S.z), { count: 8, color: 0x1a4a44, size: 0.004, speed: 0.45, life: 0.5 });
       await this._hold('dealerSaw');
-      await wait(380);
-      // 샥 — 순식간에 내 왼쪽으로 그어 펌프 앞 총열을 벤다
+      // 박힌 채 잠깐: 시점이 아주 조금 더 다가간다
+      await st.cameraTo(camB, 360, ease.out);
+      // 샥 — 순식간에 내 왼쪽으로 그어 펌프 앞 총열을 벤다. 시점도 살짝 왼쪽으로 따라간다
       s.sawStroke();
       let cutDone = false;
       const x0 = S.x;
+      st.cameraTo(camC, 320, ease.out);
       await animate(
-        110,
+        100,
         (k) => {
-          m.position.set(x0 - 0.17 * k, S.y, S.z);
+          m.position.set(x0 - 0.2 * k, S.y, S.z);
           gr.position.copy(handAt(m.position));
           if (!cutDone && m.position.x <= C.x) {
             cutDone = true;
-            st.slideCutPiece(240);
+            st.slideCutPiece(260);
             s.metalThud(); // 잘린 쇠토막이 테이블에 툭
-            st.shake(0.015);
             st.spawnBits(C.clone().add(V(0, 0.01, 0)), { count: 8, color: 0x999999, size: 0.004, speed: 0.6, life: 0.6 });
           }
         },
         ease.in,
       );
-      if (!cutDone) st.slideCutPiece(240);
-      await wait(500);
-      // 톱을 뽑아 딜러 옆(어둠)으로 던져 버린다
+      if (!cutDone) st.slideCutPiece(260);
+      await wait(750);
+      // 톱을 뽑아 딜러 옆(어둠)으로 던져 버리고 시선은 제자리로
+      const back = this.goHome(380);
       await Promise.all([moveTo(m, { pos: m.position.clone().add(V(0, 0.12, -0.05)) }, 160), moveTo(gr, { pos: handAt(m.position.clone().add(V(0, 0.12, -0.05))) }, 160)]);
       this.active = null;
       s.whoosh();
       st.toss(m, V(-1.2, 0.5, -1.0), 10, 1.4);
-      await st.glovesRest(450);
+      await Promise.all([st.glovesRest(450), back]);
       st.gazeAtPlayer();
     }
     this.hud.caption(mine ? '🪚 총열을 잘라냈다 — 다음 실탄 피해 2' : '🪚 딜러가 총열을 잘라냈다', 'system');

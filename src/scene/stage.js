@@ -53,7 +53,8 @@ export const CUFF_POINT = V(0, 0.88, -0.716); // 수갑이 걸리는 손목 사�
 // 수갑에 묶인 딜러가 평소 바라보는 곳: 수갑이 아니라 앞쪽 조금 아래 (죄지은 듯 시선을 피한다)
 export const CUFF_IDLE_GAZE = V(0, 1.0, 0.0);
 // 딜러가 나에게 수갑을 채울 때/채워진 채 쉴 때 보여 주는 시선 (사용자 좌표): 내 왼쪽 아래
-export const PLAYER_CUFF_VIEW = { pos: SEAT.clone(), look: V(-0.2, 0.825, NEAR_Z - 0.2) };
+// (GIF 7, 2026-11-13) 고개를 왼쪽 아래로 확 돌려 테이블 내 쪽 왼편에 놓인 수갑을 내려다본다 (몸도 살짝 왼쪽으로)
+export const PLAYER_CUFF_VIEW = { pos: SEAT.clone().add(V(-0.05, -0.02, -0.03)), look: V(-0.34, 0.825, NEAR_Z - 0.1) };
 // 수갑 보여 주기 (사용자 좌표를 딜러 손이 낮아진 만큼 옮김)
 export const CUFF_VIEW = { pos: V(-0.289, 1.147, -0.427), look: V(0.982, -0.07, -1.456) };
 // 딜러가 톱을 테이블에 박았을 때의 클로즈업 (사용자 좌표 2026-11-12). 이 시점 그대로 잘린 자리를 벤다
@@ -137,6 +138,7 @@ export class Stage {
     scene.fog = new THREE.FogExp2(0x000000, 0.16);
 
     this.camera = new THREE.PerspectiveCamera(54.6, 1, 0.01, 40);
+    scene.add(this.camera); // 카메라에 붙인 물건(제세동기 패드)이 그려지게
     this.base = { pos: V(0, 2, 0.8), look: V(0, T, 0) };
     this.camPos = this.base.pos.clone();
     this.camLook = this.base.look.clone();
@@ -829,8 +831,8 @@ export class Stage {
   }
   /** 딜러가 내 왼손목에 채운 수갑이 놓이는 자리 */
   playerCuffPoint() {
-    // 내 왼손목: 테이블 내 쪽 끝 왼편, 테이블 면보다 조금 위
-    return V(-0.22, T + 0.05, NEAR_Z + 0.04); // 테이블 끝 바로 바깥 (풀리면 바닥으로 떨어진다)
+    // (GIF 7) 내 왼손이 놓인 자리: 테이블 내 쪽 왼편 모서리 안쪽. 수갑은 테이블 위에 눕혀 놓인다
+    return V(-0.34, T + 0.012, NEAR_Z - 0.055); // 내 아이템 칸과 테두리 사이
   }
   /** 수갑이 걸린 내 왼손 쪽을 보는 시선 (사용자 좌표) */
   playerCuffView() {
@@ -1651,6 +1653,69 @@ export class Stage {
       if (extra.quat) m.quaternion.slerpQuaternions(q0, extra.quat, Math.min(1, k * 1.1));
     });
   }
+  /** 화면 밝기(노출)를 바꾼다. 1.1 이 평소. 제세동기 충격 때 하얗게 날아갔다 돌아온다 */
+  exposure(to, ms = 600) {
+    const r = this.renderer;
+    const from = r.toneMappingExposure;
+    return animate(ms, (k) => (r.toneMappingExposure = from + (to - from) * k), ease.out);
+  }
+  /**
+   * 제세동기 패드 (GIF 8, 2026-11-13): 내 가슴에 댄 패드 두 개가 화면 아래 양쪽에 크게 보인다.
+   * 손잡이 달린 검은 패드 + 돌돌 말린 전선(화면 밖으로). 카메라에 붙어 있어 시선이 움직여도 따라온다
+   */
+  showPaddles() {
+    this.hidePaddles(0);
+    const mat = new THREE.MeshStandardMaterial(withGrit({ color: 0x18181a, roughness: 0.55, metalness: 0.3 }, 'rubber'));
+    const steel = new THREE.MeshStandardMaterial(withGrit({ color: 0x2a2a2e, roughness: 0.45, metalness: 0.8 }, 'metal'));
+    const group = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const p = new THREE.Group();
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.13), steel);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.14), mat);
+      body.position.y = 0.026;
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.05, 0.12), mat);
+      handle.position.y = 0.07;
+      // 돌돌 말린 전선: 손잡이 뒤에서 바깥 위로 뻗어 화면 밖으로
+      const pts = [];
+      const N = 90;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const a = t * Math.PI * 2 * 9;
+        const along = t * 0.42;
+        pts.push(new THREE.Vector3(sx * (0.02 + along * 0.75) + Math.cos(a) * 0.022, 0.08 + along * 0.55 + Math.sin(a) * 0.022, -0.02 - along * 0.25));
+      }
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 260, 0.0055, 6), mat);
+      p.add(plate, body, handle, cable);
+      // 패드 면(-y)이 내 가슴(카메라 아래·뒤)을 향하게 기울인다
+      p.rotation.set(-1.05, sx * -0.35, sx * 0.25);
+      p.userData.home = new THREE.Vector3(sx * 0.17, -0.165, -0.3);
+      p.userData.sx = sx;
+      p.position.copy(p.userData.home);
+      group.add(p);
+    }
+    this.camera.add(group);
+    this.paddles = group;
+    return group;
+  }
+  /** 패드가 가슴을 꾹 눌렀다 뗀다 (충격 순간) */
+  async joltPaddles() {
+    if (!this.paddles) return;
+    const ps = this.paddles.children;
+    await animate(90, (k) => ps.forEach((p) => p.position.copy(p.userData.home).add(V(0, -0.015 * k, 0.05 * k))), ease.out);
+    await animate(220, (k) => ps.forEach((p) => p.position.copy(p.userData.home).add(V(0, -0.015 * (1 - k), 0.05 * (1 - k)))), ease.inOut);
+  }
+  /** 패드를 양옆 아래로 빼서 치운다 */
+  async hidePaddles(ms = 380) {
+    const g = this.paddles;
+    if (!g) return;
+    this.paddles = null;
+    if (ms > 0) {
+      const ps = g.children;
+      await animate(ms, (k) => ps.forEach((p) => p.position.copy(p.userData.home).add(V(p.userData.sx * 0.3 * k, -0.22 * k, 0.12 * k))), ease.in);
+    }
+    this.camera.remove(g);
+    g.traverse((o) => o.geometry?.dispose());
+  }
   /** 화면 흐림 (px). 정신이 들 때 흐릿하다 또렷해지는 연출 */
   blur(px, ms = 600) {
     const el = this.canvas;
@@ -2252,6 +2317,8 @@ export class Stage {
     for (const o of [...this.temps]) this.remove(o);
     this.follow(null);
     this._kickT = this.kick = 0;
+    this.hidePaddles(0);
+    this.renderer.toneMappingExposure = 1.1;
     this.headTilt = 0;
     for (const r of Object.values(this.table.rects)) {
       r.lid.position.copy(r.home);
