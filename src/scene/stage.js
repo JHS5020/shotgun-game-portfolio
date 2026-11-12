@@ -18,8 +18,8 @@ const FIXED = {
   sit: { pos: SEAT, look: V(-0.008, 0.962, -0.308) }, // 딜러를 쏠 때, 딜러가 장전·행동할 때
   // 총을 들었을 때: 테이블 느낌은 그대로, 고개를 살짝 들고 머리를 뒤로 살짝 빼서 딜러가 조금 보인다
   gunHeld: { pos: V(-0.011, 1.237, 0.729), look: V(-0.013, 0.971, 0.229) },
-  // 나를 겨눌 때: 기본 시선에서 살짝 위로 (턱 밑의 총열이 화면 아래에 살짝만 보인다)
-  aimSelf: { pos: SEAT, look: V(-0.013, 0.986, 0.259) },
+  // 나를 겨눌 때 (사용자 GIF 2026-11-12): 고개를 들어 딜러를 본다 (딜러를 쏠 때 시선과 같음). 총구가 화면 아래 가운데에서 나를 본다
+  aimSelf: { pos: SEAT, look: V(-0.008, 0.962, -0.308) },
   stripRel: { pos: V(-0.119, 0.153, 0.157), look: V(-0.059, 0, 0.005) }, // 탄 확인 (탄 막대 가운데 기준)
   boardRel: { pos: V(-0.11, 0.11, 0.103), look: V(-0.027, 0.064, 0.027) }, // 라이프 확인 (전광판 바닥 가운데 기준)
 };
@@ -536,8 +536,8 @@ export class Stage {
       case 'aimDealer': // 딜러를 겨눌 때: 딜러 얼굴을 정면으로 (높이가 비슷해 수평으로 쏘는 느낌)
         if (this.portrait) return { pos: FIXED.sit.pos.clone(), look: FIXED.sit.look.clone() };
         return { pos: SEAT.clone(), look: V(-0.01, 1.13, -0.9) };
-      case 'aimSelf': // 나를 겨눌 때 (고개를 살짝 든다)
-        if (this.portrait) return this._nudge(V(0, 1.0, -0.6), 0.3);
+      case 'aimSelf': // 나를 겨눌 때: 고개를 들어 딜러를 본다
+        if (this.portrait) return { pos: FIXED.sit.pos.clone(), look: FIXED.sit.look.clone() };
         return { pos: FIXED.aimSelf.pos.clone(), look: FIXED.aimSelf.look.clone() };
       case 'board': {
         if (!this.portrait) return rel(BOARD_POS, FIXED.boardRel);
@@ -934,13 +934,24 @@ export class Stage {
         return { pos, quat: aimQuat(pos, target) };
       }
       case 'aimSelf': {
-        // 개머리판은 허벅지 사이, 총은 거의 세워서 총구를 내 턱 밑에. 펌프(아랫면)는 앞(딜러 쪽)
-        // 시선을 살짝 들면 화면 아래에 총구 쪽만 살짝 보인다
-        const eye = SEAT;
-        const tipAt = eye.clone().add(V(0.0, -0.12, -0.13)); // 턱 밑 조금 앞
-        const muzzle = V(0, 1, 0.12).normalize(); // 위로 (살짝 내 쪽으로 기울어 턱을 향한다)
+        // 나를 겨눔 (사용자 GIF): 딜러를 보는 시선 그대로, 총구가 화면 아래 가운데에서 내 얼굴을 똑바로 본다(총구 구멍이 보임).
+        // 총 몸통은 총구 바로 뒤로 숨어 아래로 빠진다 (화면 밖이라 테이블과 겹쳐도 보이지 않는다)
+        const v = this.view('aimSelf');
+        const tip = this.viewPointOf(v, 0.24, 0.0, -0.088);
+        const toEye = v.pos.clone().sub(tip).normalize();
+        // 총구가 눈을 똑바로 보게 하면 총 몸통 전체가 총구 바로 뒤에 숨는다. 테이블 면을 뚫는 곳도 총구 뒤라 안 보이고,
+        // 그 너머(개머리판)는 테이블 면 아래라 가려진다. 펌프(아랫면)는 아래
+        const muzzle = toEye;
+        const pos = tip.clone().addScaledVector(muzzle, -GUN_MUZZLE_LEN);
+        return { pos, quat: gunBasis(muzzle, V(0, -1, 0)) };
+      }
+      case 'selfLow': {
+        // 나를 겨누러/겨눔에서 돌아가는 중간: 총이 화면 왼쪽 아래 밖으로 내려가 돌아가는 중
+        // 총구는 내 왼쪽 어깨 아래, 총 몸통은 테이블 끝보다 내 쪽에서 아래로 (화면 밖, 테이블을 뚫지 않는다)
+        const tipAt = SEAT.clone().add(V(-0.18, -0.3, -0.02));
+        const muzzle = V(-0.3, 0.9, -0.3).normalize();
         const pos = tipAt.clone().addScaledVector(muzzle, -GUN_MUZZLE_LEN);
-        return { pos, quat: gunBasis(muzzle, V(0, 0, -1)) };
+        return { pos, quat: gunBasis(muzzle, V(0.3, 0, -1)) };
       }
       case 'near': {
         // 시야 오른쪽 아래로 가까이 끌어온다

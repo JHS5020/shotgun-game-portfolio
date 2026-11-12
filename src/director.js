@@ -380,10 +380,17 @@ export class Director {
 
     if (e.shooter === 'player') {
       if (atSelf) {
-        // 개머리판을 허벅지 사이에 끼우고 총을 세워 총구를 턱 밑에. 시선은 살짝 위로 (총열이 아래에 살짝만 보인다)
+        // (사용자 GIF) 고개를 들어 딜러를 보는 동안 총은 화면 왼쪽 아래로 빠졌다가 →
+        // 돌면서 올라와 총구가 화면 아래 가운데에서 나를 본다
         s.setMood('tension');
         st.gazeAtPlayer();
-        await Promise.all([st.look('aimSelf', 750), st.moveGun('aimSelf', 850)]);
+        await Promise.all([
+          st.look('aimSelf', 750),
+          (async () => {
+            await st.moveGun('selfLow', 400, ease.in);
+            await st.moveGun('aimSelf', 500, ease.out);
+          })(),
+        ]);
         s.breath();
         await this._hold('aimSelf');
         await st.trembleGun(1500); // 달달달달 떨다가 당긴다
@@ -465,11 +472,16 @@ export class Director {
     // 처음 준비 자세로 돌아와 펌프질(탄피 배출) → 몇 틱 쥐고 있다가 내려놓는다 (맞든 안 맞든 같다)
     const tail = async () => {
       if (e.shooter === 'player') {
-        await Promise.all([st.moveGun('held', 650), st.look('gunHeld', 650)]);
+        if (atSelf) {
+          // (사용자 GIF) 총이 왼쪽 아래로 빠지고 → 고개를 숙여 총 든 시점으로, 총도 든 자세로 돌아온다
+          await st.moveGun('selfLow', 450, ease.inOut);
+          await Promise.all([st.moveGun('held', 450, ease.out), st.look('gunHeld', 450)]);
+          await wait(150);
+        } else await Promise.all([st.moveGun('held', 650), st.look('gunHeld', 650)]);
         s.rack();
         await st.pump({ eject: e.shell });
         countOut();
-        await wait(450);
+        await wait(atSelf ? 250 : 450);
         await Promise.all([st.moveGun('rest', 520), st.look('base', 560)]);
         s.thud();
       } else {
