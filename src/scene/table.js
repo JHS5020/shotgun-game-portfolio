@@ -61,6 +61,8 @@ export const GUN_REST = {
 // 탄 막대가 들어가는 구멍
 // (펠트와 틈이 거의 없게: 평소엔 그냥 테이블에 그려진 그림처럼 보인다)
 const HOLE = { hx: (STRIP.cell * STRIP.n) / 2 + 0.0003, hz: STRIP.w / 2 + 0.0003 };
+// "딜러"/"나" 칸의 뚜껑 판: 흰 테두리 선까지 통째로 (보급 때 테이블 아래로 내려가 옆으로 빠진다)
+export const RHOLE = { hx: RECT.w / 2 + 0.004, hz: RECT.d / 2 + 0.004 };
 // 탄 막대를 둘러싼 큰 직사각형 (펠트 위에 그려진다). 가운데 원은 이 안에는 그리지 않는다
 const STRIP_FRAME = { hx: HOLE.hx + 0.014, hz: HOLE.hz + 0.014 };
 
@@ -157,12 +159,24 @@ function makeFeltTexture() {
   dcv.height = Math.round(STRIP.w * ppm);
   dcv.getContext('2d').drawImage(cv, X(STRIP.x - plen / 2), Y(STRIP.z - STRIP.w / 2), dcv.width, dcv.height, 0, 0, dcv.width, dcv.height);
 
+  // "딜러"/"나" 칸 뚜껑 판 윗면도 펠트의 같은 자리를 잘라 쓴다
+  const rtex = {};
+  for (const side of ['player', 'dealer']) {
+    const rp = rectPos(side);
+    const rc = document.createElement('canvas');
+    rc.width = Math.round(RHOLE.hx * 2 * ppm);
+    rc.height = Math.round(RHOLE.hz * 2 * ppm);
+    rc.getContext('2d').drawImage(cv, X(rp.x - RHOLE.hx), Y(rp.z - RHOLE.hz), rc.width, rc.height, 0, 0, rc.width, rc.height);
+    rtex[side] = new THREE.CanvasTexture(rc);
+    rtex[side].colorSpace = THREE.SRGBColorSpace;
+  }
+
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   const dtex = new THREE.CanvasTexture(dcv);
   dtex.colorSpace = THREE.SRGBColorSpace;
-  return { tex, dtex };
+  return { tex, dtex, rtex };
 }
 
 /** 구멍 뚫린 펠트 판 (탄 막대가 아래에서 올라올 수 있게) */
@@ -183,6 +197,17 @@ function makeFeltGeometry() {
   h.lineTo(cx + HOLE.hx, cy - HOLE.hz);
   h.closePath();
   s.holes.push(h);
+  for (const side of ['player', 'dealer']) {
+    const rp = rectPos(side);
+    const rh = new THREE.Path();
+    const ry = -rp.z;
+    rh.moveTo(rp.x - RHOLE.hx, ry - RHOLE.hz);
+    rh.lineTo(rp.x - RHOLE.hx, ry + RHOLE.hz);
+    rh.lineTo(rp.x + RHOLE.hx, ry + RHOLE.hz);
+    rh.lineTo(rp.x + RHOLE.hx, ry - RHOLE.hz);
+    rh.closePath();
+    s.holes.push(rh);
+  }
   const geo = new THREE.ShapeGeometry(s);
   const pos = geo.attributes.position;
   const uv = geo.attributes.uv;
@@ -270,6 +295,32 @@ export function buildTable(scene) {
     s.position.set(x, T + 0.012, z);
     group.add(s);
   });
+
+  // ───────── "딜러"/"나" 칸: 뚜껑 판 + 그 밑의 어두운 구덩이 (보급 상자가 여기로 올라온다) ─────────
+  const rects = {};
+  for (const side of ['player', 'dealer']) {
+    const rp = rectPos(side);
+    const dir = side === 'player' ? 1 : -1; // 테이블 끝(바깥) 방향
+    // 구덩이: 가운데 쪽으로는 뚜껑이 숨을 만큼, 바깥쪽으로는 테이블 몸통 안쪽 벽까지
+    const inner = rp.z - dir * (RHOLE.hz + RECT.d + 0.03);
+    const outer = dir * (HALF_D + RIM_W - 0.022);
+    const pit = new THREE.Mesh(
+      new THREE.BoxGeometry(RHOLE.hx * 2 + 0.01, 0.11, Math.abs(outer - inner)),
+      new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 1, side: THREE.BackSide }),
+    );
+    pit.position.set(rp.x, T - 0.0555, (inner + outer) / 2);
+    group.add(pit);
+    const lid = new THREE.Group();
+    lid.position.set(rp.x, T, rp.z);
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(RHOLE.hx * 2, RHOLE.hz * 2), new THREE.MeshStandardMaterial({ map: feltTex.rtex[side], roughness: 0.95 }));
+    top.rotation.x = -Math.PI / 2;
+    top.receiveShadow = true;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(RHOLE.hx * 2 - 0.0005, 0.008, RHOLE.hz * 2 - 0.0005), new THREE.MeshStandardMaterial({ color: 0x0d2624, roughness: 0.9 }));
+    slab.position.y = -0.0042;
+    lid.add(top, slab);
+    group.add(lid);
+    rects[side] = { lid, pit, dir, home: lid.position.clone() };
+  }
 
   // ───────── 탄 공개 막대: 축에 고정된 채 제자리에서 휙 뒤집힌다 ─────────
   const plen = STRIP.cell * STRIP.n;
@@ -412,6 +463,7 @@ export function buildTable(scene) {
     flipStrip,
     showLabels,
     pickRects: [pickRects.dealer, pickRects.player],
+    rects,
   };
 }
 

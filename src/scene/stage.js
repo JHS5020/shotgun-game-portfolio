@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { tick, animate, moveTo, aimQuat, ease, wait } from './anim.js';
 import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor } from './models.js';
-import { buildTable, rectPos, RECT, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z } from './table.js';
+import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z } from './table.js';
 import { FreeCam } from './freeCam.js';
 
 const T = TABLE_Y;
@@ -46,6 +46,8 @@ export const CUFF_IDLE_GAZE = V(0, 1.0, 0.0);
 export const PLAYER_CUFF_VIEW = { pos: SEAT.clone(), look: V(-0.2, 0.825, 0.367) };
 // 수갑 보여 주기 (사용자 좌표를 딜러 손이 낮아진 만큼 옮김)
 export const CUFF_VIEW = { pos: V(-0.289, 1.147, -0.427), look: V(0.982, -0.07, -1.456) };
+// 내가 톱으로 자를 때 총열이 잘리는 자리: 몸 쪽으로 당겨 테이블 끝(z≈0.6) 바로 앞
+const SAW_CUT = V(0.05, 0.94, 0.63);
 // 딜러가 톱을 테이블에 박았을 때의 클로즈업 (사용자 좌표 2026-11-12). 이 시점 그대로 잘린 자리를 벤다
 export const SAW_VIEW = { pos: V(0.045, 0.98, -0.031), look: V(0.095, 0.826, -0.264) };
 
@@ -552,6 +554,8 @@ export class Stage {
         return this._nudge(this.rimPoint(), 0.3);
       case 'hold': // 고개를 조금 들어 손 앞을 본다 (총을 들고 들여다보거나 자를 때)
         return this._nudge(SEAT.clone().add(V(0, -0.3, -0.45)), 0.35);
+      case 'sawCut': // 몸 쪽으로 당긴 총을 자를 때: 머리를 살짝 뒤로 빼고 내려다본다
+        return { pos: SEAT.clone().add(V(0.01, -0.01, 0.09)), look: SAW_CUT.clone().add(V(0.03, -0.04, -0.12)) };
       case 'down': // 고개를 살짝 숙인다
         return this._nudge(SEAT.clone().add(V(0, -0.4, -0.25)), 0.25, V(0, 0.01, -0.02));
       case 'face':
@@ -701,23 +705,15 @@ export class Stage {
     this.slots[side][slot] = m;
     return m;
   }
-  /** 아이템 보급 상자: 가운데 칸의 테이블이 양옆으로 열리고, 밑에서 상자가 올라와 열린다 */
+  /** 아이템 보급 상자: 검은 쇠판 위에 얹힌 상자 (테이블 밑 보이지 않는 곳에서 나타난다) */
   _makeSupply(side) {
     const p = rectPos(side);
-    const g = new THREE.Group();
-    g.position.set(p.x, T, p.z);
     const dir = side === 'player' ? 1 : -1;
-    const pit = new THREE.Mesh(new THREE.BoxGeometry(RECT.w * 0.98, 0.22, RECT.d * 0.96), new THREE.MeshBasicMaterial({ color: 0x010101, side: THREE.BackSide }));
-    pit.position.y = -0.11;
-    g.add(pit);
-    const felt = new THREE.MeshStandardMaterial({ color: 0x1a625b, roughness: 0.95 });
-    const panels = [-1, 1].map((sx) => {
-      const pn = new THREE.Mesh(new THREE.BoxGeometry(RECT.w / 2 + 0.002, 0.004, RECT.d), felt);
-      pn.position.set(sx * (RECT.w / 4), 0.0015, 0);
-      g.add(pn);
-      return pn;
-    });
-    // 상자 (어두운 나무 + 쇠 테두리) + 뒤쪽 경첩에 달린 뚜껑
+    const g = new THREE.Group(); // 판 + 상자. g.position.y = 판 윗면 높이(테이블 기준)
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(RHOLE.hx * 2 - 0.002, 0.006, RHOLE.hz * 2 - 0.002), new THREE.MeshStandardMaterial({ color: 0x1b1b1f, metalness: 0.7, roughness: 0.4 }));
+    plate.position.y = -0.003;
+    g.add(plate);
+    // 상자 (어두운 나무 + 쇠 테두리) + 경첩에 달린 뚜껑
     const crate = new THREE.Group();
     const wood = new THREE.MeshStandardMaterial({ color: 0x3a2416, roughness: 0.7 });
     const iron = new THREE.MeshStandardMaterial({ color: 0x2a2a2f, metalness: 0.8, roughness: 0.4 });
@@ -730,59 +726,96 @@ export class Stage {
     band.position.y = bh * 0.55;
     crate.add(base, band);
     const lidPivot = new THREE.Group();
-    lidPivot.position.set(0, bh, -dir * (bd / 2)); // 딜러 쪽(바깥쪽)이 아니라 테이블 끝 쪽 경첩
+    lidPivot.position.set(0, bh, -dir * (bd / 2)); // 테이블 가운데 쪽 경첩
     const lid = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.014, bd), wood);
     lid.position.set(0, 0.007, dir * (bd / 2));
     lidPivot.add(lid);
     crate.add(lidPivot);
-    crate.position.y = -bh - 0.02;
     g.add(crate);
-    g.visible = false;
-    this.scene.add(g);
-    return { g, panels, crate, lidPivot, dir, bh, pit };
+    this.add(g);
+    return { g, crate, lidPivot, dir, bh, p };
   }
-  /** 보급: 양쪽 칸에서 동시에 상자가 올라와 아이템을 하나씩 빈 칸으로 내보낸다 */
+  /** 보급: 양쪽 "딜러"/"나" 칸에서 동시에
+   *  ① 칸의 판이 살짝 가라앉았다가 테이블 가운데 쪽(밑)으로 빠져 숨고 → ② 바깥쪽 밑에서 상자를 얹은 판이 들어와 그대로 올라온다
+   *  → ③ 상자가 열리고 아이템이 하나씩 떠올라 나에게 한 번 보여 준 뒤 빈 칸으로 → ④ 상자가 닫히고 나타날 때의 반대로 사라진다
+   *  → ⑤ 숨었던 원래 판이 돌아와 올라와서 테이블이 원래대로 */
   async supplyItems(given, onItem) {
     const sides = ['player', 'dealer'].filter((s) => given[s]?.length);
+    const SINK = 0.014; // 판이 가라앉는 깊이
+    const LOW = -0.104; // 상자 판이 숨어 있는 높이 (상자 윗면까지 테이블 아래)
     await Promise.all(
       sides.map(async (side) => {
+        const { lid, dir, home } = this.table.rects[side];
         const sup = this._makeSupply(side);
-        sup.g.visible = true;
-        // 1) 테이블이 양옆으로 열린다
-        await animate(380, (k) => sup.panels.forEach((pn, i) => (pn.position.x = (i === 0 ? -1 : 1) * (RECT.w / 4 + (RECT.w / 2) * 0.9 * k))), ease.inOut);
-        // 2) 상자가 스윽 올라오고 뚜껑이 열린다
-        await animate(450, (k) => (sup.crate.position.y = -sup.bh - 0.02 + (sup.bh + 0.02 + 0.012) * k), ease.out);
+        const P = sup.p;
+        const away = RHOLE.hz * 2 + 0.02; // 원래 판이 가운데 쪽으로 빠지는 거리
+        const IN = 0.085; // 상자 판이 바깥쪽에서 들어오는 거리
+        sup.g.position.set(P.x, T + LOW, P.z + dir * IN);
+        // ① 원래 판: 살짝 가라앉고 → 가운데 쪽(밑)으로 쓱
+        await animate(180, (k) => (lid.position.y = home.y - SINK * k), ease.inOut);
+        await animate(380, (k) => (lid.position.z = home.z - dir * away * k), ease.inOut);
+        lid.visible = false;
+        // ② 바깥쪽 밑에서 상자 판이 들어와 → 그대로 올라온다
+        await animate(380, (k) => (sup.g.position.z = P.z + dir * IN * (1 - k)), ease.out);
+        await animate(480, (k) => (sup.g.position.y = T + LOW * (1 - k)), ease.out);
+        sup.g.position.y = T;
+        // ③ 상자가 열리고, 아이템이 하나씩 떠올라 보여 준 뒤 빈 칸으로
         await animate(300, (k) => (sup.lidPivot.rotation.x = sup.dir * -1.95 * k), ease.out);
-        // 3) 아이템이 하나씩 상자에서 나와 빈 칸으로
-        const origin = rectPos(side).clone().add(V(0, 0.1, 0));
+        const origin = P.clone().add(V(0, sup.bh * 0.6, 0));
+        const show = P.clone().add(V(0, 0.15, side === 'player' ? 0.02 : 0));
         for (const { slot, id } of given[side]) {
           onItem?.(side);
           const m = this.setSlotItem(side, slot, id);
           const target = m.position.clone();
-          const hit = m.userData.hit;
+          const qSlot = m.quaternion.clone();
+          // 보여 줄 때는 내 눈을 향해 세운다
+          const o = new THREE.Object3D();
+          o.position.copy(show);
+          o.lookAt(this.camPos);
+          o.rotateX(-0.35);
+          const qShow = o.quaternion.clone();
+          const SS = ITEM_SCALE * 1.05;
           m.position.copy(origin);
-          m.scale.setScalar(0.4);
-          const q0 = m.quaternion.clone();
+          m.quaternion.copy(qShow);
+          m.scale.setScalar(0.3);
           await animate(
-            420,
+            300,
             (k) => {
-              m.position.lerpVectors(origin, target, k);
-              m.position.y += Math.sin(k * Math.PI) * 0.12;
-              m.scale.setScalar(0.4 + (ITEM_SCALE - 0.4) * k);
+              m.position.lerpVectors(origin, show, k);
+              m.scale.setScalar(0.3 + (SS - 0.3) * k);
             },
             ease.out,
           );
+          // 살짝 둥둥 돌며 잠깐 보여 준다
+          await animate(420, (k) => {
+            m.position.copy(show).add(V(0, Math.sin(k * Math.PI) * 0.008, 0));
+            m.quaternion.copy(qShow).multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.sin(k * Math.PI * 2) * 0.25));
+          });
+          await animate(
+            380,
+            (k) => {
+              m.position.lerpVectors(show, target, k);
+              m.position.y += Math.sin(k * Math.PI) * 0.05;
+              m.quaternion.slerpQuaternions(qShow, qSlot, k);
+              m.scale.setScalar(SS + (ITEM_SCALE - SS) * k);
+            },
+            ease.inOut,
+          );
           m.position.copy(target);
-          m.scale.setScalar(ITEM_SCALE);
-          m.quaternion.copy(q0);
-          void hit;
-          await wait(90);
+          m.quaternion.copy(qSlot);
+          this._restTransform(m, side, slot);
+          await wait(80);
         }
-        // 4) 상자가 도로 들어가고 테이블이 닫힌다
+        // ④ 상자가 닫히고, 올라온 길을 거꾸로 — 내려가서 바깥쪽 밑으로 사라진다
         await animate(260, (k) => (sup.lidPivot.rotation.x = sup.dir * -1.95 * (1 - k)), ease.in);
-        await animate(380, (k) => (sup.crate.position.y = -sup.bh - 0.02 + (sup.bh + 0.02 + 0.012) * (1 - k)), ease.in);
-        await animate(360, (k) => sup.panels.forEach((pn, i) => (pn.position.x = (i === 0 ? -1 : 1) * (RECT.w / 4 + (RECT.w / 2) * 0.9 * (1 - k)))), ease.inOut);
-        this.scene.remove(sup.g);
+        await animate(420, (k) => (sup.g.position.y = T + LOW * k), ease.in);
+        await animate(340, (k) => (sup.g.position.z = P.z + dir * IN * k), ease.in);
+        this.remove(sup.g);
+        // ⑤ 원래 판이 가운데 쪽 밑에서 돌아와 올라온다
+        lid.visible = true;
+        await animate(380, (k) => (lid.position.z = home.z - dir * away * (1 - k)), ease.inOut);
+        await animate(200, (k) => (lid.position.y = home.y - SINK * (1 - k)), ease.out);
+        lid.position.copy(home);
       }),
     );
   }
@@ -927,15 +960,15 @@ export class Stage {
         return { pos, quat };
       }
       case 'saw': {
-        // 왼손으로 총을 들어 올린다 (약실 확인하듯): 총구는 앞 오른쪽 위, 총 위쪽이 하늘을 본다. 톱질은 오른손
-        const { fw, right } = this.frame();
-        const pos = this.viewPoint(0.36, -0.1, -0.1);
-        const flat = fw.clone().setY(0).normalize();
-        const barrel = right.clone().multiplyScalar(0.7).addScaledVector(flat, 0.7).addScaledVector(UP, 0.08).normalize();
-        const z = barrel.negate();
+        // 톱질: 총을 몸 쪽으로 바짝 당겨 왼손으로 든다. 총구는 오른쪽(조금 앞), 총 위쪽이 하늘을 본다.
+        // 잘리는 자리는 테이블 끝 바로 앞(내 쪽) → 잘린 총열은 테이블 위가 아니라 테이블 아래로 떨어진다
+        const muzzle = V(0.88, 0.05, -0.47).normalize();
+        const z = muzzle.clone().negate();
         const y = UP.clone().addScaledVector(z, -UP.dot(z)).normalize();
         const x = new THREE.Vector3().crossVectors(y, z);
-        return { pos, quat: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)) };
+        const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+        const pos = SAW_CUT.clone().sub(this.gun.userData.cutLocal.clone().applyQuaternion(quat));
+        return { pos, quat };
       }
       case 'inspect': {
         // 약실 창이 내 쪽을 보게 옆으로 들고 몰래 들여다본다
@@ -948,9 +981,10 @@ export class Stage {
       }
       case 'dealerReady': {
         // 준비 자세 (사용자 초안 그림): 얼굴 바로 아래 가슴 앞에 총을 가로로 든다. 옆면(약실 창 쪽)이 나를 보고,
-        // 총구는 내 오른쪽(딜러의 왼쪽)으로 살짝 들림. 딜러 오른손은 손잡이, 왼손은 펌프
+        // 총구는 내 오른쪽(딜러의 왼쪽) 살짝 아래. 딜러 오른손은 손잡이, 왼손은 펌프
+        // 2026-11-12: 총구가 (내 기준) 오른쪽 아래로 조금 더 처진다
         const pos = V(-0.02, 0.955, -0.62);
-        return { pos, quat: gunBasis(V(1, 0.1, 0.06), V(0, -1, 0)) };
+        return { pos, quat: gunBasis(V(1, -0.13, 0.08), V(0, -1, 0)) };
       }
       case 'dealerTurn': {
         // 자기를 겨누러 가는 중간: 왼손(펌프)은 위로, 오른손(손잡이)은 아래로 — 총이 비스듬히 선다
@@ -1103,19 +1137,11 @@ export class Stage {
     this.setCut(true);
     return piece;
   }
-  /** (내가 자를 때) 잘린 총열 끝이 툭 떨어져 테이블에 비스듬히 놓인다 (총을 쏠 때까지 남는다) */
-  async dropBarrelTip() {
+  /** (내가 자를 때) 몸 쪽에서 잘린 총열이 중력으로 테이블 아래 어둠 속으로 떨어진다 */
+  fallBarrelTip() {
     const piece = this._spawnCutPiece();
-    const p0 = piece.position.clone();
-    const q0 = piece.quaternion.clone();
-    const rest = V(Math.max(-0.2, Math.min(0.2, p0.x)), T + 0.011, Math.max(-0.1, Math.min(0.3, p0.z)) );
-    const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.9, 0));
-    await animate(480, (k) => {
-      piece.position.lerpVectors(p0, rest, k);
-      piece.position.y += Math.sin(k * Math.PI) * 0.03;
-      piece.quaternion.slerpQuaternions(q0, q1, k);
-    }, ease.in);
-    piece.position.copy(rest);
+    this.cutPiece = null;
+    this.particles.push({ mesh: piece, vel: V(0.15, 0.1, 0.8), spin: 3, gravity: 1, life: 1.4, floorY: -10, baseScale: 1 });
   }
   /** (딜러가 테이블 위 총을 벨 때) 잘린 끝이 그 자리에서 딜러 쪽 네모 칸 언저리로 살짝 밀려나며 틀어진다 */
   async slideCutPiece(ms = 260) {
@@ -1443,57 +1469,83 @@ export class Stage {
     );
     d.setOpacity(0);
   }
-  /** 어둠 속에서 다시 나타난다: 얼굴이 먼저 뒤쪽 어둠에서 스윽, 그다음 손이 어둠 속에서 (총에 맞았을 때도 같다) */
-  async dealerReturn(ms = 1600, withGun = false) {
+  /** 어둠 속에서 다시 나타난다 (총에 맞았을 때·알약 실패·자기를 쏜 뒤 모두 같다):
+   *  두 손이 먼저 어둠 속에서 나와 테이블 끝을 양손으로 턱 잡고 → 그 사이로 얼굴이 올라오고 → 손이 제자리로.
+   *  withGun = 자기를 쏴서 총도 같이 날아갔을 때: 손이 다시 어둠 속에서 총을 가져와 준비 자세로 든다 */
+  async dealerReturn(ms = 1600, withGun = false, sound = null) {
     this.resetDealerPose();
     this.gloveFollow = null;
     const d = this.dealer.userData;
     d.setMood('threat'); // 한 번 쓰러졌다 돌아오면 위협적인 얼굴
     this.dealer.position.z = 0;
     d.setOpacity(0);
-    const head = d.head;
-    const hz = this.headBase.z;
-    await animate(
-      ms,
-      (k) => {
-        head.position.z = hz - 0.7 * (1 - k);
-        d.setPartOpacity('head', Math.min(1, k * 1.3));
-      },
-      ease.out,
-    );
-    head.position.z = hz;
-    await wait(250);
-    if (withGun) {
-      // 날아갔던 총을 준비 자세로 든 채 손이 어둠 속에서 돌아온다
-      const ready = this.gunPose('dealerReady');
-      const g = this.gun;
-      g.visible = true;
-      this.gloveFollow = this.gripReady();
-      await animate(
-        ms * 0.7,
-        (k) => {
-          g.position.copy(ready.pos).add(V(0, 0, -0.5 * (1 - k)));
-          g.quaternion.copy(ready.quat);
-          for (const s of ['r', 'l']) d.setPartOpacity(s, Math.min(1, k * 1.4));
-        },
-        ease.out,
-      );
-      d.setOpacity(1);
-      return;
+    const gl = d.gloves;
+    // 1) 두 손이 어둠 속에서 동시에 나와 테이블 끝(딜러 쪽 테두리)을 꽉 잡는다
+    const edge = {
+      r: { pos: V(-0.2, RIM_TOP + 0.016, -(HALF_D + RIM_W) + 0.012), rot: [0.75, 0.12, 0.05] },
+      l: { pos: V(0.2, RIM_TOP + 0.016, -(HALF_D + RIM_W) + 0.012), rot: [0.75, -0.12, -0.05] },
+    };
+    const from = {
+      r: edge.r.pos.clone().add(V(-0.05, 0.12, -0.55)),
+      l: edge.l.pos.clone().add(V(0.05, 0.12, -0.55)),
+    };
+    const q0 = {};
+    const q1 = {};
+    for (const s of ['r', 'l']) {
+      q1[s] = new THREE.Quaternion().setFromEuler(new THREE.Euler(...edge[s].rot));
+      q0[s] = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, s === 'r' ? 0.2 : -0.2, 0));
+      gl[s].position.copy(from[s]);
+      gl[s].quaternion.copy(q0[s]);
     }
-    const rest = this.gloveRestPose();
     await animate(
-      ms * 0.6,
+      ms * 0.55,
       (k) => {
         for (const s of ['r', 'l']) {
-          d.gloves[s].position.copy(rest[s].pos).add(V(0, 0, -0.45 * (1 - k)));
-          d.setPartOpacity(s, Math.min(1, k * 1.4));
+          gl[s].position.lerpVectors(from[s], edge[s].pos, k);
+          gl[s].position.y += Math.sin(k * Math.PI) * 0.05;
+          gl[s].quaternion.slerpQuaternions(q0[s], q1[s], k);
+          d.setPartOpacity(s, Math.min(1, k * 1.5));
         }
       },
       ease.out,
     );
-    this.glovesRest(0);
+    sound?.thud();
+    this.shake(0.008);
+    await wait(280);
+    // 2) 테이블을 짚고 얼굴이 어둠 속(뒤 아래)에서 스윽 올라온다
+    const head = d.head;
+    const hz = this.headBase.z;
+    const drop0 = -0.18;
+    this.headDrop = drop0;
+    this.gazeAtPlayer();
+    await animate(
+      ms * 0.75,
+      (k) => {
+        head.position.z = hz - 0.5 * (1 - k);
+        this.headDrop = drop0 * (1 - k);
+        d.setPartOpacity('head', Math.min(1, k * 1.3));
+        // 몸을 끌어올리느라 손이 테이블을 살짝 누른다
+        for (const s of ['r', 'l']) gl[s].position.y = edge[s].pos.y - Math.sin(k * Math.PI) * 0.006;
+      },
+      ease.out,
+    );
+    head.position.z = hz;
+    this.headDrop = 0;
     d.setOpacity(1);
+    await wait(300);
+    // 3) 손을 제자리로
+    if (!withGun) {
+      await this.glovesRest(ms * 0.35);
+      return;
+    }
+    // 날아갔던 총: 두 손이 뒤 어둠 속에서 총을 가져와 준비 자세로 든다
+    const ready = this.gunPose('dealerReady');
+    const g = this.gun;
+    g.visible = true;
+    g.position.copy(ready.pos).add(V(0, -0.05, -0.55));
+    g.quaternion.copy(ready.quat);
+    await this.dealerGrabGun(ms * 0.3);
+    await this.dealerMoveGun(['dealerReady'], ms * 0.45, this.gripReady());
   }
   /** 테스트 [초기화]: 딜러를 바로 제자리에 보이게 */
   showDealerNow() {
@@ -1551,45 +1603,49 @@ export class Stage {
     this.camPos.set(0, 1.62, DOOR_Z + 1.5);
     this.camLook.set(0, 1.45, DOOR_Z);
     await this.fade(0, 900);
-    await wait(500);
-    // 문 차기
-    await this.cameraTo({ pos: V(0, 1.6, DOOR_Z + 1.25), look: V(0, 1.2, DOOR_Z) }, 220, ease.in);
-    sound.doorKick();
-    this.shake(0.07);
-    this.spawnBits(V(0, 1.2, DOOR_Z - 0.1), { count: 30, color: 0x6a5a4a, size: 0.015, speed: 1.4, gravity: 0.6 });
-    animate(260, (k) => (hinge.rotation.y = -1.85 * k), ease.out).then(() => animate(300, (k) => (hinge.rotation.y = -1.85 + 0.25 * k)));
-    await this.cameraTo({ pos: V(0, 1.62, DOOR_Z + 1.35), look: V(0, 1.1, 0) }, 600);
-    await wait(500);
-    // 뚜벅뚜벅
+    await wait(400);
+    // 걸어가면서 문을 박차고, 멈추지 않고 그대로 안으로 들어간다
     const start = this.camPos.clone();
     const end = V(0.0, 1.62, 1.75);
     const lookStart = this.camLook.clone();
     const lookEnd = V(0, 1.0, -0.6);
+    const KICK = 0.2; // 걸음 중 문을 차는 순간 (전체 진행의 비율)
+    let kicked = false;
     let lastStep = -1;
     await animate(
-      3600,
+      3900,
       (k, raw) => {
         this.camPos.lerpVectors(start, end, k);
-        this.camLook.lerpVectors(lookStart, lookEnd, k);
-        const phase = raw * 7;
+        this.camLook.lerpVectors(lookStart, lookEnd, Math.min(1, k * 1.15));
+        const phase = raw * 8;
         this.bob.y = -Math.abs(Math.sin(phase * Math.PI)) * 0.035;
         this.bob.x = Math.sin(phase * Math.PI) * 0.012;
+        // 차는 순간: 몸이 앞으로 확 실렸다가 돌아온다
+        const kk = (raw - KICK + 0.05) / 0.12;
+        this.bob.z = kk > 0 && kk < 1 ? -Math.sin(kk * Math.PI) * 0.12 : 0;
+        if (!kicked && raw >= KICK) {
+          kicked = true;
+          sound.doorKick();
+          this.shake(0.07);
+          this.spawnBits(V(0, 1.2, DOOR_Z - 0.1), { count: 30, color: 0x6a5a4a, size: 0.015, speed: 1.4, gravity: 0.6 });
+          animate(260, (t) => (hinge.rotation.y = -1.85 * t), ease.out).then(() => animate(300, (t) => (hinge.rotation.y = -1.85 + 0.25 * t)));
+        }
         const step = Math.floor(phase + 0.5);
         if (step !== lastStep && raw < 0.98) {
           lastStep = step;
-          sound.footstep();
+          if (Math.abs(raw - KICK) > 0.04) sound.footstep();
         }
       },
       ease.linear,
     );
     this.bob.set(0, 0, 0);
-    await wait(300);
-    // 슬그머니 앉는다
+    await wait(150);
+    // 앉는다 (조금 빠르게)
     sound.creak();
     const sit = this.view('sit');
-    await this.cameraTo({ pos: sit.pos.clone().add(V(0, -0.05, 0)), look: sit.look }, 1300, ease.inOut);
-    await this.cameraTo(sit, 400, ease.out);
-    await wait(900);
+    await this.cameraTo({ pos: sit.pos.clone().add(V(0, -0.05, 0)), look: sit.look }, 750, ease.inOut);
+    await this.cameraTo(sit, 250, ease.out);
+    await wait(600);
     // 어둠 속에서 딜러가 스윽
     sound.drone();
     this.gazeAtPlayer();
@@ -1600,6 +1656,10 @@ export class Stage {
   /** 새 게임: 모든 연출 상태 초기화 */
   resetAll({ keepDealer = false } = {}) {
     for (const o of [...this.temps]) this.remove(o);
+    for (const r of Object.values(this.table.rects)) {
+      r.lid.position.copy(r.home);
+      r.lid.visible = true;
+    }
     for (const q of this.particles) this.scene.remove(q.mesh);
     this.particles = [];
     this.clearStuck();

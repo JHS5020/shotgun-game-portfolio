@@ -302,7 +302,7 @@ export class Sound {
     const cut = this.ctx.createGain();
     cut.gain.setValueAtTime(1, t);
     cut.gain.setValueAtTime(1, t + sec);
-    cut.gain.linearRampToValueAtTime(0, t + sec + 0.012);
+    cut.gain.linearRampToValueAtTime(0, t + sec + 0.004);
     cut.connect(this.sfx);
     this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09, out: cut });
     this._noiseAt(t, { type: 'lowpass', freq: 4000, freqEnd: 200, gain: 1.4, attack: 0.002, decay: 0.7, out: cut });
