@@ -46,8 +46,6 @@ export const CUFF_IDLE_GAZE = V(0, 1.0, 0.0);
 export const PLAYER_CUFF_VIEW = { pos: SEAT.clone(), look: V(-0.2, 0.825, 0.367) };
 // 수갑 보여 주기 (사용자 좌표를 딜러 손이 낮아진 만큼 옮김)
 export const CUFF_VIEW = { pos: V(-0.289, 1.147, -0.427), look: V(0.982, -0.07, -1.456) };
-// 내가 톱으로 자를 때 총열이 잘리는 자리: 몸 쪽으로 당겨 테이블 끝(z≈0.6) 바로 앞
-const SAW_CUT = V(0.05, 0.94, 0.63);
 // 딜러가 톱을 테이블에 박았을 때의 클로즈업 (사용자 좌표 2026-11-12). 이 시점 그대로 잘린 자리를 벤다
 export const SAW_VIEW = { pos: V(0.045, 0.98, -0.031), look: V(0.095, 0.826, -0.264) };
 
@@ -131,6 +129,7 @@ export class Stage {
     this.temps = new Set();
     this.particles = [];
     this.stuck = []; // 테이블에 꽂힌 돋보기 등
+    this.shells = []; // 테이블에 떨어져 남은 탄피
     this.raycaster = new THREE.Raycaster();
     this.viewOverrides = {}; // 자유 카메라로 저장한 시점 (이름 → {pos, look})
     this.freeCam = new FreeCam(this);
@@ -373,6 +372,14 @@ export class Stage {
       q.mesh.rotation.z += q.spin * 0.7 * dt;
       if (q.floorY !== undefined && q.mesh.position.y < q.floorY) {
         q.mesh.position.y = q.floorY;
+        if (q.settle && q.bounced) {
+          // 탄피: 한 번 통 튀고 테이블에 눕는다 (다음 장전까지 남는다)
+          q.mesh.rotation.set(0, Math.random() * Math.PI * 2, Math.PI / 2);
+          this.shells.push(q.mesh);
+          this.particles.splice(i, 1);
+          continue;
+        }
+        q.bounced = true;
         q.vel.multiplyScalar(0.3);
         q.vel.y = Math.abs(q.vel.y) * 0.3;
         q.spin *= 0.5;
@@ -418,9 +425,9 @@ export class Stage {
     this.scene.remove(obj);
     this.temps.delete(obj);
   }
-  shake(amount) {
-    this.shakeAmt = Math.max(this.shakeAmt, amount);
-  }
+  /** 화면 흔들림: 사용자 요청(2026-11-12)으로 끔. 부르는 곳은 그대로 두고 아무것도 하지 않는다 */
+  shake() {}
+
   flash(color, ms = 400, strength = 1) {
     const el = this.fx.flash;
     el.style.background = color;
@@ -554,8 +561,6 @@ export class Stage {
         return this._nudge(this.rimPoint(), 0.3);
       case 'hold': // 고개를 조금 들어 손 앞을 본다 (총을 들고 들여다보거나 자를 때)
         return this._nudge(SEAT.clone().add(V(0, -0.3, -0.45)), 0.35);
-      case 'sawCut': // 몸 쪽으로 당긴 총을 자를 때: 머리를 살짝 뒤로 빼고 내려다본다
-        return { pos: SEAT.clone().add(V(0.01, -0.01, 0.09)), look: SAW_CUT.clone().add(V(0.03, -0.04, -0.12)) };
       case 'down': // 고개를 살짝 숙인다
         return this._nudge(SEAT.clone().add(V(0, -0.4, -0.25)), 0.25, V(0, 0.01, -0.02));
       case 'face':
@@ -768,11 +773,13 @@ export class Stage {
           const m = this.setSlotItem(side, slot, id);
           const target = m.position.clone();
           const qSlot = m.quaternion.clone();
-          // 보여 줄 때는 내 눈을 향해 세운다
+          // 보여 줄 때: 내 눈을 향하되 정면 일자가 아니라 대각선으로 기울이고, 오른쪽은 앞으로·왼쪽은 뒤로 틀어 입체감 있게
           const o = new THREE.Object3D();
           o.position.copy(show);
           o.lookAt(this.camPos);
-          o.rotateX(-0.35);
+          o.rotateY(-0.6);
+          o.rotateZ(0.55);
+          o.rotateX(-0.3);
           const qShow = o.quaternion.clone();
           const SS = ITEM_SCALE * 1.05;
           m.position.copy(origin);
@@ -786,11 +793,8 @@ export class Stage {
             },
             ease.out,
           );
-          // 살짝 둥둥 돌며 잠깐 보여 준다
-          await animate(420, (k) => {
-            m.position.copy(show).add(V(0, Math.sin(k * Math.PI) * 0.008, 0));
-            m.quaternion.copy(qShow).multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.sin(k * Math.PI * 2) * 0.25));
-          });
+          // 흔들지 않고 그대로 잠깐 보여 준다
+          await wait(450);
           await animate(
             380,
             (k) => {
@@ -967,7 +971,9 @@ export class Stage {
         const y = UP.clone().addScaledVector(z, -UP.dot(z)).normalize();
         const x = new THREE.Vector3().crossVectors(y, z);
         const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-        const pos = SAW_CUT.clone().sub(this.gun.userData.cutLocal.clone().applyQuaternion(quat));
+        // 시선은 기본 시점 그대로 두고, 총이 눈앞 가까이 온다
+        const cutAt = this.viewPointOf(this.view('base'), 0.27, 0.03, -0.06);
+        const pos = cutAt.sub(this.gun.userData.cutLocal.clone().applyQuaternion(quat));
         return { pos, quat };
       }
       case 'inspect': {
@@ -982,9 +988,9 @@ export class Stage {
       case 'dealerReady': {
         // 준비 자세 (사용자 초안 그림): 얼굴 바로 아래 가슴 앞에 총을 가로로 든다. 옆면(약실 창 쪽)이 나를 보고,
         // 총구는 내 오른쪽(딜러의 왼쪽) 살짝 아래. 딜러 오른손은 손잡이, 왼손은 펌프
-        // 2026-11-12: 총구가 (내 기준) 오른쪽 아래로 조금 더 처진다
+        // 2026-11-12: 총구가 (내 기준) 오른쪽 아래로 조금 더 처지고, 개머리판은 딜러 쪽·총열은 테이블(내) 쪽으로 비스듬히
         const pos = V(-0.02, 0.955, -0.62);
-        return { pos, quat: gunBasis(V(1, -0.13, 0.08), V(0, -1, 0)) };
+        return { pos, quat: gunBasis(V(1, -0.13, 0.35), V(0, -1, 0)) };
       }
       case 'dealerTurn': {
         // 자기를 겨누러 가는 중간: 왼손(펌프)은 위로, 오른손(손잡이)은 아래로 — 총이 비스듬히 선다
@@ -1074,19 +1080,38 @@ export class Stage {
     c.visible = true;
   }
   /** 펌프를 당긴다. half=true 면 반만 당겨 "철컥" 약실을 연다 */
-  async pump({ eject = null, half = false } = {}) {
+  async pump({ eject = null, half = false, by = 'player' } = {}) {
     const { pump } = this.gun.userData;
     const z0 = -0.22;
     const dist = half ? 0.045 : 0.07;
     await animate(140, (k) => (pump.position.z = z0 + dist * k));
-    if (eject) {
-      const s = makeShell(eject);
-      s.position.copy(this.chamberWorld());
-      this.scene.add(s);
-      const side = this.gun.position.z > 0 ? this.frame().right.multiplyScalar(0.5) : V(-0.5, 0, 0.1);
-      this.particles.push({ mesh: s, vel: V(side.x, 1.3, side.z), spin: 14, gravity: 1, life: 2.2, floorY: T + 0.012 });
-    }
+    if (eject) this.ejectShell(eject, by);
     if (!half) await animate(160, (k) => (pump.position.z = z0 + dist * (1 - k)));
+  }
+  /** 탄피 배출: 포물선을 그리며 테이블에 떨어져, 다음 장전 때까지 그대로 남는다.
+   *  나 = 탄 막대 직사각형 왼쪽 언저리, 딜러 = 그 반대편(테이블 가운데를 기준으로 맞은편) */
+  ejectShell(type, by = 'player') {
+    const sh = makeShell(type);
+    const p0 = this.chamberWorld();
+    sh.position.copy(p0);
+    this.scene.add(sh);
+    const j = () => (Math.random() - 0.5) * 0.05;
+    const land = by === 'player' ? V(0.11 + j(), T + 0.012, 0.0 + j()) : V(-0.13 + j(), T + 0.012, -0.04 + j());
+    const t = 0.6; // 날아가는 시간
+    const vel = land.clone().sub(p0).divideScalar(t);
+    vel.y += 0.5 * 9.8 * t;
+    this.particles.push({ mesh: sh, vel, spin: 12, gravity: 1, life: Infinity, floorY: T + 0.012, settle: true });
+  }
+  /** 테이블에 남은 탄피를 치운다 (장전할 때) */
+  clearShells() {
+    for (const sh of this.shells) this.scene.remove(sh);
+    this.shells = [];
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      if (this.particles[i].settle) {
+        this.scene.remove(this.particles[i].mesh);
+        this.particles.splice(i, 1);
+      }
+    }
   }
   async pumpClose() {
     const { pump } = this.gun.userData;
@@ -1141,7 +1166,8 @@ export class Stage {
   fallBarrelTip() {
     const piece = this._spawnCutPiece();
     this.cutPiece = null;
-    this.particles.push({ mesh: piece, vel: V(0.15, 0.1, 0.8), spin: 3, gravity: 1, life: 1.4, floorY: -10, baseScale: 1 });
+    // 내 쪽으로 툭 — 테이블 끝을 넘어 아래로
+    this.particles.push({ mesh: piece, vel: V(0.1, 0.3, 1.2), spin: 3, gravity: 1, life: 1.4, floorY: -10, baseScale: 1 });
   }
   /** (딜러가 테이블 위 총을 벨 때) 잘린 끝이 그 자리에서 딜러 쪽 네모 칸 언저리로 살짝 밀려나며 틀어진다 */
   async slideCutPiece(ms = 260) {
@@ -1181,7 +1207,8 @@ export class Stage {
   }
 
   /** 총을 든 손이 부들부들 떨린다 (ms 동안, 끝나면 원래 자리) */
-  async trembleGun(ms, amp = 0.0035) {
+  /** 총을 든 손이 달달달달 — 빠르고 잘게 떨린다 (ms 동안, 끝나면 원래 자리) */
+  async trembleGun(ms, amp = 0.0022) {
     const g = this.gun;
     const p0 = g.position.clone();
     const q0 = g.quaternion.clone();
@@ -1191,13 +1218,14 @@ export class Stage {
       ms,
       (k, raw) => {
         const t = raw * ms * 0.001;
-        const a = amp * (0.6 + 0.4 * Math.sin(t * 3.1));
+        // 초당 20번 안팎의 빠른 떨림 (느린 출렁임 없이)
+        const n = (f, ph) => Math.sin(t * f + ph);
         g.position.set(
-          p0.x + (Math.sin(t * 37) + Math.sin(t * 23.7)) * a * 0.5,
-          p0.y + (Math.sin(t * 41.3) + Math.sin(t * 17.1)) * a * 0.5,
-          p0.z + Math.sin(t * 29.9) * a * 0.4,
+          p0.x + (n(128, 0) * 0.6 + n(171, 1.3) * 0.4) * amp,
+          p0.y + (n(141, 2.1) * 0.6 + n(197, 0.4) * 0.4) * amp,
+          p0.z + n(157, 0.9) * amp * 0.5,
         );
-        e.set(Math.sin(t * 31) * a * 2.2, Math.sin(t * 27.3) * a * 2.2, 0);
+        e.set(n(133, 0.5) * amp * 1.6, n(149, 1.7) * amp * 1.6, 0);
         g.quaternion.copy(q0).multiply(dq.setFromEuler(e));
       },
       ease.linear,
@@ -1340,11 +1368,12 @@ export class Stage {
   }
   /** 준비 자세 → 자기 겨눔: 왼손은 위로, 오른손은 아래로 가다가 오른손을 테이블 쪽으로 뻗고 왼손은 펌프에 */
   dealerAimSelf(ms = 1100) {
-    return this.dealerMoveGun(['dealerTurn', 'dealerSelf'], ms, this.gripSelf());
+    // 한 번에 부드럽게 (예전의 "오른손 먼저 → 왼손 → 자세" 두 단계 동작은 부자연스러워서 없앰)
+    return this.dealerMoveGun(['dealerSelf'], ms, this.gripSelf());
   }
   /** 자기 겨눔 → 준비 자세 (거꾸로) */
   dealerBackToReady(ms = 900) {
-    return this.dealerMoveGun(['dealerTurn', 'dealerReady'], ms, this.gripReady());
+    return this.dealerMoveGun(['dealerReady'], ms, this.gripReady());
   }
   async dealerReleaseGun() {
     this.gloveFollow = null;
@@ -1371,7 +1400,6 @@ export class Stage {
     this.gloveFollow = null;
     this.gazeOn = false;
     const hp = this.headPos();
-    this.spawnBits(hp, { count: 30, color: 0xff3a3a, emissive: true, speed: 1.8, size: 0.012 });
     this.spawnBits(hp, { count: 40, color: 0x0a0a0a, speed: 1.2, size: 0.03, life: 1.6, gravity: 0.15 });
     for (const e of d.eyes) e.material.emissiveIntensity = 15;
     await animate(
@@ -1388,21 +1416,14 @@ export class Stage {
     d.setOpacity(0);
   }
   /** 딜러가 자기를 쏴서 실탄: 턱이 위로 젖혀지며 뒤로 날아가 순식간에 어둠 속으로 사라진다.
-   *  두 손은 손바닥이 나를 보며 같이 뒤로 넘어가고, 총도 같은 방향으로 날아간다. 탄피는 (내 기준) 딜러 왼쪽으로 튄다 */
+   *  두 손은 손바닥이 나를 보며 같이 뒤로 넘어가고, 총은 탄피를 뱉으며 원래 테이블 자리로 돌아간다 */
   async dealerBlownBack(eject) {
     const d = this.dealer.userData;
     const g = this.gun;
     this.gazeOn = false;
     this.gloveFollow = null;
     const hp = this.headPos();
-    this.spawnBits(hp, { count: 30, color: 0xff3a3a, emissive: true, speed: 1.8, size: 0.012 });
     for (const e of d.eyes) e.material.emissiveIntensity = 15;
-    if (eject) {
-      const sh = makeShell(eject);
-      sh.position.copy(this.chamberWorld());
-      this.scene.add(sh);
-      this.particles.push({ mesh: sh, vel: V(-0.9, 1.4, -0.5), spin: 16, gravity: 1, life: 1.6, floorY: -10 });
-    }
     const h0 = d.head.position.clone();
     const hq0 = d.head.quaternion.clone();
     const hq1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0)); // 턱이 위로
@@ -1412,9 +1433,19 @@ export class Stage {
     // 손바닥(-y)이 나를 보고 손가락은 위로 → 뒤로 넘어간다
     const palm = (sx) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(sx, 0, 0), V(0, 0, -1), V(0, 1, 0)));
     const gq1 = { r: palm(-1), l: palm(1) };
+    // 총은 딜러와 같이 날아가지 않는다: 손에서 빠지며 철컥 탄피를 뱉고, 원래 테이블 자리로 툭 돌아간다
     const p0 = g.position.clone();
     const q0 = g.quaternion.clone();
-    const spin = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -2.4);
+    this.pump({ eject, by: 'dealer' });
+    animate(
+      520,
+      (k) => {
+        g.position.lerpVectors(p0, GUN_REST.pos, k);
+        g.position.y += Math.sin(k * Math.PI) * 0.09;
+        g.quaternion.slerpQuaternions(q0, GUN_REST.quat, k);
+      },
+      ease.inOut,
+    ).then(() => this.gunToRest());
     await animate(
       460,
       (k) => {
@@ -1425,13 +1456,10 @@ export class Stage {
           gl[s].position.set(g0[s].x + sx * 0.12 * k, g0[s].y + 0.3 * k, g0[s].z - 0.85 * k);
           gl[s].quaternion.slerpQuaternions(gq0[s], gq1[s], Math.min(1, k * 1.8));
         }
-        g.position.set(p0.x, p0.y + 0.25 * k, p0.z - 1.1 * k);
-        g.quaternion.slerpQuaternions(q0, q0.clone().multiply(spin), k);
         d.setOpacity(Math.max(0, 1 - k * 1.25));
       },
       ease.out,
     );
-    g.visible = false;
     d.setOpacity(0);
   }
   /** 알약이 잘못 들어갔다: 오른손이 번개처럼 볼 옆으로, 고개가 45도로 "삐그덕" → 0.7초 뒤 테이블 아래로 쓰러져 사라진다 */
@@ -1469,14 +1497,14 @@ export class Stage {
     );
     d.setOpacity(0);
   }
-  /** 어둠 속에서 다시 나타난다 (총에 맞았을 때·알약 실패·자기를 쏜 뒤 모두 같다):
+  /** 어둠 속에서 나타난다 (처음 등장·총에 맞았을 때·알약 실패·자기를 쏜 뒤 모두 같다):
    *  두 손이 먼저 어둠 속에서 나와 테이블 끝을 양손으로 턱 잡고 → 그 사이로 얼굴이 올라오고 → 손이 제자리로.
-   *  withGun = 자기를 쏴서 총도 같이 날아갔을 때: 손이 다시 어둠 속에서 총을 가져와 준비 자세로 든다 */
-  async dealerReturn(ms = 1600, withGun = false, sound = null) {
+   *  threat=false 면 표정을 바꾸지 않는다 (처음 등장) */
+  async dealerReturn(ms = 1600, sound = null, { threat = true } = {}) {
     this.resetDealerPose();
     this.gloveFollow = null;
     const d = this.dealer.userData;
-    d.setMood('threat'); // 한 번 쓰러졌다 돌아오면 위협적인 얼굴
+    if (threat) d.setMood('threat'); // 한 번 쓰러졌다 돌아오면 위협적인 얼굴
     this.dealer.position.z = 0;
     d.setOpacity(0);
     const gl = d.gloves;
@@ -1534,18 +1562,7 @@ export class Stage {
     d.setOpacity(1);
     await wait(300);
     // 3) 손을 제자리로
-    if (!withGun) {
-      await this.glovesRest(ms * 0.35);
-      return;
-    }
-    // 날아갔던 총: 두 손이 뒤 어둠 속에서 총을 가져와 준비 자세로 든다
-    const ready = this.gunPose('dealerReady');
-    const g = this.gun;
-    g.visible = true;
-    g.position.copy(ready.pos).add(V(0, -0.05, -0.55));
-    g.quaternion.copy(ready.quat);
-    await this.dealerGrabGun(ms * 0.3);
-    await this.dealerMoveGun(['dealerReady'], ms * 0.45, this.gripReady());
+    await this.glovesRest(ms * 0.35);
   }
   /** 테스트 [초기화]: 딜러를 바로 제자리에 보이게 */
   showDealerNow() {
@@ -1576,7 +1593,6 @@ export class Stage {
   }
   async dealerRecoil() {
     const d = this.dealer.userData;
-    this.spawnBits(this.headPos(), { count: 26, color: 0xff3a3a, emissive: true, speed: 1.6, size: 0.012 });
     this.gazeOn = false;
     await animate(
       130,
@@ -1649,7 +1665,7 @@ export class Stage {
     // 어둠 속에서 딜러가 스윽
     sound.drone();
     this.gazeAtPlayer();
-    await this.dealerAppear(2600);
+    await this.dealerReturn(2000, sound, { threat: false });
     await wait(400);
   }
 
@@ -1662,6 +1678,7 @@ export class Stage {
     }
     for (const q of this.particles) this.scene.remove(q.mesh);
     this.particles = [];
+    this.clearShells();
     this.clearStuck();
     this.clearHighlights();
     this.clearSlots();
