@@ -883,6 +883,7 @@ export function makeDealer() {
   };
   root.userData = {
     head,
+    faceMat,
     eyes,
     setMood,
     gloves,

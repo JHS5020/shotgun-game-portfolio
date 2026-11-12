@@ -361,7 +361,14 @@ export class Director {
   async playerPickGun() {
     const st = this.stage;
     this.sound.whoosh();
-    await Promise.all([st.moveGun('held', 560), st.look('gunHeld', 560)]);
+    // (사용자 GIF) 개머리판 쪽이 먼저 들리고 → 총구가 왼쪽으로 돌며 들어 올려 든 자세로
+    const atRest = st.gun.position.distanceTo(st.gunPose('rest').pos) < 0.01;
+    const lookP = st.look('gunHeld', 560);
+    if (atRest) {
+      await st.pickTilt(160);
+      await st._arcGun(st.gunPose('held'), 400, ease.inOut);
+    } else await st.moveGun('held', 560);
+    await lookP;
     st.table.showLabels(true);
   }
   async playerPutGunDown() {
@@ -369,6 +376,38 @@ export class Director {
     st.table.showLabels(false);
     await Promise.all([st.moveGun('rest', 480), st.look('base', 520)]);
     this.sound.thud();
+  }
+
+  /** GIF 따라 하기용 총 키프레임 (시선 기준 좌표) */
+  _gk(name) {
+    const st = this.stage;
+    const W = (x, y, z) => V(x, y, z);
+    switch (name) {
+      case 'drop': // 총 든 시선: 총이 내려가며 가로로 눕는다 (총구 왼쪽, 화면 아래 가운데)
+        return st.gunInView('gunHeld', [0.45, -0.22, -0.06], [0.25, -1, 0.02], W(0, -1, 0));
+      case 'heldLow': // 총 든 자세보다 조금 왼쪽·몸 쪽 (화면 아래에서 돌아올 때 거치는 곳, 테이블 끝을 스치지 않게)
+        return { pos: st.gunPose('held').pos.clone().add(W(-0.12, 0, 0.1)), quat: st.gunPose('held').quat };
+      case 'selfRise1': // 화면 왼쪽 아래 밖: 총을 세워 든다
+        return st.gunInView('aimSelf', [0.3, -0.1, -0.2], W(0, 1, 0.05), W(0, 0, -1));
+      case 'selfRise2': // 세운 총이 화면 왼쪽 가운데까지 올라온다
+        return st.gunInView('aimSelf', [0.3, -0.05, -0.06], W(0, 1, 0.1), W(0, 0, -1));
+      case 'selfRise3': // 가운데로 오며 총구가 내 쪽으로 기운다
+        return st.gunInView('aimSelf', [0.3, -0.01, -0.1], W(0, 0.92, 0.4), W(0, 0, -1));
+      case 'selfOut1': // 찰칵 뒤: 총구가 살짝 오른쪽 위로 들리며 세워진다
+        return st.gunInView('aimSelf', [0.3, 0.04, -0.08], W(0.05, 1, 0.1), W(0, 0, -1));
+      case 'selfOut2':
+        return st.gunInView('aimSelf', [0.3, 0.03, -0.04], W(-0.15, 1, 0), W(0, 0, -1));
+      case 'dealerIn1': // 딜러를 겨누러: 화면 왼쪽 아래에서 총구가 오른쪽 위를 보며 들어온다
+        return st.gunFromAnchor('aimDealer', [0.35, -0.18, -0.2], W(-0.3, -0.55, 0.05));
+      case 'dealerIn2':
+        return st.gunFromAnchor('aimDealer', [0.5, -0.1, -0.1], W(-0.05, -0.45, 0));
+      case 'dealerIn3':
+        return st.gunFromAnchor('aimDealer', [0.55, -0.02, -0.04], W(0.12, -0.42, -0.03));
+      case 'afterDealer': // 쏜 뒤: 딜러를 보는 시선에서 총이 왼쪽 아래로 내려가 가로로 눕는다 (총구 왼쪽)
+        return st.gunInView('aimDealer', [0.45, -0.25, -0.12], [0.3, -1, 0], W(0, -1, 0));
+      default:
+        return st.gunPose(name);
+    }
   }
 
   async on_shot(e) {
@@ -379,26 +418,35 @@ export class Director {
     const atSelf = e.shooter === e.target;
 
     if (e.shooter === 'player') {
+      // (사용자 GIF) 총 든 시선에서: 총이 내려가며 가로로 눕고(총구 왼쪽) → 고개를 들어 딜러를 보는 동안 총은 화면 아래 밖으로
+      await st.gunKeys([[this._gk('drop'), 450, ease.inOut]]);
       if (atSelf) {
-        // (사용자 GIF) 고개를 들어 딜러를 보는 동안 총은 화면 왼쪽 아래로 빠졌다가 →
-        // 돌면서 올라와 총구가 화면 아래 가운데에서 나를 본다
         s.setMood('tension');
         st.gazeAtPlayer();
-        await Promise.all([
-          st.look('aimSelf', 750),
-          (async () => {
-            await st.moveGun('selfLow', 400, ease.in);
-            await st.moveGun('aimSelf', 500, ease.out);
-          })(),
+        await Promise.all([st.look('aimSelf', 300, ease.inOut), st.gunKeys([[st.gunPose('selfLow'), 300, ease.in]])]);
+        await wait(200);
+        // 화면 왼쪽 아래에서 세운 총이 올라와 → 가운데로 오며 총구가 내 쪽으로 기울어 → 화면 아래에 총구만 걸친다
+        await st.gunKeys([
+          [this._gk('selfRise1'), 1, ease.linear],
+          [this._gk('selfRise2'), 300, ease.out],
+          [this._gk('selfRise3'), 100, ease.inOut],
+          [st.gunPose('aimSelf'), 120, ease.out],
         ]);
         s.breath();
         await this._hold('aimSelf');
-        await st.trembleGun(1500); // 달달달달 떨다가 당긴다
+        await st.trembleGun(900); // 달달달달 떨다가 당긴다
       } else {
-        // 고개를 들어 딜러를 정면으로 겨눈다 (총은 수평, 손은 떨리지 않는다)
-        await Promise.all([st.look('aimDealer', 450), st.moveGun('aimDealer', 450)]);
+        await Promise.all([st.look('aimDealer', 300, ease.inOut), st.gunKeys([[st.gunPose('selfLow'), 300, ease.in]])]);
+        await wait(100);
+        // 화면 왼쪽 아래에서 총구가 오른쪽 위를 보며 들어와 → 가운데를 지나 → 개머리판이 오른쪽 아래, 총구가 딜러 얼굴 바로 아래
+        await st.gunKeys([
+          [this._gk('dealerIn1'), 1, ease.linear],
+          [this._gk('dealerIn2'), 200, ease.out],
+          [this._gk('dealerIn3'), 200, ease.inOut],
+          [st.gunPose('aimDealer'), 200, ease.out],
+        ]);
         await this._hold('aimDealer');
-        await wait(800);
+        await wait(1000);
       }
     } else {
       if (this.home !== 'sit') await st.look('sit', 450);
@@ -411,10 +459,10 @@ export class Director {
       await this._hold('dealerReady');
       await wait(450);
       if (atSelf) {
-        // 왼손은 위로, 오른손은 아래로 → 오른손을 테이블 쪽으로 뻗고 왼손은 펌프에: 총구가 자기 턱 밑, 개머리판은 테이블 쪽
-        await st.dealerAimSelf(1100);
+        // (사용자 GIF) 왼손을 떼어 펴고 → 몸을 펴며 총을 세워 총구를 턱 밑에 → 왼손이 따라와 쥔다
+        await st.dealerAimSelf(1000);
         await this._hold('dealerSelf');
-        await wait(1000);
+        await wait(1700); // (GIF) 턱 밑에 대고 한참 그대로
       } else {
         // 오른쪽 어깨에 견착하고 나를 겨눈다
         await st.moveGun('dealerAim', 850);
@@ -445,12 +493,12 @@ export class Director {
         await wait(50);
         this._blackout();
       } else if (dealerSelfHit) {
-        // 딜러가 자기를 쐈다: 턱이 젖혀지며 뒤로 날아가 어둠 속으로. 총은 탄피를 뱉으며 원래 테이블 자리로 돌아간다
+        // 딜러가 자기를 쐈다 (사용자 GIF): 섬광에 얼굴이 하얗게 → 순식간에 사라지고, 총은 튕겨 올랐다 테이블에 떨어진다
         s.shot();
         st.flash('#fff4d0', 350);
         st.shake(0.03);
         countOut();
-        await st.dealerBlownBack(e.shell);
+        await st.dealerShotSelf(e.shell);
         await wait(400);
       } else {
         s.shot();
@@ -473,15 +521,29 @@ export class Director {
     const tail = async () => {
       if (e.shooter === 'player') {
         if (atSelf) {
-          // (사용자 GIF) 총이 왼쪽 아래로 빠지고 → 고개를 숙여 총 든 시점으로, 총도 든 자세로 돌아온다
-          await st.moveGun('selfLow', 450, ease.inOut);
-          await Promise.all([st.moveGun('held', 450, ease.out), st.look('gunHeld', 450)]);
+          // (사용자 GIF) 찰칵 뒤: 총구가 살짝 오른쪽 위로 들리며 세워졌다가 → 왼쪽 아래 밖으로 휙 →
+          // 고개를 숙여 총 든 시선으로, 총은 조금 낮게 들어왔다가 든 자세로 → 펌프 → 내려놓기
+          await st.gunKeys([
+            [this._gk('selfOut1'), 120, ease.out],
+            [this._gk('selfOut2'), 100, ease.inOut],
+            [st.gunPose('selfLow'), 300, ease.in],
+          ]);
+          await Promise.all([st.look('gunHeld', 250, ease.inOut), st.gunKeys([[this._gk('heldLow'), 250, ease.out]])]);
+          await st.gunKeys([[st.gunPose('held'), 200, ease.out]]);
+          await wait(200);
+          s.rack();
+          await st.pump({ eject: e.shell });
+          countOut();
+          await wait(400);
+        } else {
+          // (사용자 GIF) 쏜 뒤: 딜러를 보는 시선 그대로 총이 왼쪽 아래로 내려가며 가로로 눕고 → 철컥 펌프
+          await st.gunKeys([[this._gk('afterDealer'), 500, ease.inOut]]);
           await wait(150);
-        } else await Promise.all([st.moveGun('held', 650), st.look('gunHeld', 650)]);
-        s.rack();
-        await st.pump({ eject: e.shell });
-        countOut();
-        await wait(atSelf ? 250 : 450);
+          s.rack();
+          await st.pump({ eject: e.shell });
+          countOut();
+          await wait(400);
+        }
         await Promise.all([st.moveGun('rest', 520), st.look('base', 560)]);
         s.thud();
       } else {
@@ -858,24 +920,42 @@ export class Director {
     st.spawnBits(R.clone().add(V(0, 0.005, 0)), { count: 26 });
 
     if (!mine) {
-      // 딜러: 깨진 돋보기를 자기 눈앞에 대고(얼굴에 가리지 않게 앞으로) 총을 아주 조금 더 자세히 들여다본다
-      await wait(150);
+      // 딜러 (사용자 GIF): 깨진 돋보기를 쥔 손을 얼굴 옆 높이 들었다가 → 턱 옆으로 내렸다가 → 렌즈를 (내 기준 왼쪽) 눈 밑에 댄다 →
+      // 1초 뒤 화면이 딜러 얼굴 클로즈업으로 확 바뀌고 「흥미롭군…」 → 다시 원래 시선으로 확 → 돋보기를 버린다
       const d = st.dealer.userData;
+      const hp = st.headPos();
       const eyeL = d.eyes[0].getWorldPosition(new THREE.Vector3());
-      const lensAt = eyeL.clone().add(V(0, 0, 0.11));
-      const o = lensAt.clone().add(V(0, -0.042 * 1.25, 0));
+      const LS = 1.25;
+      const lensUp = -0.042 * LS; // 모델 원점 → 렌즈 가운데 (렌즈가 위)
+      const placeLens = (lensAt, ms, tilt = 0) => {
+        const o = lensAt.clone().add(V(0, lensUp, 0));
+        return Promise.all([
+          moveTo(m, { pos: o, rot: [0, 0, tilt], scale: LS }, ms),
+          a.glove ? st.gloveTo(a.glove, o.clone().add(V(0.0, -0.05, 0.0)), ms, [0.2, 0, 0]) : null,
+        ]);
+      };
+      await wait(150);
+      st.gazeAt(V(0, 1.0, 0.3));
+      await placeLens(hp.clone().add(V(-0.24, 0.1, 0.06)), 400, 0.3); // 얼굴 옆 높이
+      await placeLens(hp.clone().add(V(-0.17, -0.2, 0.12)), 300, 0.1); // 턱 옆으로 내렸다가
       st.gazeAt(st.chamberWorld());
-      await Promise.all([
-        moveTo(m, { pos: o, rot: [0, 0, 0], scale: 1.25 }, 600),
-        a.glove ? st.gloveTo(a.glove, o.clone().add(V(0.0, -0.05, 0.0)), 600, [0.2, 0, 0]) : null,
-      ]);
-      // 고개를 아주 살짝 앞으로 내밀어 들여다본다
-      const hz0 = st.headBase.z;
-      await animate(450, (k) => (d.head.position.z = hz0 + 0.035 * k));
+      await placeLens(eyeL.clone().add(V(0, -0.025, 0.075)), 400); // 눈 밑에 댄다
       await wait(1000);
+      // 클로즈업으로 확 (컷)
+      const v0 = { pos: st.camPos.clone(), look: st.camLook.clone() };
+      await st.cameraTo({ pos: hp.clone().add(V(0.02, -0.05, 0.6)), look: hp.clone().add(V(0.02, -0.12, 0)) }, 0);
+      const hz0 = st.headBase.z;
+      const bob = animate(2800, (k, raw) => {
+        // 들여다보며 고개가 아주 조금씩 움직인다
+        d.head.position.x = st.headBase.x - Math.sin(raw * Math.PI) * 0.015;
+        d.head.position.z = hz0 + Math.sin(raw * Math.PI) * 0.02;
+      }, ease.linear);
+      await wait(500);
       this.hud.caption(Math.random() < 0.5 ? '흥미롭군…' : '아주 흥미롭군…', 'theirs');
-      await wait(2000);
-      animate(400, (k) => (d.head.position.z = hz0 + 0.035 * (1 - k)));
+      await bob;
+      d.head.position.x = st.headBase.x;
+      d.head.position.z = hz0;
+      await st.cameraTo(v0, 0); // 원래 시선으로 확 (컷)
       this.active = null;
       st.toss(m, V(-0.9, 0.5, -0.3), 10, 1.4);
       await st.glovesRest(450);
@@ -1469,7 +1549,7 @@ export class Director {
     const st = this.stage;
     const a = this.active;
     const mine = a?.side === 'player';
-    await this._pill(a);
+    await this._pill(a, e.success);
     if (a) a.glove = null; // 딜러 손은 _pill 에서 이미 정리했다
     this._dispose();
     if (e.success) {
@@ -1483,7 +1563,7 @@ export class Director {
       this.fallenCaption = '💊 속이 뒤집혔다…';
       this._blackout();
     } else {
-      // 딜러: 손이 볼 옆으로 확, 고개가 45도로 삐그덕 → 0.7초 뒤 테이블 아래로 쓰러져 사라진다 (복귀는 damage 에서)
+      // 딜러 (사용자 GIF): 고개를 젖힌 채 삼키고 → 고개가 앞으로 떨어지며 손이 축 → 옆으로 기울며 테이블 아래로 (복귀는 damage 에서)
       this.hud.caption('💊 딜러의 속이 뒤집힌다…', 'live');
       await st.dealerPillFail(this.sound);
     }
@@ -1491,7 +1571,7 @@ export class Director {
   }
   /** 성냥갑처럼 속 서랍을 옆으로 밀어 알약을 꺼내 먹는다.
    *  딜러는 오른손으로 꺼내 명치 앞으로 가져와, 동전 튕기듯 위로 높이(약 1.5초) 튕겨 입으로 받는다 */
-  async _pill(a) {
+  async _pill(a, success = true) {
     const st = this.stage;
     const s = this.sound;
     const m = a.mesh;
@@ -1564,9 +1644,12 @@ export class Director {
       gr.position.y = gp.y + Math.sin(k * Math.PI) * 0.025;
       gr.rotation.x = -0.15 - Math.sin(k * Math.PI) * 0.5;
     }, ease.linear).then(() => st.gloveTo('r', st.gloveRestPose().r.pos, 500));
+    // (사용자 GIF) 알약이 머리 위로 솟는 동안 고개를 한껏 뒤로 젖혀 입을 하늘로 벌리고 받는다
     const start = pill.position.clone();
-    const mouth = st.headPos().add(V(0, -0.07, 0.15));
-    const apex = start.clone().lerp(mouth, 0.5).add(V(0, 0.62, 0));
+    const hp = st.headPos();
+    const mouth = hp.clone().add(V(0, 0.12, 0.12)); // 고개를 젖혔을 때의 입
+    const apex = hp.clone().add(V(0, 0.55, 0.12));
+    const skyward = hp.clone().add(V(0, 1.0, 0.36));
     await animate(
       1500,
       (k, raw) => {
@@ -1577,13 +1660,14 @@ export class Director {
         else pill.position.lerpVectors(apex, mouth, t);
         pill.rotation.x += 0.35;
         pill.rotation.z += 0.2;
-        st.gazeAt(pill.position.clone().add(V(0, 0.03, 0.25)));
+        st.gazeAt(raw < 0.3 ? pill.position.clone().add(V(0, 0.03, 0.25)) : skyward);
       },
       ease.linear,
     );
     st.remove(pill);
     s.gulp();
-    await wait(350);
+    if (!success) return; // 실패: 고개를 젖힌 채 그대로 (dealerPillFail 이 이어 받는다)
+    await wait(500);
     st.gazeAtPlayer();
   }
 
