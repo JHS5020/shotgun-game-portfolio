@@ -416,13 +416,13 @@ export class Director {
       case 'selfRise1': // 화면 왼쪽 아래 밖: 총을 세워 든다
         return st.gunInView('aimSelf', [0.3, -0.1, -0.2], W(0, 1, 0.05), W(0, 0, -1));
       case 'selfRise2': // 세운 총이 화면 왼쪽 가운데까지 올라온다
-        return st.gunInView('aimSelf', [0.3, -0.05, -0.06], W(0, 1, 0.1), W(0, 0, -1));
+        return st.gunInView('aimSelf', [0.24, -0.06, -0.05], W(0, 1, 0.1), W(0, 0, -1));
       case 'selfRise3': // 가운데로 오며 총구가 내 쪽으로 기운다
-        return st.gunInView('aimSelf', [0.3, -0.01, -0.1], W(0, 0.92, 0.4), W(0, 0, -1));
+        return st.gunInView('aimSelf', [0.18, -0.01, -0.07], W(0, 0.92, 0.4), W(0, 0, -1));
       case 'selfOut1': // 찰칵 뒤: 총구가 살짝 오른쪽 위로 들리며 세워진다
-        return st.gunInView('aimSelf', [0.3, 0.04, -0.08], W(0.05, 1, 0.1), W(0, 0, -1));
+        return st.gunInView('aimSelf', [0.17, 0.03, -0.05], W(0.05, 1, 0.1), W(0, 0, -1));
       case 'selfOut2':
-        return st.gunInView('aimSelf', [0.3, 0.03, -0.04], W(-0.15, 1, 0), W(0, 0, -1));
+        return st.gunInView('aimSelf', [0.22, 0.03, -0.03], W(-0.15, 1, 0), W(0, 0, -1));
       // 딜러를 겨누러 (GIF 0.05초 분석 2026-11-13): 총구가 먼저 화면 왼쪽 아래에서 오른쪽 위를 보며 들어와 가운데로 오는 동안,
       // 화면 아래 밖의 개머리판은 왼쪽에서 오른쪽으로 돌아 오른쪽 어깨에 붙는다
       case 'dealerIn1':
@@ -467,13 +467,11 @@ export class Director {
         await st.trembleGun(900); // 달달달달 떨다가 당긴다
       } else {
         // 딜러가 나를 겨누는 것처럼 한 번에: 손을 살짝 내렸다 → 총구가 왼쪽 아래에서 오른쪽 위를 보며 들어와 → 어깨에 견착
-        const keys = [
-          [this._gk('lower'), 0.8],
-          [this._gk('dealerIn2'), 1.0],
-          [this._gk('dealerIn3'), 0.8],
-          [st.gunPose('aimDealer'), 0.8],
-        ];
-        await Promise.all([st.gunPath(keys, 1150, ease.inOut), wait(120).then(() => st.look('aimDealer', 650, ease.inOut))]);
+        // 2026-11-13 사용자: 개머리판이 왼쪽으로 슉 갔다 돌아오는 것 없앰 → 든 자세에서 어깨까지 곧장 (중간에 살짝 낮게 지나갈 뿐)
+        const held = st.gunPose('held');
+        const aim = st.gunPose('aimDealer');
+        const mid = { pos: held.pos.clone().lerp(aim.pos, 0.5).add(V(0, -0.03, 0)), quat: held.quat.clone().slerp(aim.quat, 0.55) };
+        await Promise.all([st.gunPath([mid, aim], 950, ease.inOut), wait(80).then(() => st.look('aimDealer', 700, ease.inOut))]);
         await this._hold('aimDealer');
         await wait(1000);
       }
@@ -588,9 +586,9 @@ export class Director {
         s.rack();
         await st.pump({ eject: e.shell, by: 'dealer' });
         countOut();
-        await wait(500);
-        await st.moveGun('rest', 550);
-        await st.dealerReleaseGun();
+        await wait(400);
+        // 2026-11-13 사용자: 딜러는 직접 내려놓지 않는다 — 다 쐈으면 손은 제자리로 돌아가고, 총은 저절로 빠르게 테이블 제자리로
+        await st.dealerDropGun();
       }
       await restoreCut();
       if (live && !hitMe) this.hud.caption(e.damage > 1 ? '💥 실탄! (피해 2)' : '💥 실탄!', 'live');
@@ -920,17 +918,18 @@ export class Director {
     // (2026-11-13 사용자) 오른손을 들면: 시선이 먼저 살짝 정면(앞쪽 위)을 봤다가 → 얼굴이 오른쪽(치켜든 손 쪽)으로 돌며 눈도 살짝 오른쪽으로.
     // 내려치면: 다시 테두리 쪽으로 돌아오며 아주 조금 왼쪽으로
     const frontView = { pos: base.pos.clone(), look: base.look.clone().add(V(0, 0.07, -0.06)) };
-    const swingView = nod(0.3, V(0.022, 0.004, 0), hWind);
-    const hitView = nod(0.36, V(-0.004, -0.006, -0.004)); // 내려치는 순간 고개가 살짝 따라 까딱 (테두리가 화면 아래쪽에 보일 만큼만)
+    // (GIF 13, 2026-11-13 다시) 고개를 오른쪽 아래 테두리 쪽으로 꽤 돌려(몸도 살짝 오른쪽으로) 내려치는 곳을 본다
+    const swingView = nod(0.5, V(0.03, -0.004, -0.008), R.clone().add(V(0.02, 0.05, 0)));
+    const hitView = nod(0.56, V(0.026, -0.01, -0.014)); // 내려치는 순간 고개가 살짝 따라 까딱
     if (!mine) st.gazeAt(R);
     // 1) 돋보기를 치켜든다
     s.whoosh();
     await Promise.all([
       moveTo(m, { pos: originFor(hWind, TH_WIND), quat: orient(TH_WIND), scale: S }, 420, ease.out),
       glove ? st.gloveTo(a.glove, hWind.clone().add(V(0, -0.012, -0.03 * fz)), 420) : null,
-      mine ? st.cameraTo(frontView, 170, ease.out).then(() => st.cameraTo(swingView, 330)) : null,
+      mine ? st.cameraTo(frontView, 150, ease.out).then(() => st.cameraTo(swingView, 420)) : null,
     ]);
-    await wait(90);
+    await wait(mine ? 40 : 90);
     // 2) 위에서 아래로 휘둘러 테두리를 내려친다 (렌즈 면이 나를 본 채, O 자로)
     s.whoosh();
     await Promise.all([
@@ -1013,54 +1012,72 @@ export class Director {
       return;
     }
 
-    // 3) 위로 튕겨 올라 반대 방향으로 휙 한 바퀴 → 깨진 쪽을 아래로, 내리친 그 자리 테두리에 가로로 꽂는다.
-    //    시점은 진짜 내 눈 자리 그대로, 고개만 살짝 움직여 내 오른손이 꽂는 모습을 본다
-    // (2026-11-13 사용자) 꽂을 땐 팔을 더 굽혀 주먹이 몸통에 가깝다 → 내려친 곳보다 몸 쪽(가운데 쪽) 테두리에 꽂힌다
+    // 3) (GIF 13) 깨지자마자 손목을 휙 돌려(반대 방향 반 바퀴) 깨진 쪽을 아래로, 몸 쪽 테두리에 바로 꽂는다 — 끊지 않고 한 동작.
+    //    시선은 꽂는 곳을 본 채 아주 살짝 따라가고, 꽂은 뒤 부드럽게 원래 시선으로 돌아오면서 곧바로 총을 집는다
     const R2 = R.clone().add(V(-0.09, 0, 0));
-    const hUp = hHit.clone().add(V(-0.06, 0.14, 0.07));
+    const hUp = hHit.clone().add(V(-0.05, 0.09, 0.05));
     const TH_STUCK = -Math.PI; // 렌즈(깨진 쪽)가 아래
     const oStuck = R2.clone().add(V(0, 0.05 * S - 0.006, 0));
-    // 꽂을 때: 눈은 그대로, 오른손이 꽂는 곳을 내려다본다 (몸을 아주 살짝 앞으로)
-    const close = nod(0.38, V(0.006, -0.01, -0.02), R2);
-    await st.cameraTo(nod(0.3, V(0.01, 0, 0), hUp), 280, ease.out);
+    const oAbove = oStuck.clone().add(V(0, 0.05, 0));
+    const close = nod(0.56, V(0.012, -0.012, -0.02), R2);
     s.whoosh();
+    const h0 = hHit.clone();
     await Promise.all([
       animate(
-        400,
+        330,
         (k) => {
-          const th = TH_HIT + (TH_STUCK - TH_HIT) * ease.out(k);
-          const h = hHit.clone().lerp(hUp, ease.out(k));
+          const th = TH_HIT + (TH_STUCK - TH_HIT) * ease.out(Math.min(1, k * 1.3));
+          // 손: 살짝 위로 튕겼다가 꽂을 자리 위로 (곡선)
+          const up = h0.clone().lerp(hUp, Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5));
+          const o = originFor(up, th).lerp(oAbove, ease.inOut(k));
           m.quaternion.copy(orient(th));
-          m.position.copy(originFor(h, th));
+          m.position.copy(k < 1 ? o : oAbove);
         },
         ease.linear,
       ),
-      st.cameraTo(close, 420),
+      st.cameraTo(close, 330, ease.inOut),
     ]);
     const o0 = m.position.clone();
     m.quaternion.copy(orient(TH_STUCK));
-    await animate(95, (k) => m.position.lerpVectors(o0, oStuck, k), ease.in);
+    await animate(80, (k) => m.position.lerpVectors(o0, oStuck, k), ease.in);
     m.position.copy(oStuck);
     s.stab();
     s.thud();
+    st.headKick(-0.012); // 꽂는 충격에 고개가 아주 살짝 까딱
     st.spawnBits(R2.clone().add(V(0, 0.005, 0)), { count: 10, color: 0x222222, size: 0.004, speed: 0.5, life: 0.5 });
     st.temps.delete(m);
     st.stuck.push(m);
+    if (st.followObj === m) st.follow(null);
     this.active = null;
     await this._hold('stab');
-    await wait(650);
+    await wait(380);
 
-    // 4) 약실 확인: 시선은 기본 시점 그대로, 총만 눈앞에 엄청 가깝게 가져와 "철컥" → 내려놓는다
-    await st.cameraTo(base, 450);
-    await st.moveGun('peek', 750);
+    // 4) 약실 확인 (GIF 13): 시선이 돌아오는 동안 총을 집어 → 개머리판은 화면 왼쪽 아래, 총열은 오른쪽 위로 비스듬히 아주 가깝게 →
+    //    약실 창이 화면 왼쪽 가운데에 크게. 들여다보는 동안 손과 고개가 아주 미세하게 흔들린다 → 철컥 → 내려놓는다
+    st.follow(st.gun, 1);
+    const tilt = this._gk('pickTilt');
+    const peek = st.gunPose('peek');
+    const mid = { pos: tilt.pos.clone().lerp(peek.pos, 0.5).add(V(0, 0.06, 0)), quat: tilt.quat.clone().slerp(peek.quat, 0.5) };
+    s.whoosh();
+    await Promise.all([st.cameraTo(base, 750, ease.inOut), wait(200).then(() => st.gunPath([[tilt, 0.6], [mid, 1], [peek, 1.2]], 800, ease.inOut))]);
     s.rack();
     st.chamberShow(e.shell);
     await st.pump({ half: true });
     await this._hold('peek');
-    await wait(1600);
+    // 손떨림·숨: 총이 아주 미세하게 떠다니고 고개도 따라간다
+    const gp = st.gun.position.clone();
+    await animate(
+      1600,
+      (_, t) => {
+        const w = t * 1.6;
+        st.gun.position.copy(gp).add(V(Math.sin(w * 5.1) * 0.0025, Math.sin(w * 3.7 + 1) * 0.003 - t * 0.004, Math.sin(w * 4.3 + 2) * 0.002));
+      },
+      ease.linear,
+    );
     st.chamberShow(null);
     await st.pumpClose();
-    await st.moveGun('rest', 650);
+    await Promise.all([this._gunToTable(700)]);
+    st.follow(null);
     this.sound.thud();
     await this.goHome(450);
   }
@@ -1354,7 +1371,7 @@ export class Director {
         if (i === N - 1) {
           // 마지막에 썰리는 순간: 잘린 총열이 중력으로 테이블 아래로 툭 떨어진다
           st.fallBarrelTip();
-          s.metalDrop();
+          s.metalDrop(0.42); // 테이블 아래 바닥에 떨어지는 쇳소리 (띠링 없음)
           st.shake(0.012);
         }
         await animate(75, (k) => m.position.copy(at(-0.045 * Math.sin(k * Math.PI))).addScaledVector(Yg, down), ease.linear);
@@ -1413,7 +1430,7 @@ export class Director {
           if (!cutDone && m.position.x <= C.x) {
             cutDone = true;
             st.slideCutPiece(240);
-            s.metalDrop();
+            s.metalThud(); // 잘린 쇠토막이 테이블에 툭
             st.shake(0.015);
             st.spawnBits(C.clone().add(V(0, 0.01, 0)), { count: 8, color: 0x999999, size: 0.004, speed: 0.6, life: 0.6 });
           }

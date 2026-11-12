@@ -93,18 +93,54 @@ export class Sound {
     }
   }
 
-  // ───────── BGM 시퀀서 (A단조, 122BPM) ─────────
+  // ───────── BGM 시퀀서 (2026-11-13 새 곡: D단조, 124BPM, 16마디 한 바퀴) ─────────
+  // 벽 너머 클럽: 둥둥 울리는 킥과 굴러가는 베이스, 멀리서 울리는 코드, 군중의 웅성거림.
+  // 모두 방 울림(리버브)을 거친 뒤 벽(lowpass)으로 먹먹해진다. 12~13마디는 킥이 빠지는 쉬어 가는 구간
   _startSequencer() {
     const ctx = this.ctx;
-    const bpm = 122;
+    const bpm = 124;
     const step = 60 / bpm / 4;
+    // 방 울림: 짧은 잔향을 만든다
+    const len = Math.floor(ctx.sampleRate * 1.6);
+    const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    this.room = ctx.createConvolver();
+    this.room.buffer = ir;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.35;
+    this.room.connect(wet).connect(this.clubIn);
+    this.bus = ctx.createGain(); // 악기 → (바로 + 울림) → 벽
+    this.bus.connect(this.clubIn);
+    this.bus.connect(this.room);
+    // 군중의 웅성거림 (계속)
+    const crowd = ctx.createBufferSource();
+    crowd.buffer = this.noise;
+    crowd.loop = true;
+    const cf = ctx.createBiquadFilter();
+    cf.type = 'bandpass';
+    cf.frequency.value = 420;
+    cf.Q.value = 0.6;
+    const cg = ctx.createGain();
+    cg.gain.value = 0.05;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.13;
+    const lg = ctx.createGain();
+    lg.gain.value = 0.02;
+    lfo.connect(lg).connect(cg.gain);
+    crowd.connect(cf).connect(cg).connect(this.bus);
+    crowd.start();
+    lfo.start();
+
     let next = ctx.currentTime + 0.1;
     let i = 0;
     this.seqTimer = setInterval(() => {
       while (next < ctx.currentTime + 0.15) {
         this._step(i, next, step);
         next += step;
-        i = (i + 1) % 64;
+        i = (i + 1) % 256;
       }
     }, 30);
   }
@@ -115,18 +151,59 @@ export class Sound {
 
   _step(i, t, step) {
     const s = i % 16;
-    const bar = Math.floor(i / 16);
-    const roots = [55, 55, 43.65, 49]; // A A F G
-    if (s % 4 === 0) {
+    const bar = Math.floor(i / 16); // 0~15
+    const ROOTS = [36.71, 36.71, 29.14, 27.5]; // D D Bb A (아주 낮게)
+    const root = ROOTS[Math.floor(bar / 2) % 4];
+    const breakBar = bar === 12 || bar === 13;
+    if (s % 4 === 0 && !breakBar) {
       this._kick(t);
       const delay = Math.max(0, (t - this.ctx.currentTime) * 1000);
       setTimeout(() => this.onBeat?.(), delay);
     }
-    if (s % 4 === 2) this._hat(t, 0.06);
-    else if (s % 2 === 1) this._hat(t, 0.025);
-    if (s === 4 || s === 12) this._clap(t);
-    if (s % 4 === 2 || s === 7 || s === 15) this._bass(t, roots[bar] * (s === 15 ? 2 : 1), step * 1.7);
-    if (s === 0) this._pad(t, roots[bar], step * 16);
+    if (s % 4 === 2) this._hat(t, breakBar ? 0.03 : 0.07);
+    else if (!breakBar && s % 2 === 1) this._hat(t, 0.02);
+    if ((s === 4 || s === 12) && !breakBar) this._clap(t);
+    // 굴러가는 베이스: 킥 사이를 채운다
+    if (!breakBar && s % 4 !== 0) this._bass(t, root * 2 * (s % 4 === 3 && s > 8 ? 1.5 : 1), step * 0.9);
+    // 멀리서 울리는 코드 찌르기 (2마디마다 리듬을 바꾼다)
+    const stabAt = bar % 2 === 0 ? [6, 14] : [3, 10];
+    if (stabAt.includes(s)) this._stab(t, root * 8, step * 2.5);
+    if (s === 0 && bar % 2 === 0) this._pad(t, root * 2, step * 32);
+    // 가끔 높은 신스 몇 음 (먼 곳의 멜로디)
+    if (bar % 4 === 3 && (s === 0 || s === 6 || s === 12)) this._lead(t, root * 16 * [1, 1.2, 1.5][s / 6], step * 4);
+  }
+  _stab(t, freq, dur) {
+    const ctx = this.ctx;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(2200, t);
+    f.frequency.exponentialRampToValueAtTime(500, t + dur);
+    const g = ctx.createGain();
+    this._env(g, t, 0.07, 0.005, dur);
+    f.connect(g).connect(this.bus);
+    for (const m of [1, 1.19, 1.5]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = freq * m;
+      o.detune.value = (Math.random() - 0.5) * 14;
+      o.connect(f);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+  }
+  _lead(t, freq, dur) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = freq;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 1400;
+    const g = ctx.createGain();
+    this._env(g, t, 0.03, 0.02, dur);
+    o.connect(f).connect(g).connect(this.bus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
   }
 
   _env(gainNode, t, peak, attack, decay) {
@@ -140,18 +217,18 @@ export class Sound {
     const ctx = this.ctx;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
-    o.frequency.setValueAtTime(150, t);
-    o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-    this._env(g, t, 1, 0.004, 0.35);
-    o.connect(g).connect(this.clubIn);
+    o.frequency.setValueAtTime(130, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.14);
+    this._env(g, t, 1.1, 0.004, 0.45);
+    o.connect(g).connect(this.bus ?? this.clubIn);
     o.start(t);
     o.stop(t + 0.4);
   }
   _hat(t, vol) {
-    this._noiseAt(t, { type: 'highpass', freq: 7500, gain: vol, attack: 0.002, decay: 0.04, out: this.clubIn });
+    this._noiseAt(t, { type: 'highpass', freq: 7500, gain: vol, attack: 0.002, decay: 0.05, out: this.bus ?? this.clubIn });
   }
   _clap(t) {
-    this._noiseAt(t, { type: 'bandpass', freq: 1500, q: 1, gain: 0.25, attack: 0.003, decay: 0.12, out: this.clubIn });
+    this._noiseAt(t, { type: 'bandpass', freq: 1300, q: 0.9, gain: 0.28, attack: 0.003, decay: 0.16, out: this.bus ?? this.clubIn });
   }
   _bass(t, freq, dur) {
     const ctx = this.ctx;
@@ -163,8 +240,8 @@ export class Sound {
     f.frequency.setValueAtTime(600, t);
     f.frequency.exponentialRampToValueAtTime(120, t + dur);
     const g = ctx.createGain();
-    this._env(g, t, 0.35, 0.01, dur);
-    o.connect(f).connect(g).connect(this.clubIn);
+    this._env(g, t, 0.3, 0.008, dur);
+    o.connect(f).connect(g).connect(this.bus ?? this.clubIn);
     o.start(t);
     o.stop(t + dur + 0.05);
   }
@@ -177,7 +254,7 @@ export class Sound {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.05, t + 0.6);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    f.connect(g).connect(this.clubIn);
+    f.connect(g).connect(this.bus ?? this.clubIn);
     for (const mult of [4, 4 * 1.2, 4 * 1.5]) {
       for (const det of [-6, 6]) {
         const o = ctx.createOscillator();
@@ -342,19 +419,22 @@ export class Sound {
     this._play((t) => this._toneAt(t, { freq: 3700, gain: 0.08, attack: 0.02, decay: 3.2 }));
   }
   heal() {
+    // 회복: 띠링 대신 깊게 들이쉬는 숨 + 낮은 웅
     this._play((t) => {
-      this._toneAt(t, { freq: 523, freqEnd: 784, gain: 0.14, attack: 0.02, decay: 0.45 });
-      this._toneAt(t + 0.1, { freq: 659, freqEnd: 1046, gain: 0.1, attack: 0.02, decay: 0.45 });
+      this._noiseAt(t, { type: 'bandpass', freq: 900, freqEnd: 1500, q: 0.8, gain: 0.18, attack: 0.25, decay: 0.35 });
+      this._toneAt(t, { freq: 90, freqEnd: 70, gain: 0.12, attack: 0.1, decay: 0.5 });
     });
   }
   bad() {
     this._play((t) => this._toneAt(t, { type: 'square', freq: 220, freqEnd: 70, gain: 0.12, attack: 0.005, decay: 0.45 }));
   }
   clank() {
+    // 수갑 철컥: 기계식 짧은 쇳소리 (울리는 음 없이)
     this._play((t) => {
-      this._toneAt(t, { type: 'square', freq: 230, gain: 0.15, attack: 0.001, decay: 0.1 });
-      this._toneAt(t, { type: 'triangle', freq: 1300, gain: 0.14, attack: 0.001, decay: 0.3 });
-      this._noiseAt(t, { type: 'bandpass', freq: 3200, q: 3, gain: 0.4, attack: 0.001, decay: 0.12 });
+      this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 2.5, gain: 0.45, attack: 0.001, decay: 0.05 });
+      this._toneAt(t, { type: 'square', freq: 260, gain: 0.12, attack: 0.001, decay: 0.05 });
+      this._noiseAt(t + 0.035, { type: 'bandpass', freq: 1700, q: 3, gain: 0.3, attack: 0.001, decay: 0.04 });
+      this._toneAt(t + 0.035, { type: 'square', freq: 640, gain: 0.04, attack: 0.001, decay: 0.04 });
     });
   }
   charge() {
@@ -447,11 +527,28 @@ export class Sound {
       this._noiseAt(t, { type: 'highpass', freq: 5000, gain: 0.12, attack: 0.02, decay: 0.12 });
     });
   }
-  metalDrop() {
+  /** 잘린 총열(쇠토막)이 떨어지는 소리 (2026-11-13: 띠링 같은 울림 없이 둔탁한 쇳소리). delay = 떨어지는 데 걸리는 시간 */
+  metalDrop(delay = 0) {
+    this._play((t0) => {
+      const hit = (t, g) => {
+        this._noiseAt(t, { type: 'lowpass', freq: 1800, freqEnd: 400, gain: 0.55 * g, attack: 0.001, decay: 0.09 });
+        this._noiseAt(t, { type: 'bandpass', freq: 2400, q: 2.5, gain: 0.25 * g, attack: 0.001, decay: 0.05 });
+        // 쇠 파이프의 짧은 울림 (배음이 고르지 않고 금방 죽는다)
+        for (const [f, a] of [[410, 0.1], [1130, 0.06], [2290, 0.035]]) this._toneAt(t, { type: 'square', freq: f * (0.97 + Math.random() * 0.06), gain: a * g, attack: 0.001, decay: 0.07 });
+        this._toneAt(t, { freq: 120, freqEnd: 60, gain: 0.25 * g, attack: 0.001, decay: 0.08 });
+      };
+      const t = t0 + delay;
+      hit(t, 1);
+      hit(t + 0.16, 0.45); // 한 번 튀고
+      for (let i = 0; i < 4; i++) this._noiseAt(t + 0.27 + i * 0.045 + Math.random() * 0.02, { type: 'bandpass', freq: 1500 + Math.random() * 900, q: 2, gain: 0.12 * (1 - i * 0.2), attack: 0.001, decay: 0.03 }); // 데구루루
+    });
+  }
+  /** 쇠토막이 펠트 위에 툭 떨어져 밀리는 소리 */
+  metalThud() {
     this._play((t) => {
-      this._toneAt(t, { type: 'triangle', freq: 1900, gain: 0.12, attack: 0.001, decay: 0.4 });
-      this._toneAt(t + 0.15, { type: 'triangle', freq: 1700, gain: 0.06, attack: 0.001, decay: 0.3 });
-      this._noiseAt(t, { type: 'bandpass', freq: 3000, q: 4, gain: 0.25, attack: 0.001, decay: 0.08 });
+      this._noiseAt(t, { type: 'lowpass', freq: 900, gain: 0.5, attack: 0.001, decay: 0.08 });
+      this._toneAt(t, { type: 'square', freq: 330, gain: 0.05, attack: 0.001, decay: 0.05 });
+      this._noiseAt(t + 0.05, { type: 'bandpass', freq: 700, q: 1, gain: 0.12, attack: 0.02, decay: 0.15 });
     });
   }
   spark() {
@@ -474,7 +571,11 @@ export class Sound {
     });
   }
   beep() {
-    this._play((t) => this._toneAt(t, { type: 'square', freq: 1320, gain: 0.05, attack: 0.002, decay: 0.08 }));
+    // 전광판 깜빡임: 삐 소리 대신 낡은 전기 장치의 지직
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 1200, q: 3, gain: 0.12, attack: 0.001, decay: 0.05 });
+      this._toneAt(t, { type: 'square', freq: 110, gain: 0.04, attack: 0.001, decay: 0.06 });
+    });
   }
   /** 메시지 상자에 글자가 하나 찍힐 때의 작은 지직 소리 */
   typeTick() {

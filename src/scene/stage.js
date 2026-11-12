@@ -41,8 +41,9 @@ function gunBasis(muzzle, pumpDir) {
 const GUN_MUZZLE_LEN = 0.62 * 0.75;
 // 딜러가 자기를 겨눌 때 몸을 펴며 고개가 올라가는 높이
 const SELF_RAISE = 0.1;
-// 딜러가 자기를 겨눌 때 총구 방향: 거의 수직, 개머리판은 딜러 몸 쪽(테이블 끝 너머)으로 살짝
-const DEALER_SELF_DIR = V(0, 1, 0.1).normalize();
+// 딜러가 자기를 겨눌 때 총구 방향
+// 2026-11-13 사용자: 개머리판은 테이블 아래가 아니라 테이블 위 (내 쪽으로 눕혀 턱을 겨눈다, 테이블 위 약 7cm)
+const DEALER_SELF_DIR = V(0, 0.25, -0.97).normalize();
 // 수갑 찬 딜러의 두 손: 테이블 끝에 모아 둔다 (사용자 좌표로 보는 자리)
 const CUFF_HANDS = {
   r: { pos: V(-0.068, 0.88, -0.66), rot: new THREE.Euler(0.1, 0.12, 0.25) },
@@ -333,6 +334,11 @@ export class Stage {
     this.badBulb.light.position.copy(bulb.position);
     s.add(this.badBulb.light);
 
+    // 손 앞 조명 (2026-11-13): 테이블 위 조명은 테이블만 비춰서 눈앞에 든 총·아이템이 그늘에 묻혔다 (약실이 안 보임).
+    // GIF처럼 머리 위 앞쪽에서 손에 든 물건을 은은하게 비춘다
+    const handLight = new THREE.PointLight(0xffd8b0, 1.6, 1.4, 2);
+    handLight.position.set(0.12, 1.72, 0.78);
+    s.add(handLight);
     // 조명: 내 왼쪽 위, 오른쪽 위(조금 뒤)에서 테이블을 비춘다
     s.add(new THREE.HemisphereLight(0x2a2430, 0x050405, 0.22));
     const spot = (color, x, intensity, shadow) => {
@@ -1188,7 +1194,7 @@ export class Stage {
       case 'aimSelf': {
         // 나를 겨눔 (사용자 GIF): 딜러를 보는 시선 그대로, 총은 거의 세워 대부분 화면 아래 밖에 있고
         // 총구만 화면 아래 가운데에 걸쳐 보인다. 총구는 아래에서 위로, 살짝 내 쪽으로 기울어 내 턱을 겨눈다 (총구 구멍이 보임)
-        return this.gunInView('aimSelf', [0.3, 0.0, -0.132], V(0, 0.88, 0.47), V(0, 0, -1)); // 9차 시야각에 맞춰 총구가 화면 아래에 보이게
+        return this.gunInView('aimSelf', [0.152, 0.0, -0.05], V(0, 0.9, 0.43), V(0, 0, -1)); // (GIF 14) 총구가 턱 바로 앞, 화면 아래 가운데를 크게 차지
       }
       case 'selfLow': {
         // 나를 겨누러/겨눔에서 돌아가는 중간: 총이 화면 왼쪽 아래 밖으로 내려가 돌아가는 중
@@ -1206,13 +1212,16 @@ export class Stage {
         return { pos, quat: aimQuat(pos, pos.clone().add(dir)) };
       }
       case 'peek': {
-        // 약실 확인: 지금 시선 그대로, 총만 눈앞에 엄청 가깝게 (사용자 캡처 각도).
-        // 총열은 화면 오른쪽 위 안쪽으로, 약실 창(총의 +x 면)이 내 눈을 본다. 약실 한가운데가 시야 한가운데
-        const { fw, right, up } = this.frame();
-        const target = this.viewPoint(0.075, 0.004, -0.006);
-        const barrel = fw.clone().multiplyScalar(0.62).addScaledVector(right, 0.62).addScaledVector(up, 0.48).normalize();
+        // 약실 확인 (GIF 13, 2026-11-13 다시): 기본 시선 그대로, 총을 아주 가깝게 비스듬히 든다.
+        // 개머리판은 화면 왼쪽 아래 밖, 총열은 화면 오른쪽 위로. 약실 창(총의 +x 면)이 내 눈을 보고, 화면 왼쪽 가운데 아래에 크게 보인다
+        const v = this.view('base');
+        const fw = v.look.clone().sub(v.pos).normalize();
+        const right = new THREE.Vector3().crossVectors(fw, UP).normalize();
+        const up = new THREE.Vector3().crossVectors(right, fw).normalize();
+        const target = this.viewPointOf(v, 0.2, -0.035, -0.03);
+        const barrel = fw.clone().multiplyScalar(0.5).addScaledVector(right, 0.78).addScaledVector(up, 0.38).normalize();
         const z = barrel.clone().negate();
-        const toEye = fw.clone().negate();
+        const toEye = v.pos.clone().sub(target).normalize();
         const x = toEye.addScaledVector(z, -toEye.dot(z)).normalize();
         const y = new THREE.Vector3().crossVectors(z, x).normalize();
         const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
@@ -1730,10 +1739,10 @@ export class Stage {
     const pose = this.gunPose('dealerSelf');
     const dir = DEALER_SELF_DIR.clone().normalize();
     const tip = pose.pos.clone().addScaledVector(dir, GUN_MUZZLE_LEN);
-    const toMe = V(0, 0, 0.034);
+    // 총이 내 쪽으로 눕혀져 있으니: 한 손은 턱 아래 총열을 밑에서 받쳐 쥐고(손바닥 위), 다른 손은 펌프를 위에서 덮어 쥔다
     return this._gripAt(pose, {
-      r: { at: tip.clone().addScaledVector(dir, -0.13).add(toMe), basis: [V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)] },
-      l: { at: tip.clone().addScaledVector(dir, -0.24).add(toMe), basis: [V(0, -1, 0), V(0, 0, 1), V(-1, 0, 0)] },
+      r: { at: tip.clone().addScaledVector(dir, -0.12).add(V(0, -0.027, 0)), basis: [V(0, 0, 1), V(0, -1, 0), V(1, 0, 0)] },
+      l: { at: tip.clone().addScaledVector(dir, -0.32).add(V(0, 0.027, 0)), basis: [V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0)] },
     });
   }
   /** 테이블에 놓인 총을 쥐는 법: 두 손 모두 손등이 위로, 위에서 덮어 쥔다 (손가락은 총을 가로질러 감싼다).
@@ -1903,6 +1912,25 @@ export class Stage {
       }
       this.gloveFollow = out;
     });
+  }
+  /** 쏘고 난 딜러: 총을 그냥 놓고 손은 제자리로, 총은 저절로 빠르게 테이블 제자리로 돌아간다 */
+  async dealerDropGun() {
+    const g = this.gun;
+    const release = this.dealerReleaseGun();
+    await wait(70);
+    const p0 = g.position.clone();
+    const q0 = g.quaternion.clone();
+    await animate(
+      380,
+      (k) => {
+        g.position.lerpVectors(p0, GUN_REST.pos, k);
+        g.position.y += Math.sin(Math.PI * k) * 0.06;
+        g.quaternion.slerpQuaternions(q0, GUN_REST.quat, Math.min(1, k * 1.15));
+      },
+      ease.inOut,
+    );
+    this.gunToRest();
+    await release;
   }
   /** 총을 놓는다: 손을 살짝 들어 총에서 뗀 뒤, 오른손 먼저 천천히 제자리로 */
   async dealerReleaseGun() {
