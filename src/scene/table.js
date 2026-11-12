@@ -6,6 +6,7 @@
 //               샷건(가운데 사선)  [탄 막대|||] [전광판]
 //   [내 칸 2x2]        [나]       [내 칸 2x2]
 import * as THREE from 'three';
+import { grit, withGrit } from './grit.js';
 import { TABLE_Y, makeShell } from './models.js';
 import { Led } from './led.js';
 import { animate, ease, wait } from './anim.js';
@@ -102,6 +103,46 @@ function makeFeltTexture() {
     c.beginPath();
     c.ellipse(Math.random() * W, Math.random() * H, 60 + Math.random() * 120, 30 + Math.random() * 60, Math.random() * 3, 0, Math.PI * 2);
     c.fill();
+  }
+  // 질감 (2026-11-13): 오래 쓴 펠트 — 손때로 닳아 번들거리는 자리, 쓸린 자국, 담배빵, 얼룩
+  for (let i = 0; i < 26; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = 40 + Math.random() * 160;
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    const dark = Math.random() < 0.7;
+    g.addColorStop(0, dark ? `rgba(10,6,4,${0.08 + Math.random() * 0.14})` : `rgba(160,170,150,${0.03 + Math.random() * 0.04})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  c.lineCap = 'round';
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const a = Math.random() * Math.PI * 2;
+    const l = 15 + Math.random() * 90;
+    c.strokeStyle = Math.random() < 0.6 ? `rgba(0,0,0,${0.06 + Math.random() * 0.1})` : `rgba(200,210,190,${0.03 + Math.random() * 0.05})`;
+    c.lineWidth = 1 + Math.random() * 2.5;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.quadraticCurveTo(x + Math.cos(a + 0.4) * l * 0.5, y + Math.sin(a + 0.4) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l);
+    c.stroke();
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = 5 + Math.random() * 7;
+    const g = c.createRadialGradient(x, y, 0, x, y, r * 2.2);
+    g.addColorStop(0, 'rgba(8,4,2,0.85)');
+    g.addColorStop(0.45, 'rgba(40,24,10,0.5)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.fillRect(x - r * 2.2, y - r * 2.2, r * 4.4, r * 4.4);
+  }
+  for (let i = 0; i < 60000; i++) {
+    c.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.045)';
+    c.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 2, 1);
   }
   // 핏자국
   const blood = (x, z, r, n = 12) => {
@@ -251,14 +292,18 @@ export function buildTable(scene) {
 
   // 펠트
   const feltTex = makeFeltTexture();
-  const felt = new THREE.Mesh(makeFeltGeometry(), new THREE.MeshStandardMaterial({ map: feltTex.tex, roughness: 0.95 }));
+  const felt = new THREE.Mesh(makeFeltGeometry(), new THREE.MeshStandardMaterial(withGrit({ map: feltTex.tex, roughness: 0.95 }, 'cloth')));
+  felt.material.bumpMap = grit('cloth').bump.clone();
+  felt.material.bumpMap.needsUpdate = true;
+  felt.material.bumpMap.repeat.set(9, 12);
+  felt.material.bumpScale = 1.2;
   felt.rotation.x = -Math.PI / 2;
   felt.position.y = T;
   felt.receiveShadow = true;
   group.add(felt);
 
   // 얇은 검은 테두리 (가죽 덧댄 고무 느낌)
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.33, metalness: 0.35 });
+  const rimMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x24221f, roughness: 0.55, metalness: 0.25 }, 'rubber'));
   const RW = RIM_W;
   const RH = 0.032;
   const rimY = RIM_TOP - RH / 2;
@@ -276,7 +321,7 @@ export function buildTable(scene) {
     group.add(r);
   }
   // 테이블 몸통(옆판 + 밑판)과 다리
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.7 });
+  const bodyMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x141210, roughness: 0.8 }, 'wood'));
   const OW = HALF_W * 2 + RW * 2;
   const OD = HALF_D * 2 + RW * 2;
   const skirt = [
@@ -398,7 +443,7 @@ export function buildTable(scene) {
   const board = new THREE.Group();
   board.position.copy(LBOARD);
   board.lookAt(V(0, T, LBOARD.z)); // +z(화면) 가 가운데(-x)를 향한다
-  const housingMat = new THREE.MeshStandardMaterial({ color: 0x1b1b1f, metalness: 0.6, roughness: 0.45 });
+  const housingMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x2a2724, metalness: 0.6, roughness: 0.5 }));
   const tilt = new THREE.Group();
   tilt.position.y = 0.062;
   tilt.rotation.x = -0.32; // 살짝 위를 본다

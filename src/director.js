@@ -73,6 +73,7 @@ export class Director {
   /** 지금 차례에 맞는 시선으로 돌아간다 */
   async goHome(ms = 550) {
     const st = this.stage;
+    if (st.followObj && st.followObj !== st.gun) st.follow(null);
     const v = st.view(this.home);
     if (st.camPos.distanceTo(v.pos) < 0.01 && st.camLook.distanceTo(v.look) < 0.01) return;
     await st.cameraTo(v, ms);
@@ -361,21 +362,32 @@ export class Director {
   async playerPickGun() {
     const st = this.stage;
     this.sound.whoosh();
-    // (사용자 GIF) 개머리판 쪽이 먼저 들리고 → 총구가 왼쪽으로 돌며 들어 올려 든 자세로
+    st.follow(st.gun, 1);
+    // (사용자 GIF) 개머리판 쪽이 먼저 들리며 → 총구가 왼쪽으로 돌며 든 자세로 — 멈춤 없이 한 동작 (2026-11-13)
     const atRest = st.gun.position.distanceTo(st.gunPose('rest').pos) < 0.01;
-    const lookP = st.look('gunHeld', 560);
+    const lookP = st.look('gunHeld', 600);
     if (atRest) {
-      await st.pickTilt(160);
-      await st._arcGun(st.gunPose('held'), 400, ease.inOut);
-    } else await st.moveGun('held', 560);
+      const tilt = this._gk('pickTilt');
+      const held = st.gunPose('held');
+      const mid = { pos: tilt.pos.clone().lerp(held.pos, 0.5).add(V(0, 0.05, 0)), quat: tilt.quat.clone().slerp(held.quat, 0.5) };
+      await st.gunPath([[tilt, 0.7], [mid, 1], [held, 1.1]], 640, ease.inOut);
+    } else await st.gunPath(['held'], 560);
     await lookP;
     st.table.showLabels(true);
   }
   async playerPutGunDown() {
     const st = this.stage;
     st.table.showLabels(false);
-    await Promise.all([st.moveGun('rest', 480), st.look('base', 520)]);
+    await Promise.all([this._gunToTable(560), st.look('base', 560)]);
+    st.follow(null);
     this.sound.thud();
+  }
+  /** 쥔 총을 테이블 제자리로: 위에서 살며시 내려놓는다 (한 곡선) */
+  _gunToTable(ms) {
+    const st = this.stage;
+    const rest = st.gunPose('rest');
+    const above = { pos: rest.pos.clone().add(V(0, 0.06, 0.02)), quat: rest.quat };
+    return st.gunPath([[above, 1.4], [rest, 0.6]], ms, ease.inOut);
   }
 
   /** GIF 따라 하기용 총 키프레임 (시선 기준 좌표) */
@@ -387,8 +399,18 @@ export class Director {
     const st = this.stage;
     const W = (x, y, z) => V(x, y, z);
     switch (name) {
-      case 'drop': // 총 든 시선: 총이 내려가며 가로로 눕는다 (총구 왼쪽, 화면 아래 가운데)
-        return st.gunInView('gunHeld', [0.45, -0.22, -0.06], [0.25, -1, 0.02], W(0, -1, 0));
+      case 'pickTilt': { // 총 집기 첫 순간: 총구 끝은 테이블 위 그 자리, 개머리판 쪽이 먼저 내 쪽 위로 들린다
+        const r = st.gunPose('rest');
+        const dir0 = W(0, 0, -1).applyQuaternion(r.quat);
+        const pump = W(0, -1, 0).applyQuaternion(r.quat);
+        const tip = r.pos.clone().addScaledVector(dir0, 0.465).add(W(0, 0.02, 0));
+        const stock = r.pos.clone().addScaledVector(dir0, -0.29).add(W(0, 0.2, 0.06));
+        return st.tipPose(tip, tip.clone().sub(stock), pump);
+      }
+      case 'lower': { // 든 자세에서 손을 조금 내리며 몸 쪽으로 (쏘러 가는 첫 움직임, 총을 눕히지 않는다)
+        const h = st.gunPose('held');
+        return { pos: h.pos.clone().add(W(-0.04, -0.13, 0.05)), quat: h.quat.clone().slerp(st.gunPose('selfLow').quat, 0.3) };
+      }
       case 'heldLow': // 총 든 자세보다 조금 왼쪽·몸 쪽 (화면 아래에서 돌아올 때 거치는 곳, 테이블 끝을 스치지 않게)
         return { pos: st.gunPose('held').pos.clone().add(W(-0.12, 0, 0.1)), quat: st.gunPose('held').quat };
       case 'selfRise1': // 화면 왼쪽 아래 밖: 총을 세워 든다
@@ -409,8 +431,8 @@ export class Director {
         return st.gunInView('aimDealer', [0.52, -0.2, -0.12], [0.5, 0.4, 0.75], W(0.1, -0.6, 0.7));
       case 'dealerIn3':
         return st.gunInView('aimDealer', [0.6, -0.05, -0.1], [0.75, -0.3, 0.55], W(0.1, -0.85, 0.3));
-      case 'afterDealer': // 쏜 뒤: 딜러를 보는 시선에서 총이 왼쪽 아래로 내려가 가로로 눕는다 (총구 왼쪽)
-        return st.gunInView('aimDealer', [0.45, -0.25, -0.12], [0.3, -1, 0], W(0, -1, 0));
+      case 'afterDealer': // 쏜 뒤 (GIF): 딜러를 보는 시선 그대로 총이 화면 왼쪽 아래로 내려온다. 총구는 왼쪽 앞, 개머리판은 화면 아래 가운데 밖
+        return st.gunInView('aimDealer', [0.5, -0.24, -0.11], [0.5, -0.62, 0.12], W(0.1, -1, 0));
       default:
         return st.gunPose(name);
     }
@@ -424,37 +446,39 @@ export class Director {
     const atSelf = e.shooter === e.target;
 
     if (e.shooter === 'player') {
-      // (사용자 GIF) 총 든 시선에서: 총이 내려가며 가로로 눕고(총구 왼쪽) → 고개를 들어 딜러를 보는 동안 총은 화면 아래 밖으로
-      await st.gunKeys([[this._gk('drop'), 450, ease.inOut]]);
+      // 2026-11-13 사용자: 사진 이어 붙이듯 각 잡고 끊어 움직이지 말고 한 동작으로 부드럽게 (총을 가로로 눕히는 단계 없음).
+      // 총은 여러 자세를 곡선으로 "지나치며" 움직이고, 고개는 조금 늦게 출발해 같이 든다
+      st.follow(st.gun, 0.5);
       if (atSelf) {
         s.setMood('tension');
         st.gazeAtPlayer();
-        await Promise.all([st.look('aimSelf', 300, ease.inOut), st.gunKeys([[st.gunPose('selfLow'), 300, ease.in]])]);
-        await wait(200);
-        // 화면 왼쪽 아래에서 세운 총이 올라와 → 가운데로 오며 총구가 내 쪽으로 기울어 → 화면 아래에 총구만 걸친다
-        await st.gunKeys([
-          [this._gk('selfRise1'), 1, ease.linear],
-          [this._gk('selfRise2'), 300, ease.out],
-          [this._gk('selfRise3'), 100, ease.inOut],
-          [st.gunPose('aimSelf'), 120, ease.out],
-        ]);
+        // 손을 내리며 → 화면 왼쪽 아래 밖에서 총을 세워 → 가운데로 올라오며 총구가 내 쪽으로 기울어 → 화면 아래에 총구만 걸친다
+        const keys = [
+          [this._gk('lower'), 1.0],
+          [st.gunPose('selfLow'), 1.2],
+          [this._gk('selfRise1'), 0.8],
+          [this._gk('selfRise2'), 1.0],
+          [this._gk('selfRise3'), 0.7],
+          [st.gunPose('aimSelf'), 0.7],
+        ];
+        await Promise.all([st.gunPath(keys, 1700, ease.inOut), wait(220).then(() => st.look('aimSelf', 650, ease.inOut))]);
         s.breath();
         await this._hold('aimSelf');
         await st.trembleGun(900); // 달달달달 떨다가 당긴다
       } else {
-        await Promise.all([st.look('aimDealer', 300, ease.inOut), st.gunKeys([[st.gunPose('selfLow'), 300, ease.in]])]);
-        await wait(100);
-        // 화면 왼쪽 아래에서 총구가 오른쪽 위를 보며 들어와 → 가운데를 지나 → 개머리판이 오른쪽 아래, 총구가 딜러 얼굴 바로 아래
-        await st.gunKeys([
-          [this._gk('dealerIn1'), 1, ease.linear],
-          [this._gk('dealerIn2'), 200, ease.out],
-          [this._gk('dealerIn3'), 200, ease.inOut],
-          [st.gunPose('aimDealer'), 200, ease.out],
-        ]);
+        // 딜러가 나를 겨누는 것처럼 한 번에: 손을 살짝 내렸다 → 총구가 왼쪽 아래에서 오른쪽 위를 보며 들어와 → 어깨에 견착
+        const keys = [
+          [this._gk('lower'), 0.8],
+          [this._gk('dealerIn2'), 1.0],
+          [this._gk('dealerIn3'), 0.8],
+          [st.gunPose('aimDealer'), 0.8],
+        ];
+        await Promise.all([st.gunPath(keys, 1150, ease.inOut), wait(120).then(() => st.look('aimDealer', 650, ease.inOut))]);
         await this._hold('aimDealer');
         await wait(1000);
       }
     } else {
+      st.follow(null);
       if (this.home !== 'sit') await st.look('sit', 450);
       st.gazeAt(st.gun.position);
       await st.dealerGrabGun();
@@ -532,28 +556,31 @@ export class Director {
         if (atSelf) {
           // (사용자 GIF) 찰칵 뒤: 총구가 살짝 오른쪽 위로 들리며 세워졌다가 → 왼쪽 아래 밖으로 휙 →
           // 고개를 숙여 총 든 시선으로, 총은 조금 낮게 들어왔다가 든 자세로 → 펌프 → 내려놓기
-          await st.gunKeys([
-            [this._gk('selfOut1'), 120, ease.out],
-            [this._gk('selfOut2'), 100, ease.inOut],
-            [st.gunPose('selfLow'), 300, ease.in],
-          ]);
-          await Promise.all([st.look('gunHeld', 250, ease.inOut), st.gunKeys([[this._gk('heldLow'), 250, ease.out]])]);
-          await st.gunKeys([[st.gunPose('held'), 200, ease.out]]);
-          await wait(200);
+          const keys = [
+            [this._gk('selfOut1'), 0.6],
+            [this._gk('selfOut2'), 0.6],
+            [st.gunPose('selfLow'), 1.2],
+            [this._gk('heldLow'), 1.0],
+            [st.gunPose('held'), 0.9],
+          ];
+          await Promise.all([st.gunPath(keys, 1150, ease.inOut), wait(380).then(() => st.look('gunHeld', 600, ease.inOut))]);
+          st.follow(st.gun, 1);
+          await wait(250);
           s.rack();
           await st.pump({ eject: e.shell });
           countOut();
           await wait(400);
         } else {
           // (사용자 GIF) 쏜 뒤: 딜러를 보는 시선 그대로 총이 왼쪽 아래로 내려가며 가로로 눕고 → 철컥 펌프
-          await st.gunKeys([[this._gk('afterDealer'), 500, ease.inOut]]);
-          await wait(150);
+          await st.gunPath([this._gk('afterDealer')], 750, ease.inOut);
+          await wait(250);
           s.rack();
           await st.pump({ eject: e.shell });
           countOut();
           await wait(400);
         }
-        await Promise.all([st.moveGun('rest', 520), st.look('base', 560)]);
+        await Promise.all([this._gunToTable(620), wait(60).then(() => st.look('base', 600))]);
+        st.follow(null);
         s.thud();
       } else {
         if (atSelf) await st.dealerBackToReady(900);
@@ -570,6 +597,7 @@ export class Director {
     };
     if (hitMe && e.shooter === 'player') {
       // 내가 나를 쐈다: 암전된 동안 알아서 탄피를 빼고 총은 테이블에 내려져 있다
+      st.follow(null);
       st.gunToRest();
       st.ejectShell(e.shell, 'player');
       countOut();
@@ -767,6 +795,7 @@ export class Director {
     this.active = null;
     if (!a) return;
     this.sound.whoosh();
+    if (this.stage.followObj === a.mesh) this.stage.follow(null);
     this.stage.toss(a.mesh, this._tossVel(a.side, dir), 12, 1.6);
     if (a.glove) this.stage.glovesRest(500);
   }
@@ -806,6 +835,7 @@ export class Director {
       const base = st.view('base');
       const front = this._itemFront(e.item);
       const atBase = st.camPos.distanceTo(base.pos) < 0.02 && st.camLook.distanceTo(base.look) < 0.02;
+      st.follow(m, 0.6); // 내 손에 든 아이템 쪽으로 시선이 아주 살짝 따라간다
       await Promise.all([st.liftArc(m, front, 420, { scale: 1, quat: this._frontQuat(e.item, front, base.pos) }), atBase ? null : st.cameraTo(base, 420)]);
     } else {
       this.active.glove = await this._dealerFetch('dealer', e.slot, m);

@@ -24,7 +24,7 @@ const TEMPLATE = `
       <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
     </div>
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
-    <button class="mini" data-act="retro">🎨 색감 끄기</button>
+    <button class="mini" data-act="retro">🎨 색감</button>
     <div class="test-label">장면 고정 — 체크한 자세에서 멈춤</div>
     <div class="hold-list">
       <label><input type="checkbox" data-act="hold-toggle" data-hold="stab" /> 돋보기 꽂음</label>

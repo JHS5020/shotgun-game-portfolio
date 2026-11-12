@@ -2,10 +2,12 @@
 // 아이템 모델은 "세운 상태"로 만들고, userData.restRot 으로 테이블에 눕힌다.
 import * as THREE from 'three';
 import { animate } from './anim.js';
+import { withGrit } from './grit.js';
 
 export const TABLE_Y = 0.825; // 테이블(펠트) 윗면 높이
 
-const M = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, ...opts });
+// 모든 재질에 때·긁힘 질감을 입힌다 (kind 를 주면 그 질감: metal/wood/cloth/skin/rubber/paint)
+const M = (color, opts = {}, kind) => new THREE.MeshStandardMaterial(withGrit({ color, roughness: 0.6, metalness: 0.1, ...opts }, kind));
 const glow = (color, intensity = 2) =>
   new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: intensity });
 
@@ -43,7 +45,7 @@ export function makeGun() {
 
   const metal = M(0x26262b, { metalness: 0.85, roughness: 0.38 });
   const barrelMat = M(0x26262b, { metalness: 0.85, roughness: 0.32 });
-  const wood = M(0x4e2c1b, { roughness: 0.7 });
+  const wood = M(0x4e2c1b, { roughness: 0.7 }, 'wood');
   const dark = M(0x050505, { roughness: 0.9 });
 
   g.add(mesh(new THREE.BoxGeometry(0.05, 0.075, 0.2), metal));
@@ -766,7 +768,7 @@ export function makeItem(id) {
 // ───────── 딜러: 커다란 얼굴 + 흰 천장갑 두 개 (몸은 어둠) ─────────
 function makeGlove(thumbSide) {
   const g = new THREE.Group();
-  const cloth = M(0xe9e6de, { roughness: 0.95 });
+  const cloth = M(0xe9e6de, { roughness: 0.95 }, 'cloth');
   g.add(mesh(new THREE.BoxGeometry(0.074, 0.026, 0.078), cloth, 0, 0, 0));
   for (let i = 0; i < 4; i++) {
     const f = mesh(new THREE.CapsuleGeometry(0.0095, 0.04, 4, 8), cloth, -0.027 + i * 0.018, -0.004, 0.064 - Math.abs(i - 1.5) * 0.006);
@@ -788,7 +790,7 @@ function makeGlove(thumbSide) {
 export function makeDealer() {
   const root = new THREE.Group();
   const head = new THREE.Group();
-  const faceMat = M(0xd9d2c4, { roughness: 0.65, emissive: 0x1a1412, emissiveIntensity: 1 });
+  const faceMat = M(0xd9d2c4, { roughness: 0.65, emissive: 0x1a1412, emissiveIntensity: 1 }, 'skin');
   const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
   const ink = M(0x1a1010, { roughness: 1 });
 
@@ -907,7 +909,7 @@ export function makeDealer() {
 // ───────── 방 소품 ─────────
 export function makeChair() {
   const g = new THREE.Group();
-  const wood = M(0x3b2416, { roughness: 0.8 });
+  const wood = M(0x3b2416, { roughness: 0.8 }, 'wood');
   g.add(mesh(new THREE.BoxGeometry(0.45, 0.04, 0.42), wood, 0, 0.46, 0));
   for (const [x, z] of [[-0.2, -0.18], [0.2, -0.18], [-0.2, 0.18], [0.2, 0.18]]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.46, 0.035), wood, x, 0.23, z));
   for (const x of [-0.2, 0.2]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.5, 0.035), wood, x, 0.71, 0.19));
@@ -917,7 +919,7 @@ export function makeChair() {
 
 export function makeDoor() {
   const g = new THREE.Group();
-  const frameMat = M(0x2a1d14, { roughness: 0.8 });
+  const frameMat = M(0x2a1d14, { roughness: 0.8 }, 'wood');
   g.add(mesh(new THREE.BoxGeometry(0.08, 2.15, 0.12), frameMat, -0.5, 1.075, 0));
   g.add(mesh(new THREE.BoxGeometry(0.08, 2.15, 0.12), frameMat, 0.5, 1.075, 0));
   g.add(mesh(new THREE.BoxGeometry(1.08, 0.08, 0.12), frameMat, 0, 2.15, 0));
