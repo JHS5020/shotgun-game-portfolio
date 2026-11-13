@@ -62,7 +62,7 @@ export const CUFF_IDLE_GAZE = V(0, 1.0, 0.0);
 // (GIF 7, 2026-11-13) 고개를 왼쪽 아래로 확 돌려 테이블 내 쪽 왼편에 놓인 수갑을 내려다본다 (몸도 살짝 왼쪽으로)
 export const PLAYER_CUFF_VIEW = { pos: SEAT.clone().add(V(-0.05, -0.02, -0.03)), look: V(-0.33, 0.825, NEAR_Z - 0.08) };
 // 수갑 보여 주기 (사용자 좌표를 딜러 손이 낮아진 만큼 옮김)
-export const CUFF_VIEW = { pos: V(-0.289, 1.147, -0.427), look: V(0.982, -0.07, -1.456) };
+export const CUFF_VIEW = { pos: V(-0.289, 1.147, -0.427), look: V(0.92, 0.08, -1.456) };
 // 딜러가 톱을 테이블에 박았을 때의 클로즈업 (사용자 좌표 2026-11-12). 이 시점 그대로 잘린 자리를 벤다
 export const SAW_VIEW = { pos: V(0.045, 0.98, -0.031 + TZ), look: V(0.095, 0.826, -0.264 + TZ) };
 
@@ -680,9 +680,9 @@ export class Stage {
     this._applyGunSway(t, dt);
 
     // 딜러: 둥둥 + 시선
-    d.head.position.y = this.headBase.y + Math.sin(t * 0.9) * 0.012 + this.headDrop;
+    d.head.position.y = this.headBase.y + Math.sin(t * 1.9) * 0.01 + this.headDrop; // (2026-11-14 사용자) 둥둥 조금 더 빠르게
     for (const k of ['r', 'l']) {
-      d.gloves[k].userData.inner.position.y = Math.sin(t * 1.3 + (k === 'r' ? 0 : 1.7)) * 0.008;
+      d.gloves[k].userData.inner.position.y = Math.sin(t * 1.9 - 0.35 + (k === 'r' ? 0 : 0.25)) * 0.007; // 머리와 같은 박자로 (한 몸처럼)
     }
     if (this.gazeOn) {
       this._dummy.position.copy(d.head.position);
@@ -712,8 +712,11 @@ export class Stage {
     for (const k of ['r', 'l']) {
       const inner = d.gloves[k].userData.inner?.userData;
       if (!inner?.hand) continue;
-      // (2026-11-14 사용자) 총을 잡으러 갈 때·잡을 때 손가락을 펴거나 접는 동작 없이 "그대로" — 연출이 직접 정한 모양만 바뀐다
-      const name = this.handPose[k] ?? 'relax';
+      // (2026-11-14 사용자) 평소엔 손바닥을 보이며 벌린 손(idle). 총이나 아이템을 잡으면 주먹 쥐듯 접는다
+      const f = this.gloveFollow?.[k];
+      let held = false;
+      for (const h of this.holdSways.values()) if (h.glove === k && h.amp > 0) held = true;
+      const name = this.handPose[k] ?? (f ? (f.hand ?? 'grip') : held ? 'fist' : 'idle');
       const tgt = typeof name === 'string' ? HAND_POSES[name] : name;
       if (!tgt) continue;
       const h = inner.hand;
@@ -744,6 +747,15 @@ export class Stage {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const q = this.particles[i];
       q.life -= dt;
+      if (q.update) {
+        // 직접 물리를 계산하는 물체 (잘린 총열 등)
+        q.update(Math.min(dt, 0.05));
+        if (q.life <= 0) {
+          this.scene.remove(q.mesh);
+          this.particles.splice(i, 1);
+        }
+        continue;
+      }
       q.vel.y -= 9.8 * dt * q.gravity;
       q.mesh.position.addScaledVector(q.vel, dt);
       if (q.helix && !q.bounced) {
@@ -1819,11 +1831,82 @@ export class Stage {
     return piece;
   }
   /** (내가 자를 때) 몸 쪽에서 잘린 총열이 중력으로 테이블 아래 어둠 속으로 떨어진다 */
-  fallBarrelTip() {
+  fallBarrelTip(onHit) {
     const piece = this._spawnCutPiece();
     this.cutPiece = null;
-    // 내 쪽으로 툭 — 테이블 끝을 넘어 아래로
-    this.particles.push({ mesh: piece, vel: V(0.1, 0.3, 1.2), spin: 3, gravity: 1, life: 1.4, floorY: -10, baseScale: 1 });
+    // (2026-11-14) 곧장 날아가지 않고 물리대로: 마지막 쇠가 끊어지며 잘린 자리를 축으로 총구 쪽이 처지고,
+    // 그 회전을 그대로 안은 채 무게중심이 포물선으로 떨어지며 빙글빙글 돈다. 테이블 테두리·바닥에 닿으면 튕긴다
+    const cp = this.gun.userData.cutPiece;
+    piece.updateMatrixWorld();
+    const cut = piece.position.clone();
+    const com = piece.localToWorld(V(0, 0, -cp.barrelLen / 2));
+    const off = cut.clone().sub(com); // 무게중심 → 잘린 자리 (조각 원점)
+    const dir = com.clone().sub(cut).normalize(); // 잘린 자리 → 총구
+    const side = new THREE.Vector3().crossVectors(dir, UP);
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    side.normalize();
+    // 총구 쪽이 아래로 (dir 을 UP 반대쪽으로 돌림) + 총열 축으로 살짝 구름
+    const w = side.clone().multiplyScalar(-(2.6 + Math.random() * 1.2)).addScaledVector(dir, (Math.random() - 0.5) * 4);
+    // 경첩처럼 잘린 자리를 축으로 돌기 시작 → 무게중심 속도 = w × (com - cut), 톱이 누르던 힘에 살짝 내 쪽·아래로
+    const vel = new THREE.Vector3().crossVectors(w, com.clone().sub(cut)).add(V(0.03, -0.05, 0.45));
+    const q = piece.quaternion.clone();
+    const dq = new THREE.Quaternion();
+    const tmp = new THREE.Vector3();
+    const Lr = cp.barrelLen;
+    const I = (Lr * Lr) / 12; // 막대의 관성 모멘트 (질량 1)
+    const R = 0.012; // 총열 반지름 정도
+    const floorY = 0.02;
+    const surfaceAt = (p) => (Math.abs(p.x) < HALF_W + RIM_W && p.z > FAR_Z - RIM_W && p.z < NEAR_Z + RIM_W ? RIM_TOP : floorY) + R;
+    const r = new THREE.Vector3();
+    const vp = new THREE.Vector3();
+    const imp = new THREE.Vector3();
+    let hits = 0;
+    const hitOn = [false, false]; // 테이블 / 바닥에 처음 닿을 때만 소리
+    this.particles.push({
+      mesh: piece,
+      life: 2.6,
+      update: (dt) => {
+        vel.y -= 9.8 * dt;
+        com.addScaledVector(vel, dt);
+        const a = w.length() * dt;
+        if (a > 1e-6) {
+          dq.setFromAxisAngle(tmp.copy(w).normalize(), a);
+          q.premultiply(dq);
+          off.applyQuaternion(dq);
+        }
+        // 양 끝(잘린 쪽·총구 쪽)이 테이블/바닥에 닿으면: 그 끝에 충격을 주어 튀어 오르며 돌고(한쪽 끝이 먼저 닿으면 반대쪽이 넘어감),
+        // 끝이 바닥 속으로 들어가지 않게 밀어 올린다. 닿을 때마다 미끄러짐·회전이 줄어 결국 눕는다
+        for (const sgn of [1, -1]) {
+          r.copy(off).multiplyScalar(sgn);
+          const end = tmp.copy(com).add(r);
+          const top = surfaceAt(end);
+          const pen = top - end.y;
+          if (pen <= 0) continue;
+          com.y += pen;
+          vp.crossVectors(w, r).add(vel);
+          if (vp.y < 0) {
+            const e = hits < 2 ? 0.35 : 0.15;
+            const rn = new THREE.Vector3().crossVectors(r, UP);
+            const j = (-(1 + e) * vp.y) / (1 + rn.lengthSq() / I);
+            imp.set(0, j, 0);
+            vel.add(imp);
+            w.add(rn.multiplyScalar(j / I));
+            // 마찰: 미끄러짐과 헛도는 회전을 줄인다
+            vel.x *= 0.8;
+            vel.z *= 0.8;
+            w.multiplyScalar(0.85);
+            const floor = top < 0.5;
+            if (!hitOn[floor ? 1 : 0] && j > 0.15) {
+              hitOn[floor ? 1 : 0] = true;
+              onHit?.(floor);
+            }
+            hits++;
+          }
+        }
+        piece.quaternion.copy(q);
+        piece.position.copy(com).add(off);
+      },
+    });
   }
   /** (딜러가 테이블 위 총을 벨 때) 잘린 끝이 그 자리에서 딜러 쪽 네모 칸 언저리로 살짝 밀려나며 틀어진다 */
   async slideCutPiece(ms = 260) {
@@ -2636,6 +2719,7 @@ export class Stage {
     this.chamberShow(null);
     this.gun.userData.pump.position.z = -0.22;
     this.gloveFollow = null;
+    this.handPose = { r: null, l: null };
     const home = this.view('base');
     this.camPos.copy(home.pos);
     this.camLook.copy(home.look);

@@ -637,3 +637,68 @@ button.test-btn {
     transform: translate(0, var(--jy));
   }
 }
+
+/* 효과음 후보 고르기 (테스트 모드, 오른쪽) */
+.sfx-panel {
+  position: fixed;
+  right: 10px;
+  top: calc(50px + env(safe-area-inset-top));
+  width: 250px;
+  max-height: calc(100vh - 70px);
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px dashed rgba(140, 200, 255, 0.4);
+  border-radius: 8px;
+  padding: 6px;
+  font-size: 12px;
+  color: #cfe6ff;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+#hud .sfx-panel {
+  pointer-events: auto;
+}
+.sfx-panel.hidden,
+.sfx-body.hidden {
+  display: none;
+}
+.sfx-help {
+  font-size: 11px;
+  color: #9fb6cc;
+  margin: 2px 0 6px;
+}
+.sfx-row {
+  margin-bottom: 5px;
+}
+.sfx-label {
+  font-size: 11px;
+  color: #ffe08a;
+}
+.sfx-ctl {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.sfx-ctl button {
+  padding: 3px 6px;
+  font-size: 11px;
+  margin: 0;
+}
+.sfx-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.sfx-copy {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.sfx-out {
+  white-space: pre-wrap;
+  font-size: 10.5px;
+  margin: 4px 0 0;
+}

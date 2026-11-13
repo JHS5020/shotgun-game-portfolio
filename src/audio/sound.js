@@ -3,103 +3,19 @@
 // - public/audio/bgm.mp3 파일이 있으면 그 곡을 대신 같은 효과로 재생한다.
 // - 분위기(mood): normal / tension / adrenaline / silent
 
+import { installSfxVariants } from './sfxVariants.js';
+
 const MOODS = {
-  normal: { freq: 450, gain: 0.55, tc: 0.5 },
+  normal: { freq: 750, gain: 0.55, tc: 0.5 }, // (2026-11-14) 450 은 너무 먹먹해서 곡마다 차이가 안 들렸다
   tension: { freq: 200, gain: 0.22, tc: 0.4 },
   adrenaline: { freq: 14000, gain: 0.95, tc: 0.12 },
   silent: { freq: 140, gain: 0.04, tc: 0.25 },
 };
 
 
-// ───────── BGM 곡 목록 ─────────
-// play(s = 마디 안 16분음표 0~15, bar = 마디, t = 시각, step = 16분음표 길이), this = Sound
-export const TRACKS = [
-  {
-    name: '1. 지하 클럽',
-    bpm: 122,
-    steps: 64,
-    play(s, bar, t, step) {
-      const roots = [55, 55, 43.65, 49]; // A A F G
-      if (s % 4 === 0) this._kickBeat(t);
-      if (s % 4 === 2) this._hat(t, 0.06);
-      else if (s % 2 === 1) this._hat(t, 0.025);
-      if (s === 4 || s === 12) this._clap(t);
-      if (s % 4 === 2 || s === 7 || s === 15) this._bass(t, roots[bar] * (s === 15 ? 2 : 1), step * 1.7);
-      if (s === 0) this._pad(t, roots[bar], step * 16);
-    },
-  },
-  {
-    name: '2. 벽 너머',
-    bpm: 124,
-    steps: 256,
-    play(s, bar, t, step) {
-      // D단조 16마디. 12~13마디는 킥이 빠지는 쉬어 가는 구간
-      const ROOTS = [36.71, 36.71, 29.14, 27.5]; // D D Bb A (아주 낮게)
-      const root = ROOTS[Math.floor(bar / 2) % 4];
-      const breakBar = bar === 12 || bar === 13;
-      if (s % 4 === 0 && !breakBar) this._kickBeat(t);
-      if (s % 4 === 2) this._hat(t, breakBar ? 0.03 : 0.07);
-      else if (!breakBar && s % 2 === 1) this._hat(t, 0.02);
-      if ((s === 4 || s === 12) && !breakBar) this._clap(t);
-      if (!breakBar && s % 4 !== 0) this._bass(t, root * 2 * (s % 4 === 3 && s > 8 ? 1.5 : 1), step * 0.9);
-      const stabAt = bar % 2 === 0 ? [6, 14] : [3, 10];
-      if (stabAt.includes(s)) this._stab(t, root * 8, step * 2.5);
-      if (s === 0 && bar % 2 === 0) this._pad(t, root * 2, step * 32);
-      if (bar % 4 === 3 && (s === 0 || s === 6 || s === 12)) this._lead(t, root * 16 * [1, 1.2, 1.5][s / 6], step * 4);
-    },
-  },
-  {
-    name: '3. 느린 맥박',
-    bpm: 100,
-    steps: 128,
-    play(s, bar, t, step) {
-      // E단조, 느리고 어두운 테크노. 마지막 마디 뒤 절반은 킥이 숨는다. 가끔 반음 어긋난 높은 음이 소름 돋게
-      const roots = [41.2, 41.2, 32.7, 36.71];
-      const root = roots[Math.floor(bar / 2) % 4];
-      const hush = bar === 7 && s >= 8;
-      if (s % 4 === 0 && !hush) this._kickBeat(t);
-      if (s % 2 === 0) this._hat(t, s % 4 === 2 ? 0.035 : 0.015);
-      if (s === 12) this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 6, gain: 0.12, attack: 0.001, decay: 0.03, out: this.bus });
-      if (s === 0 || s === 10) this._bass(t, root, step * 3);
-      if (s === 0 && bar % 4 === 0) this._pad(t, root, step * 64);
-      if (bar % 4 === 2 && (s === 0 || s === 8)) this._lead(t, root * 16 * (s === 0 ? 1 : 1.0595), step * 6);
-    },
-  },
-  {
-    name: '4. 네온 하우스',
-    bpm: 126,
-    steps: 128,
-    play(s, bar, t, step) {
-      // F단조 하우스: 엇박 베이스와 열린 하이햇, 엇박 코드 찌르기
-      const roots = [43.65, 51.91, 38.89, 49];
-      const root = roots[Math.floor(bar / 2) % 4];
-      if (s % 4 === 0) this._kickBeat(t);
-      if (s % 4 === 2) this._noiseAt(t, { type: 'highpass', freq: 6000, gain: 0.08, attack: 0.002, decay: 0.12, out: this.bus });
-      if (s === 4 || s === 12) this._clap(t);
-      if (s % 4 === 2) this._bass(t, root * 2, step * 1.5);
-      if ([3, 6, 11, 14].includes(s) && bar % 2 === 1) this._stab(t, root * 8, step * 1.5);
-      if (s === 0 && bar % 4 === 0) this._pad(t, root * 2, step * 64);
-    },
-  },
-  {
-    name: '5. 숨 막힘',
-    bpm: 92,
-    steps: 128,
-    play(s, bar, t, step) {
-      // 하프타임: 무겁게 끊기는 베이스, 쇳소리 타악기, 반음으로 부딪치는 높은 음
-      const roots = [32.7, 32.7, 34.65, 30.87];
-      const root = roots[Math.floor(bar / 2) % 4];
-      if (s === 0 || s === 10) this._kickBeat(t);
-      if (s === 8) this._clap(t);
-      if (s % 2 === 0) this._hat(t, 0.03);
-      if (s === 6 || s === 14) this._noiseAt(t, { type: 'bandpass', freq: 3200, q: 8, gain: 0.1, attack: 0.001, decay: 0.08, out: this.bus });
-      if (s === 0) this._bass(t, root, step * 6);
-      if (s === 10) this._bass(t, root * 1.5, step * 2);
-      if (bar % 2 === 1 && (s === 0 || s === 8)) this._lead(t, root * 16 * (s === 0 ? 1 : 1.0595), step * 6);
-      if (s === 0 && bar % 4 === 0) this._pad(t, root * 2, step * 64);
-    },
-  },
-];
+// ───────── BGM 곡 목록: tracks.js ─────────
+import { TRACKS } from './tracks.js';
+export { TRACKS };
 
 export class Sound {
   constructor() {
@@ -108,6 +24,7 @@ export class Sound {
     this.mood = 'normal';
     this.heartTimer = null;
     this.track = 0;
+    this.loadSfxPick(); // 효과음 후보 고른 번호 (sfxVariants.js)
   }
 
   async init() {
@@ -222,6 +139,8 @@ export class Sound {
     this.bus = ctx.createGain(); // 악기 → (바로 + 울림) → 벽
     this.bus.connect(this.clubIn);
     this.bus.connect(this.room);
+    this.pump = ctx.createGain(); // 킥마다 눌렸다 올라오는 악기들 (사이드체인)
+    this.pump.connect(this.bus);
     // 군중의 웅성거림 (계속)
     const crowd = ctx.createBufferSource();
     crowd.buffer = this.noise;
@@ -308,6 +227,153 @@ export class Sound {
     o.connect(f).connect(g).connect(this.bus);
     o.start(t);
     o.stop(t + dur + 0.05);
+  }
+
+  // ───────── 클럽 악기 (tracks.js 에서 씀) ─────────
+  _openHat(t, vol) {
+    this._noiseAt(t, { type: 'highpass', freq: 7000, gain: vol, attack: 0.002, decay: 0.22, out: this.bus });
+  }
+  /** 스네어: 몸통(낮은 잡음) + 줄 소리(밝은 잡음). body=false 면 가벼운 고스트 노트 */
+  _snare(t, g, body = true) {
+    this._noiseAt(t, { type: 'bandpass', freq: 2200, q: 0.8, gain: g, attack: 0.001, decay: 0.13, out: this.bus });
+    if (body) this._noiseAt(t, { type: 'lowpass', freq: 400, gain: g * 0.9, attack: 0.001, decay: 0.08, out: this.bus });
+  }
+  /** 애시드(303) 한 음: 톱니파 + 공명 큰 lowpass 가 확 열렸다 닫힘. acc = 강세 */
+  _acid(t, freq, dur, cut, acc = 0) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = freq;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.Q.value = acc ? 16 : 11;
+    f.frequency.setValueAtTime(cut * (acc ? 4.5 : 2.6), t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(120, cut * 0.6), t + dur);
+    const g = ctx.createGain();
+    this._env(g, t, acc ? 0.13 : 0.08, 0.003, dur);
+    o.connect(f).connect(g).connect(this.bus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+  /** 슈퍼소 화음: 음마다 톱니파 5개를 조금씩 어긋나게 → 넓고 번쩍이는 소리. 사이드체인(pump)을 거친다 */
+  _supersaw(t, freqs, dur, gain = 0.05) {
+    const ctx = this.ctx;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 3200;
+    const g = ctx.createGain();
+    this._env(g, t, gain, 0.004, dur);
+    f.connect(g).connect(this.pump ?? this.bus);
+    for (const fr of freqs) {
+      for (const det of [-24, -11, 0, 11, 24]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = fr;
+        o.detune.value = det;
+        o.connect(f);
+        o.start(t);
+        o.stop(t + dur + 0.05);
+      }
+    }
+  }
+  /** 짧게 튕기는 신스 음 (아르페지오) */
+  _pluck(t, freq, dur, gain = 0.05) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = freq;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(5000, t);
+    f.frequency.exponentialRampToValueAtTime(700, t + dur);
+    const g = ctx.createGain();
+    this._env(g, t, gain, 0.002, dur);
+    o.connect(f).connect(g).connect(this.pump ?? this.bus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+  /** 리스 베이스: 어긋난 톱니파 둘이 맥놀이하며 으르렁 */
+  _reese(t, freq, dur) {
+    const ctx = this.ctx;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(380, t);
+    f.frequency.linearRampToValueAtTime(700, t + dur * 0.5);
+    f.frequency.linearRampToValueAtTime(300, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.28, t + 0.02);
+    g.gain.setValueAtTime(0.28, t + dur * 0.8);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    f.connect(g).connect(this.bus);
+    for (const det of [-18, 18]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = freq;
+      o.detune.value = det;
+      o.connect(f);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+  }
+  /** 사이렌 리드: 떨리는(비브라토) 날카로운 사각파 — 하드스타일의 울부짖는 멜로디 */
+  _siren(t, freq, dur, gain = 1) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = freq;
+    const v = ctx.createOscillator();
+    v.frequency.value = 6.5;
+    const vg = ctx.createGain();
+    vg.gain.value = freq * 0.012;
+    v.connect(vg).connect(o.frequency);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq * 2;
+    f.Q.value = 1.2;
+    const g = ctx.createGain();
+    this._env(g, t, 0.06 * gain, 0.01, dur);
+    o.connect(f).connect(g).connect(this.pump ?? this.bus);
+    for (const x of [o, v]) {
+      x.start(t);
+      x.stop(t + dur + 0.05);
+    }
+  }
+  /** 찌그러진 하드스타일 킥 */
+  _hardKick(t) {
+    const ctx = this.ctx;
+    if (!this._shaper) {
+      this._shaper = ctx.createWaveShaper();
+      const c = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) c[i] = Math.tanh((i / 511.5 - 1) * 6);
+      this._shaper.curve = c;
+      const sg = ctx.createGain();
+      sg.gain.value = 0.5;
+      this._shaper.connect(sg).connect(this.bus);
+    }
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.09);
+    this._env(g, t, 1, 0.003, 0.32);
+    o.connect(g).connect(this._shaper);
+    o.start(t);
+    o.stop(t + 0.36);
+    this._beat(t);
+  }
+  /** 사이드체인: 킥 순간 pump 를 눌렀다가 dur 동안 다시 올린다 */
+  _duck(t, dur) {
+    if (!this.pump) return;
+    const g = this.pump.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(0.15, t);
+    g.linearRampToValueAtTime(1, t + dur);
+  }
+  /** 문 너머 군중의 환호: 여러 목소리 대역이 부풀었다 가라앉는다 */
+  _crowd(t, dur) {
+    for (const [f, q, gg] of [[500, 0.8, 0.12], [900, 1, 0.1], [1600, 1.2, 0.06]]) {
+      this._noiseAt(t, { type: 'bandpass', freq: f, q, gain: gg, attack: dur * 0.35, decay: dur * 0.65, out: this.bus });
+    }
   }
 
   _env(gainNode, t, peak, attack, decay) {
@@ -609,10 +675,10 @@ export class Sound {
       this._noiseAt(t + 0.004, { type: 'bandpass', freq: 5200, q: 2, gain: 0.05, attack: 0.002, decay: 0.05 }); // 유리 가루 아주 조금
     });
   }
+  /** 짧은 쇠 걸림 소리 (2026-11-14 사용자: 음이 미끄러지는 "뾱" 은 분위기와 안 맞아 없앰 — 음 높이가 변하지 않는 짧은 딸깍만) */
   stab() {
     this._play((t) => {
-      this._noiseAt(t, { type: 'highpass', freq: 2000, gain: 0.4, attack: 0.001, decay: 0.05 });
-      this._toneAt(t, { freq: 1400, freqEnd: 300, gain: 0.18, attack: 0.001, decay: 0.12 });
+      this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 2.5, gain: 0.25, attack: 0.001, decay: 0.03 });
     });
   }
   whoosh() {
@@ -748,6 +814,14 @@ export class Sound {
       hit(t + 0.21, 0.4);
       hit(t + 0.34, 0.18);
       hit(t + 0.42, 0.08);
+    });
+  }
+  /** 딜러가 톱 날 끝을 테이블에 박는 소리 (2026-11-14): 음 높이가 변하는 소리 없이 잡음만 — 단단한 나무에 날이 "턱" */
+  bladeStab() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 2400, q: 1.5, gain: 0.3, attack: 0.0005, decay: 0.012 });
+      this._noiseAt(t, { type: 'lowpass', freq: 700, gain: 0.8, attack: 0.001, decay: 0.06 });
+      this._noiseAt(t, { type: 'lowpass', freq: 200, gain: 0.45, attack: 0.002, decay: 0.1 });
     });
   }
   /** 쇠토막이 펠트 위에 툭 떨어져 밀리는 소리 */
@@ -893,3 +967,5 @@ export class Sound {
     });
   }
 }
+
+installSfxVariants(Sound);

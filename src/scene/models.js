@@ -878,6 +878,8 @@ export function makeItem(id) {
 // userData.setHand(이름 또는 {curl:[4], tip, thumb, thumbIn, spread}) / userData.hand = 지금 값
 export const HAND_POSES = {
   relax: { curl: [0.32, 0.36, 0.4, 0.44], thumb: 0.25, thumbIn: 0.2, spread: 0.04 },
+  // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
+  idle: { curl: [0.3, 0.28, 0.3, 0.36], thumb: 0.15, thumbIn: -0.1, spread: 0.26 },
   flat: { curl: [0.05, 0.05, 0.05, 0.05], thumb: 0.05, thumbIn: 0, spread: 0.02 },
   open: { curl: [0.02, 0.02, 0.02, 0.02], thumb: 0, thumbIn: -0.25, spread: 0.16 },
   fist: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0 },
@@ -938,8 +940,8 @@ function makeGlove(thumbSide) {
       const j = new THREE.Group();
       parent.add(j);
       const len = segLen[i][s];
-      const rad = 0.0074 - s * 0.0008 - (i === 3 ? 0.0007 : 0);
-      const seg = mesh(new THREE.CapsuleGeometry(rad, len - rad * 0.6, 4, 10), cloth, 0, 0, len / 2);
+      const rad = 0.0072 - (i === 3 ? 0.0007 : 0); // (2026-11-14 사용자) 마디가 나뉘어 보이지 않게 굵기를 같게, 겹치게
+      const seg = mesh(new THREE.CapsuleGeometry(rad, len, 4, 10), cloth, 0, 0, len / 2);
       seg.rotation.x = Math.PI / 2;
       j.add(seg);
       joints.push(j);
@@ -1170,7 +1172,8 @@ export function makeDealer() {
   });
   // 2026-11-13: 참고 GIF 사진에 맞춤 — 얼굴 가운데는 테이블 면보다 약 37cm 위, 딜러 쪽 테이블 끝에서 약 20cm 뒤, 폭 약 39cm
   // 2026-11-14 사용자: 얼굴이 테이블에 너무 붙어 있다 → 조금 더 뒤로
-  head.position.set(0, 1.2, -0.84);
+  // (2026-11-14 GIF 맞춤) 딜러 시점에서 GIF 와 같은 크기·자리로 보이게 아주 살짝 낮춤
+  head.position.set(0, 1.175, -0.84);
   head.scale.setScalar(0.87);
   root.add(head);
 
@@ -1182,13 +1185,22 @@ export function makeDealer() {
     return outer;
   };
   const gloves = { r: wrap(makeGlove(1)), l: wrap(makeGlove(-1)) };
-  for (const k of ['r', 'l']) gloves[k].userData.inner.scale.setScalar(1.15); // 2026-11-14 사용자: 손이 조금 더 크게
+  for (const k of ['r', 'l']) gloves[k].userData.inner.scale.setScalar(1.08); // 2026-11-14 사용자: 손이 조금 더 크게
   // 쉬는 자세: 손등이 위로, 자기 앞에 붙어 둥둥
-  const gloveRest = {
-    // 2026-11-14 사용자: 손도 너무 앞에 있다 → 조금 뒤로
-    r: { pos: new THREE.Vector3(-0.3, 0.87, -0.73), rot: new THREE.Euler(0.08, 0.25, 0.08) },
-    l: { pos: new THREE.Vector3(0.3, 0.87, -0.73), rot: new THREE.Euler(0.08, -0.25, -0.08) },
+  // 기다리는 자세 (2026-11-14 GIF `딜러방에처음진입할때야` 끝 무렵): 두 손을 얼굴 바로 아래 가까이 들고, 손바닥이 나를 보며 손가락을 벌린다.
+  // 손가락은 위(살짝 바깥), 손등은 딜러 쪽
+  const restRot = (side) => {
+    const Z = new THREE.Vector3(0.28 * side, 1, 0.12).normalize(); // 손가락 방향 (side -1 = 내 기준 왼쪽 손)
+    const Yb = new THREE.Vector3(0.12 * -side, 0.1, -1); // 손등
+    Yb.addScaledVector(Z, -Yb.dot(Z)).normalize();
+    const X = new THREE.Vector3().crossVectors(Yb, Z);
+    return new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Yb, Z));
   };
+  const gloveRest = {
+    r: { pos: new THREE.Vector3(-0.165, 0.9, -0.83), rot: restRot(-1) },
+    l: { pos: new THREE.Vector3(0.165, 0.9, -0.83), rot: restRot(1) },
+  };
+
   for (const k of ['r', 'l']) {
     gloves[k].userData.arc = 0.05; // 손은 곡선으로 움직인다 (anim.moveTo)
     gloves[k].position.copy(gloveRest[k].pos);

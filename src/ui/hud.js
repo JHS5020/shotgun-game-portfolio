@@ -52,6 +52,15 @@ const TEMPLATE = `
       <pre class="fc-saved"></pre>
     </div>
   </div>
+  <div class="sfx-panel hidden">
+    <div class="test-head"><b>🔊 효과음 고르기</b><button class="mini" data-act="sfx-fold">접기</button></div>
+    <div class="sfx-body">
+      <div class="sfx-help">◀ ▶ 로 후보를 바꾸고 ▶ 들어보기. 0번 = 지금 소리. 고른 소리는 게임에서도 그대로 들립니다.</div>
+      <div class="sfx-rows"></div>
+      <button class="mini sfx-copy" data-act="sfx-copy">📋 고른 번호 복사</button>
+      <pre class="sfx-out"></pre>
+    </div>
+  </div>
   <div class="crosshair hidden"></div>
   <div class="title-card"></div>
   <div class="caption-wrap"><div class="caption"></div></div>
@@ -138,6 +147,33 @@ export class Hud {
         el.textContent = on ? '🎨 색감 끄기' : '🎨 색감 켜기';
         break;
       }
+      case 'sfx-prev':
+      case 'sfx-next': {
+        const key = el.dataset.key;
+        const n = this.sfxDefs[key].list.length + 1;
+        const cur = this.sfxPick[key] ?? 0;
+        const i = (cur + (el.dataset.act === 'sfx-next' ? 1 : n - 1)) % n;
+        this.sfxPick[key] = i;
+        this.h.onSfxPick?.(key, i);
+        this._sfxRows();
+        this.h.onSfxPlay?.(key);
+        break;
+      }
+      case 'sfx-play':
+        this.h.onSfxPlay?.(el.dataset.key);
+        break;
+      case 'sfx-fold': {
+        const b = this.$('.sfx-body');
+        b.classList.toggle('hidden');
+        el.textContent = b.classList.contains('hidden') ? '펼치기' : '접기';
+        break;
+      }
+      case 'sfx-copy': {
+        const txt = this._sfxText();
+        this.$('.sfx-out').textContent = txt;
+        navigator.clipboard?.writeText(txt).catch(() => {});
+        break;
+      }
       case 'hold-toggle':
         this.h.onHold?.(el.dataset.hold, el.checked);
         break;
@@ -209,6 +245,37 @@ export class Hud {
           .join('');
       }
     }
+  }
+
+  // ───────── 효과음 후보 (테스트 모드 오른쪽) ─────────
+  /** defs = SFX (sfxVariants.js), pick = 고른 번호들 */
+  showSfxPanel(on, defs, pick) {
+    this.$('.sfx-panel').classList.toggle('hidden', !on);
+    if (!on) return;
+    this.sfxDefs = defs;
+    this.sfxPick = { ...pick };
+    this._sfxRows();
+  }
+  _sfxRows() {
+    this.$('.sfx-rows').innerHTML = Object.entries(this.sfxDefs)
+      .map(([key, v]) => {
+        const i = this.sfxPick[key] ?? 0;
+        const name = i === 0 ? '지금 소리' : v.list[i - 1].name;
+        return `<div class="sfx-row"><div class="sfx-label">${v.label}</div>
+          <div class="sfx-ctl"><button class="mini" data-act="sfx-prev" data-key="${key}">◀</button>
+          <span class="sfx-name" title="${name}">${i}. ${name}</span>
+          <button class="mini" data-act="sfx-next" data-key="${key}">▶</button>
+          <button class="mini" data-act="sfx-play" data-key="${key}" title="들어보기">🔊</button></div></div>`;
+      })
+      .join('');
+  }
+  _sfxText() {
+    return Object.entries(this.sfxDefs)
+      .map(([key, v]) => {
+        const i = this.sfxPick[key] ?? 0;
+        return `${v.label}: ${i}번 (${i === 0 ? '지금 소리' : v.list[i - 1].name})`;
+      })
+      .join(String.fromCharCode(10));
   }
 
   // ───────── 자유 카메라 ─────────

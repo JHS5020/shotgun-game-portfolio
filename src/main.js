@@ -6,6 +6,7 @@ import { decideDealerAction, runDealerAction } from './engine/dealerAi.js';
 import { Stage } from './scene/stage.js';
 import { SPEED, cancelAll, getEpoch } from './scene/anim.js';
 import { Sound, TRACKS } from './audio/sound.js';
+import { SFX } from './audio/sfxVariants.js';
 import { Hud, FREE_VIEWS } from './ui/hud.js';
 import { Director } from './director.js';
 import { ITEMS } from './engine/items.js';
@@ -35,9 +36,12 @@ const hud = new Hud(document.getElementById('hud'), {
   onStart: async (test) => {
     testMode = !!test;
     hud.showTestPanel(testMode);
+    hud.showSfxPanel(testMode, SFX, sound.sfxPick || {});
     await sound.init();
     startGame();
   },
+  onSfxPick: (key, i) => sound.setSfxPick(key, i),
+  onSfxPlay: (key) => SFX[key]?.demo(sound),
   onMusic: (n) => {
     sound.setTrack(n);
     try {
