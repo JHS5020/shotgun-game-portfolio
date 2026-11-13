@@ -173,6 +173,9 @@ export class Stage {
     // 손에 든 아이템도 사람 손처럼 가만히 있지 않고 아주 조금씩 흔들린다 (mesh → { glove, amp, w, ph, ... }). 그릴 때만 더했다 되돌린다
     this.holdSways = new Map();
     this._holdOn = [];
+    // 펌프를 당길 때 시선이 펌프 쪽으로 살짝 (0~1, 목표 → 실제는 조금 늦게 따라감)
+    this._pumpLook = 0;
+    this._pumpLookT = 0;
     this.sfx = null; // 소리 (director 가 넣어 준다: 펌프 철컥-착)
 
     this._buildRoom();
@@ -792,6 +795,12 @@ export class Stage {
     this.camera.lookAt(tmp.copy(this._eyeL).add(this._follow));
     if (this.roll) this.camera.rotateZ(this.roll);
     if (this.kick > 0.0005) this.camera.rotateX(this.kick);
+    // 펌프 쪽으로 고개가 아주 살짝 (오른쪽 약 2도, 아래 약 1.4도) — 펌프보다 조금 늦게 따라간다
+    this._pumpLook += (this._pumpLookT - this._pumpLook) * (1 - Math.exp(-dt * 9));
+    if (this._pumpLook > 0.002) {
+      this.camera.rotateY(-0.035 * this._pumpLook);
+      this.camera.rotateX(-0.025 * this._pumpLook);
+    }
     // 가만히 있어도 사람 눈처럼 아주 미세하게 숨 쉬고 흔들린다 (0.2도 이하)
     if (this.idleSway) {
       const a = this.idleSway;
@@ -1646,14 +1655,17 @@ export class Stage {
    * (2026-11-13 사용자) 나든 딜러든: 당겼다가 바로 튕겨 돌아오지 않는다 — 실제 장전처럼 끝까지 쭉 당겨 "철컥" 걸리고,
    * 그 자리에서 0.3초쯤 멈췄다가(그사이 탄이 빠져나감) 앞으로 밀어 "착" 잠근다. hold = 끝에서 멈추는 시간(ms)
    */
-  async pump({ eject = null, half = false, by = 'player', hold = 320, sound = true, onMove = null } = {}) {
+  async pump({ eject = null, half = false, by = 'player', hold = 250, sound = true, onMove = null } = {}) {
     const { pump } = this.gun.userData;
     const z0 = -0.22;
     const dist = half ? 0.045 : 0.07;
+    // (2026-11-13 사용자) 내가 펌프를 당길 땐 시선이 아주 살짝 오른쪽 아래(펌프 쪽)로 따라갔다가, 밀면 돌아온다
+    const glance = by === 'player' && !half && this.followObj === this.gun;
     // onMove(dz): 펌프가 움직인 거리(총 기준) — 따로 움직이는 손이 펌프를 그대로 따라가게
     const set = (z) => {
       pump.position.z = z;
       onMove?.(z - z0);
+      if (glance) this._pumpLookT = (z - z0) / dist;
     };
     // 펌프를 당길 땐 총 전체가 뒤로 덜컥, 밀 땐 앞으로 덜컥 (고정된 채 펌프만 움직이지 않는다)
     if (sound) this.sfx?.rackPull();
@@ -1667,6 +1679,7 @@ export class Stage {
     await wait(hold);
     if (sound) this.sfx?.rackPush();
     await animate(160, (k) => set(z0 + dist * (1 - k)), (t) => t * t);
+    this._pumpLookT = 0;
     this.gunJolt(-0.014); // 앞으로 "착" 잠김
   }
   /** 탄피 배출: 포물선을 그리며 테이블에 떨어져, 다음 장전 때까지 그대로 남는다.
@@ -1677,9 +1690,14 @@ export class Stage {
     sh.position.copy(p0);
     this.scene.add(sh);
     const j = () => (Math.random() - 0.5) * 0.05;
-    const land = by === 'player' ? V(0.11 + j(), T + 0.012, 0.0 + j()) : V(-0.13 + j(), T + 0.012, -0.04 + j());
+    // (2026-11-13 사용자) 내가 뺀 탄은 멀리 크게 날아가지 않는다 — 배출구에서 오른쪽으로 툭 튀어나와 내 앞 테이블 가까이에 떨어진다
+    const land =
+      by === 'player'
+        ? V(Math.min(0.42, p0.x + 0.12) + j() * 0.6, T + 0.012, Math.min(0.72, p0.z - 0.12) + j() * 0.6)
+        : V(-0.13 + j(), T + 0.012, -0.04 + j());
     // 2026-11-13: 너무 높이 튀지 않게 — 배출구에서 옆으로 툭 튀어나와 낮은 포물선으로, 빙글빙글(나선) 돌며 떨어진다
-    const t = Math.max(0.3, Math.min(0.42, Math.sqrt(Math.max(0.02, p0.y - land.y) / 4.9) + 0.14)); // 날아가는 시간
+    const fall = Math.sqrt(Math.max(0.02, p0.y - land.y) / 4.9); // 그냥 떨어지는 시간
+    const t = by === 'player' ? Math.max(0.2, Math.min(0.3, fall + 0.04)) : Math.max(0.3, Math.min(0.42, fall + 0.14)); // 날아가는 시간 (짧을수록 낮게)
     const vel = land.clone().sub(p0).divideScalar(t);
     vel.y += 0.5 * 9.8 * t;
     const side = new THREE.Vector3().crossVectors(vel, UP).normalize();
@@ -2042,9 +2060,11 @@ export class Stage {
     };
     // 오른손(방아쇠): 손목이 내 쪽을 향하고 손가락이 딜러 쪽으로 손잡이를 감싼다 (살짝 비스듬히)
     const trig = V(0.38, 0, -0.92);
+    // 왼손(펌프, 내 기준 오른쪽): (2026-11-13 사용자: 어색함) 공중에 떠서 펌프 뒤끝을 거꾸로 쥐던 것을 —
+    // 딜러 쪽에서 손을 덮어 손바닥이 펌프 가운데 위에 얹히고, 손가락은 펌프를 넘어 내 쪽으로 감싸 내려온다
     return this._grip('rest', {
       r: { p: V(0.042, -0.045, 0.09), basis: B(trig) },
-      l: { p: V(0.046, -0.012, -0.165), basis: B(across.clone().negate()) },
+      l: { p: V(0.03, -0.014, -0.215), basis: B(across) },
     });
   }
   /** 딜러가 테이블의 총을 집는다: 총을 보고 → 오른손이 먼저 곡선을 그리며 손잡이를 위에서 덮어 쥐고, 왼손이 조금 늦게 펌프 →
@@ -2154,25 +2174,16 @@ export class Stage {
     const ei0 = d.faceMat.emissiveIntensity;
     d.faceMat.emissive.setHex(0xffffff);
     d.faceMat.emissiveIntensity = 2.5;
-    // 총: 위로 튕기며 총구가 오른쪽으로 넘어간다
-    const p0 = g.position.clone();
-    const q0 = g.quaternion.clone();
-    const pUp = p0.clone().add(V(0.12, 0.16, 0.08));
-    const qUp = q0.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -0.9));
+    // (2026-11-13 사용자) 총은 위로 솟구치지 않는다 — 맞는 순간 손에서 빠져 곧바로 테이블 쪽으로 떨어진다
     const gunFly = (async () => {
-      await animate(230, (k) => {
-        g.position.lerpVectors(p0, pUp, k);
-        g.quaternion.slerpQuaternions(q0, qUp, k);
-      }, ease.out);
       this.ejectShell(eject, 'dealer');
       // 떨어진다: 몸통은 먼저 눕고(테이블을 뚫지 않게) 테이블에 툭 → 작게 한 번 튄다
       const p1 = g.position.clone();
       const q1 = g.quaternion.clone();
-      await animate(300, (k) => {
+      await animate(340, (k) => {
         g.position.lerpVectors(p1, GUN_REST.pos, k);
-        g.position.y += Math.sin(k * Math.PI) * 0.04;
-        g.quaternion.slerpQuaternions(q1, GUN_REST.quat, Math.min(1, k * 1.6));
-      }, ease.in);
+        g.quaternion.slerpQuaternions(q1, GUN_REST.quat, Math.min(1, k * 1.5));
+      }, (t) => t * t);
       await animate(110, (k) => (g.position.y = GUN_REST.pos.y + Math.sin(k * Math.PI) * 0.025), ease.linear);
       this.gunToRest();
     })();
@@ -2538,6 +2549,7 @@ export class Stage {
   resetAll({ keepDealer = false } = {}) {
     for (const o of [...this.temps]) this.remove(o);
     this.holdSways.clear();
+    this._pumpLookT = this._pumpLook = 0;
     this.follow(null);
     this._kickT = this.kick = 0;
     this.hidePaddles(0);

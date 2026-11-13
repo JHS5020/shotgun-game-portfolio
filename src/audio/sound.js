@@ -336,6 +336,17 @@ export class Sound {
     this._noiseAt(at, { type: 'lowpass', freq: 500, gain: 0.5 * g, attack: 0.001, decay: 0.05 });
     this._toneAt(at, { type: 'square', freq: 210, freqEnd: 120, gain: 0.09 * g, attack: 0.001, decay: 0.045 });
     this._toneAt(at, { type: 'triangle', freq: 1650, gain: 0.03 * g, attack: 0.001, decay: 0.03 });
+    // (2026-11-13 사용자) 쇠끼리 부딪는 소리: 서로 안 맞는 높은 쇳소리 여러 개를 아주 짧게 (길게 울리지 않게)
+    this._noiseAt(at, { type: 'highpass', freq: 4800, gain: 0.32 * g, attack: 0.0005, decay: 0.03 });
+    this._noiseAt(at + 0.004, { type: 'bandpass', freq: 3300, q: 6, gain: 0.35 * g, attack: 0.0005, decay: 0.05 });
+    for (const [fr, gg, dd] of [
+      [2870, 0.05, 0.06],
+      [4130, 0.04, 0.045],
+      [5610, 0.03, 0.035],
+      [7290, 0.02, 0.025],
+    ]) {
+      this._toneAt(at, { type: 'triangle', freq: fr, freqEnd: fr * 0.985, gain: gg * g, attack: 0.0005, decay: dd });
+    }
   }
   /** 펌프를 끝까지 당김: 쇠가 긁히며 → 끝에 "철컥" 걸림 (stage.pump 의 당기는 시간 0.19초에 맞춤) */
   rackPull() {
