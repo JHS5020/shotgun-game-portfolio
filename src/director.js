@@ -918,7 +918,8 @@ export class Director {
       await Promise.all([st.liftArc(m, this._chest(), 300, { scale: 1, quat: this._frontQuat(e.item, front, base.pos) }), atBase ? null : st.cameraTo(base, 300)]);
       await wait(140);
       // 가슴에서 올라오면서 곧바로 그 아이템의 행동으로 이어진다 (돋보기·수갑은 각자 연출에서 꺼낸다)
-      if (!['magnifier', 'cuffs'].includes(e.item)) await moveTo(m, { pos: front }, 180, ease.out);
+      // 톱도 암흑시야에서 바로 세우며 올라온다 (보이는 앞 가운데에 먼저 놓지 않는다)
+      if (!['magnifier', 'cuffs', 'saw'].includes(e.item)) await moveTo(m, { pos: front }, 180, ease.out);
     } else {
       // 가져오는 곡선이 그대로 그 아이템 연출로 이어진다 (중간에 멈춰 있지 않는다)
       this.active.glove = await this._dealerFetch('dealer', e.slot, m, e.item);
@@ -1519,84 +1520,127 @@ export class Director {
     const cutLocal = st.gun.userData.cutLocal.clone(); // 잘리는 자리: 펌프 바로 앞 (떨어져 나가는 조각과 같은 자리)
 
     if (mine) {
-      // (2026-11-13 사용자) 단계를 하나씩 끊지 않고 사람 손처럼 이어서: 총을 왼손으로 당겨 오는 동안
-      // 오른손의 톱은 손목을 이리저리 틀며 날을 펼치고, 총열 위쪽으로 돌아 들어가 자를 자리 바로 위에 닿는다 (총열을 뚫고 지나가지 않는다)
+      // (2026-11-13 GIF `내가톱사용연출…가까워짐.gif`, 0.05초 단위로 맞춤)
+      //  0.0~0.5초: 암흑시야(가슴 오른쪽 아래)에서 톱이 반시계로 도는 시계침처럼 세워지며 올라오고, 그동안 접힌 날을 빠르게 펼친다
+      //  0.3~1.0초: 총을 비스듬히 세워 들고(총구는 앞·살짝 오른쪽 위), 긴장해서 시점이 낮게·가깝게 + 화면이 살짝 기운다
+      //  1.0~1.35초: 톱이 계속 반시계로 돌아 총열을 가로질러 내려와 닿는다 (손잡이 오른쪽 아래, 날 끝 왼쪽 위)
+      //  사각사각 → 잘리는 순간 저항이 없어져 톱이 툭 내려가고 총열 조각이 떨어진다 → 천천히 줌아웃·기울기 복귀 → 잘린 총구를 보여 준다
+      const bv = st.view('base');
+      const F = bv.look.clone().sub(bv.pos).normalize();
+      const R = new THREE.Vector3().crossVectors(F, UP).normalize();
+      const U = new THREE.Vector3().crossVectors(R, F).normalize();
+      // 화면 평면에서 각도 th(라디안, 0 = 오른쪽, 90도 = 위)로 날이 향하는 톱. 톱니(-y)는 시계 방향 쪽(세웠을 때 왼쪽)
+      const sawQ = (th, lean = 0) => {
+        const X = R.clone().multiplyScalar(Math.cos(th)).addScaledVector(U, Math.sin(th)).addScaledVector(F, lean).normalize();
+        const Y = R.clone().multiplyScalar(Math.sin(th)).addScaledVector(U, -Math.cos(th));
+        Y.addScaledVector(X, -Y.dot(X)).normalize();
+        return basis(X, Y, new THREE.Vector3().crossVectors(X, Y));
+      };
+      const dirOf = (th) => R.clone().multiplyScalar(Math.cos(th)).addScaledVector(U, Math.sin(th));
+      const backOf = (th) => R.clone().multiplyScalar(Math.sin(th)).addScaledVector(U, -Math.cos(th));
+      const rad = (d) => (d * Math.PI) / 180;
+
+      // 총을 든 자세에서의 잘리는 자리
       const gp = st.gunPose('saw');
-      const tmp = new THREE.Object3D();
-      tmp.position.copy(gp.pos);
-      tmp.quaternion.copy(gp.quat);
-      tmp.scale.copy(st.gun.scale);
-      tmp.updateMatrixWorld(true);
-      const Xg = V(1, 0, 0).applyQuaternion(gp.quat); // 총의 옆 방향 (내 쪽)
-      const Yg = V(0, 1, 0).applyQuaternion(gp.quat); // 총의 위
-      const cut = tmp.localToWorld(cutLocal.clone());
-      // 톱: 날은 앞 왼쪽(총열을 가로질러), 손잡이는 내 쪽 오른편(오른손), 톱니(-y)는 아래 총열 쪽
-      const X = Xg.clone().negate();
-      const qSaw = basis(X, Yg, new THREE.Vector3().crossVectors(X, Yg));
+      const cut = cutLocal.clone().applyQuaternion(gp.quat).add(gp.pos);
       const mid = (L * SC) / 2;
-      const at = (o) => cut.clone().addScaledVector(X, -mid + o).addScaledVector(Yg, 0.011 * SC + 0.012);
+      const TH_CUT = rad(150);
+      const H_OFF = 0.011 * SC + 0.011; // 톱니 줄이 총열 윗면에 닿는 높이
+      const atCut = (o, sink = 0) =>
+        cut.clone().addScaledVector(dirOf(TH_CUT), -mid + o).addScaledVector(backOf(TH_CUT), H_OFF - sink);
+
       const p0 = m.position.clone();
       const q0 = m.quaternion.clone();
-      const p3 = at(0).addScaledVector(Yg, 0.06);
-      const p1 = p0.clone().add(V(0.03, 0.06, 0.02)); // 손을 살짝 들어 올리며
-      const p2 = p3.clone().addScaledVector(Yg, 0.09).add(V(0.04, 0.02, 0.05)); // 총열 위쪽 내 쪽에서 내려온다
-      const bez = (t) => {
-        const u = 1 - t;
-        return p0.clone().multiplyScalar(u * u * u).addScaledVector(p1, 3 * u * u * t).addScaledVector(p2, 3 * u * t * t).addScaledVector(p3, t * t * t);
+      const s0 = m.scale.x;
+      const pUp = st.viewPointOf(bv, 0.42, 0.14, -0.1); // 세워 든 톱의 손잡이 자리 (화면 오른쪽, 손잡이는 화면 아래 밖)
+      // 화면 오른쪽 아래 밖을 지나 올라온다 (보이는 곳에서 옆으로 누운 채 지나가지 않게)
+      const pIn = pUp.clone().addScaledVector(R, -0.04).addScaledVector(U, -0.17);
+      const sway = (t, a = 1) => R.clone().multiplyScalar(Math.sin(t * 7.1) * 0.004 * a).addScaledVector(U, Math.sin(t * 5.3 + 1) * 0.003 * a);
+      const roll0 = st.roll || 0;
+      const rollTo = (r, ms, e = ease.inOut) => {
+        const a0 = st.roll || 0;
+        return animate(ms, (k) => (st.roll = a0 + (r - a0) * k), e);
       };
-      const wob = new THREE.Quaternion();
-      const e3 = new THREE.Euler();
+
+      // 1) 올라오며 반시계로 세우고 날을 빠르게 펼친다 (0.52초)
       s.whoosh();
       let clacked = false;
+      st.follow(m, 0.5);
+      const gunLift = wait(300).then(() => st.moveGun('saw', 700));
+      // 시점: 총을 드는 동안 낮게·가깝게 다가가며 살짝 오른쪽으로 기운다 (긴장)
+      const sv = { pos: bv.pos.clone().addScaledVector(U, -0.035).addScaledVector(F, 0.05).addScaledVector(R, 0.01), look: bv.look.clone().lerp(cut, 0.35) };
+      const camIn = wait(450).then(() => Promise.all([st.cameraTo(sv, 800, ease.out), st.zoomTo(1.22, 900), rollTo(roll0 - 0.045, 800, ease.out)]));
+      await animate(520, (_, t) => {
+        const k = ease.out(t);
+        const u = 1 - k;
+        m.position.copy(p0).multiplyScalar(u * u).addScaledVector(pIn, 2 * u * k).addScaledVector(pUp, k * k);
+        m.scale.setScalar(s0 + (SC - s0) * Math.min(1, t * 2.5));
+        const th = rad(25) + (rad(95) - rad(25)) * ease.inOut(t);
+        // 처음부터 화면을 마주 본 채(시계침처럼) 돈다 — 가슴에서 쥔 방향은 첫 순간(화면 밖)에만 섞인다
+        m.quaternion.slerpQuaternions(q0, sawQ(th, -0.1), Math.min(1, t * 8));
+        // 날은 올라오는 도중(0.15~0.45)에 빠르게 펼쳐진다
+        const uf = Math.min(1, Math.max(0, (t - 0.15) / 0.3));
+        if (uf > 0 && !clacked) {
+          clacked = true;
+          s.mechClack();
+        }
+        blade.rotation.z = -Math.PI * (1 - ease.out(uf));
+      }, ease.linear);
+      s.stab();
+      // 2) 세운 채 손이 미세하게 흔들리며 총이 들려 오기를 기다린다
       await Promise.all([
-        st.moveGun('saw', 650),
-        animate(700, (_, t) => {
-          const k = ease.inOut(t);
-          m.position.copy(bez(k));
-          // 손목: 펼치는 동안 이리저리 틀었다가 자를 각도로
-          e3.set(Math.sin(t * Math.PI * 2) * 0.18 * (1 - t), Math.sin(t * Math.PI) * 0.3, -Math.sin(t * Math.PI * 1.5) * 0.22 * (1 - t));
-          wob.setFromEuler(e3);
-          m.quaternion.slerpQuaternions(q0, qSaw, ease.inOut(Math.min(1, t * 1.15))).multiply(wob);
-          m.scale.setScalar(1 + (SC - 1) * ease.out(Math.min(1, t / 0.35)));
-          // 날은 움직이는 도중(0.1~0.55)에 철컥 펼쳐진다
-          const u = Math.min(1, Math.max(0, (t - 0.1) / 0.45));
-          if (u > 0 && !clacked) {
-            clacked = true;
-            s.mechClack();
-          }
-          blade.rotation.z = -Math.PI * (1 - ease.out(u));
+        gunLift,
+        animate(420, (k, t) => {
+          m.position.copy(pUp).add(sway(t));
+          m.quaternion.copy(sawQ(rad(95) + Math.sin(t * Math.PI) * 0.06, -0.1));
         }, ease.linear),
       ]);
-      s.stab();
+      // 3) 계속 반시계로 돌며 총열을 가로질러 내려와 닿는다 (0.35초)
+      const pFrom = m.position.clone();
+      const pTo = atCut(0);
+      const pMid = pFrom.clone().lerp(pTo, 0.5).addScaledVector(U, 0.05).addScaledVector(F, -0.02);
+      s.whoosh();
+      await animate(360, (_, t) => {
+        const k = ease.inOut(t);
+        const u = 1 - k;
+        m.position.copy(pFrom).multiplyScalar(u * u).addScaledVector(pMid, 2 * u * k).addScaledVector(pTo, k * k);
+        m.quaternion.copy(sawQ(rad(95) + (TH_CUT - rad(95)) * k, -0.1 * (1 - k)));
+      }, ease.linear);
+      await camIn;
       await this._hold('saw');
-      await moveTo(m, { pos: at(0) }, 90);
-      // 사각사각 — 오른손으로 빠르게. 자르는 동안 긴장해서 시점이 살짝 다가간다 (GIF 6)
-      const N = 7;
-      const sv = st.view('base');
-      st.zoomTo(1.2, 900);
-      st.cameraTo({ pos: sv.pos.clone().add(V(0.012, -0.03, -0.045)), look: sv.look.clone().lerp(cut, 0.35) }, 900, ease.out);
+      // 4) 사각사각 — 오른손으로 빠르게 밀고 당긴다. 썰릴수록 조금씩 파고든다. 화면은 톱질 박자에 아주 살짝 흔들린다
+      const N = 8;
+      const qCut = sawQ(TH_CUT);
       for (let i = 0; i < N; i++) {
-        s.sawStroke(0.075, false);
-        wait(75).then(() => s.sawStroke(0.075, true));
-        const down = -0.0035 * i;
-        await animate(75, (k) => m.position.copy(at(0.045 * Math.sin(k * Math.PI))).addScaledVector(Yg, down), ease.linear);
-        if (i === N - 1) {
-          // 마지막에 썰리는 순간: 잘린 총열이 중력으로 테이블 아래로 툭 떨어진다
-          st.fallBarrelTip();
-          s.metalDrop(0.42); // 테이블 아래 바닥에 떨어지는 쇳소리 (띠링 없음)
-          st.shake(0.012);
-        }
-        await animate(75, (k) => m.position.copy(at(-0.045 * Math.sin(k * Math.PI))).addScaledVector(Yg, down), ease.linear);
-        if (i % 2 === 0) st.spawnBits(cut.clone().addScaledVector(Yg, 0.02), { count: 3, color: 0x999999, size: 0.004, speed: 0.5, life: 0.6 });
+        s.sawStroke(0.08, false);
+        wait(80).then(() => s.sawStroke(0.08, true));
+        const sink = 0.0016 * i;
+        await animate(80, (k) => {
+          m.position.copy(atCut(0.05 * Math.sin(k * Math.PI), sink));
+          m.quaternion.copy(qCut);
+          st.roll = roll0 - 0.045 + Math.sin(k * Math.PI) * 0.004;
+        }, ease.linear);
+        await animate(80, (k) => {
+          m.position.copy(atCut(-0.05 * Math.sin(k * Math.PI), sink));
+          st.roll = roll0 - 0.045 - Math.sin(k * Math.PI) * 0.004;
+        }, ease.linear);
+        if (i % 2 === 0) st.spawnBits(cut.clone().addScaledVector(U, 0.012), { count: 4, color: 0xb0b0b0, size: 0.0035, speed: 0.5, life: 0.6 });
       }
-      // 3) 썰던 손을 멈추고 잠깐 그대로 → 오른쪽 아래로 툭 떨어뜨린다 (시점은 서서히 원래대로)
-      st.zoomTo(1, 700);
-      await wait(450);
+      // 5) 잘렸다: 누르던 힘에 저항이 없어져 톱이 툭 내려가고, 총열 조각은 떨어져 테이블 아래 바닥에 땡그랑
+      st.fallBarrelTip();
+      s.metalDrop(0.42);
+      const pc = m.position.clone();
+      await animate(110, (k) => m.position.copy(pc).addScaledVector(backOf(TH_CUT), -0.055 * k).addScaledVector(U, -0.02 * k), ease.in);
+      // 6) 천천히 줌아웃하며 원래 시점·기울기로. 톱은 잠깐 그대로 있다가 오른쪽 아래로 떨어뜨린다
+      st.zoomTo(1, 1000);
+      st.cameraTo(bv, 1000, ease.inOut);
+      rollTo(roll0, 1000);
+      await wait(320);
       this.active = null;
       if (st.followObj === m) st.follow(null);
       st.toss(m, V(0.35, -0.2, 0.25), 2.5, 1.0);
+      await wait(420);
       // (GIF 6) 잘린 총구를 눈앞으로 들어 올려 본다: 잘린 끝(총열·탄창 관 두 구멍)이 화면 아래 가운데에서 나를 향한다 → 그대로 내려놓는다
-      const bv = st.view('base');
       const bfw = bv.look.clone().sub(bv.pos).normalize();
       const bright = new THREE.Vector3().crossVectors(bfw, UP).normalize();
       const bup = new THREE.Vector3().crossVectors(bright, bfw).normalize();

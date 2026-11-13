@@ -614,6 +614,24 @@ export class Sound {
       src.stop(t + dur + 0.05);
       lfo.start(t);
       lfo.stop(t + dur + 0.05);
+      // (2026-11-13 사용자) 나무 써는 소리가 아니라 쇠를 긁고 써는 소리: 쇠가 비명처럼 끼익거리는 높은 배음(음정이 조금씩 흔들림)
+      // + 쇳가루가 갈리는 날카로운 치찰음
+      const base = pull ? 3350 : 3900;
+      for (const [mul, a] of [[1, 0.05], [1.37, 0.035], [1.93, 0.025], [2.61, 0.015]]) {
+        const o = ctx.createOscillator();
+        o.type = 'triangle';
+        const f = base * mul * (0.97 + Math.random() * 0.06);
+        o.frequency.setValueAtTime(f, t);
+        o.frequency.linearRampToValueAtTime(f * (pull ? 1.04 : 0.95), t + dur);
+        const og = ctx.createGain();
+        og.gain.setValueAtTime(0.0001, t);
+        og.gain.linearRampToValueAtTime(a, t + dur * 0.3);
+        og.gain.linearRampToValueAtTime(0.0001, t + dur + 0.02);
+        o.connect(og).connect(trem);
+        o.start(t);
+        o.stop(t + dur + 0.05);
+      }
+      this._noiseAt(t, { type: 'bandpass', freq: 6500, q: 3, gain: 0.16, attack: dur * 0.3, decay: dur * 0.8 });
     });
   }
   /** 딜러가 톱으로 총열을 한 번에 그어 벨 때: 슥 + 챙 (쇠가 잘리는 날카로운 소리) */
@@ -629,7 +647,8 @@ export class Sound {
   metalDrop(delay = 0) {
     this._play((t0) => {
       // 쇠파이프의 울림은 음이 고르지 않은 여러 배음 (맑은 "띠링"이 아니라 거친 "쨍")
-      const PART = [[742, 0.11, 0.3], [1563, 0.1, 0.24], [2618, 0.07, 0.2], [3907, 0.05, 0.14], [5320, 0.03, 0.1]];
+      // (2026-11-13 사용자) 쇠와 딱딱한 바닥이 만나는 "땡그랑": 첫 충돌은 크고 쨍하게 조금 울리고(땡), 튀며 작게 그랑그랑
+      const PART = [[742, 0.16, 0.5], [1563, 0.14, 0.42], [2618, 0.1, 0.34], [3907, 0.07, 0.24], [5320, 0.04, 0.16]];
       const hit = (t, g, pitch = 1) => {
         this._noiseAt(t, { type: 'highpass', freq: 2200, gain: 0.5 * g, attack: 0.001, decay: 0.035 }); // 부딪히는 순간
         this._noiseAt(t, { type: 'lowpass', freq: 700, gain: 0.45 * g, attack: 0.001, decay: 0.07 }); // 바닥의 둔탁함

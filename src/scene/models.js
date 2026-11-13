@@ -156,6 +156,12 @@ export function makeGun() {
   bore.rotation.y = Math.PI;
   bore.position.z = 0.019;
   muzzle.add(bore);
+  // 잘렸을 때만: 잘린 면 바로 앞에 총열 구멍(위)과 탄창 관 구멍(아래) — 쇠 테두리가 남은 검은 구멍 두 개
+  const tubeBore = new THREE.Mesh(new THREE.CircleGeometry(0.0085, 14), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  tubeBore.rotation.y = Math.PI;
+  tubeBore.position.set(0, -0.034, -0.0015);
+  tubeBore.visible = false;
+  muzzle.add(tubeBore);
   g.add(muzzle);
 
   outer.userData = {
@@ -187,15 +193,20 @@ export function makeGun() {
         mat.depthWrite = true;
       }
       muzzle.position.z = cut ? CUT_Z : -0.62;
+      // 잘린 면(원통 마개)에 가려지지 않게 구멍을 면 바로 앞에 붙인다
+      bore.position.z = cut ? -0.0015 : 0.019;
+      tubeBore.visible = cut;
     },
     /** 잘린 총열 복구: 투명도 0 에서 총열 전체가 제자리에 스르륵 나타난다 (자라나지 않는다). k: 0 → 1 */
     setRestore(k) {
       for (const [m, f, y] of [[tip, FRONT, 0.02], [tubeTip, TUBE_FRONT, -0.014]]) {
         m.visible = true;
         m.scale.y = 1;
-        // 앞쪽에서 아주 조금 미끄러져 들어오며 맞물린다
-        m.position.set(0, y, f.z0 - f.len / 2 - 0.012 * (1 - k));
+        // (2026-11-13 사용자) 떨어진 총열이 와서 붙는 게 아니다 — 원래 자리 그대로에서 투명도만 0 → 100%
+        m.position.set(0, y, f.z0 - f.len / 2);
       }
+      tubeBore.visible = false; // 잘린 면 구멍은 새 총열 속으로 사라진다
+      bore.position.z = 0.019;
       const op = k;
       for (const mat of [frontMat, frontTubeMat]) {
         mat.transparent = op < 1;

@@ -1437,13 +1437,18 @@ export class Stage {
       case 'saw': {
         // 톱질: 총을 몸 쪽으로 바짝 당겨 왼손으로 든다. 총구는 오른쪽(조금 앞), 총 위쪽이 하늘을 본다.
         // 잘리는 자리는 테이블 끝 바로 앞(내 쪽) → 잘린 총열은 테이블 위가 아니라 테이블 아래로 떨어진다
-        const muzzle = V(0.88, 0.05, -0.47).normalize();
+        // (2026-11-13 GIF 다시) 총구는 앞(먼 쪽)·살짝 오른쪽 위로, 개머리판은 화면 아래 왼쪽 밖(가슴 아래)으로 비스듬히 세워 든다.
+        // 잘리는 자리(펌프 바로 앞)가 화면 가운데 조금 아래에 온다 → 톱은 그 위를 가로질러 썬다
+        const bv = this.view('base');
+        const flat = bv.look.clone().sub(bv.pos).setY(0).normalize();
+        const rgt = new THREE.Vector3().crossVectors(flat, UP).normalize();
+        // 화면에서 왼쪽 아래 → 오른쪽 위로 비스듬히 보이게 총구를 오른쪽으로 더 튼다 (거의 수직으로 서 보이면 안 됨)
+        const muzzle = flat.clone().addScaledVector(rgt, 0.55).addScaledVector(UP, 0.4).normalize();
         const z = muzzle.clone().negate();
         const y = UP.clone().addScaledVector(z, -UP.dot(z)).normalize();
         const x = new THREE.Vector3().crossVectors(y, z);
         const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-        // 시선은 기본 시점 그대로 두고, 총이 눈앞 가까이 온다
-        const cutAt = this.viewPointOf(this.view('base'), 0.27, 0.03, -0.06);
+        const cutAt = this.viewPointOf(bv, 0.4, -0.02, -0.07);
         const pos = cutAt.sub(this.gun.userData.cutLocal.clone().applyQuaternion(quat));
         return { pos, quat };
       }
