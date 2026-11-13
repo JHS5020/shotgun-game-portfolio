@@ -248,7 +248,7 @@ export class Director {
     if (e.side === 'player') this.stage.gazeAtPlayer();
   }
   async on_extraTurn(e) {
-    this.hud.caption(e.side === 'player' ? '공포탄 — 한 번 더 내 차례' : '공포탄 — 딜러가 한 번 더 한다', 'system');
+    // (2026-11-13 사용자) 탄 결과를 글로 알려 주지 않는다
     await wait(300);
   }
   /** 수갑이 철컥철컥: 딜러는 두 손을 바깥으로 비틀었다 돌아오기를 times 번 / 내 쪽은 늘어진 고리가 흔들린다 */
@@ -552,7 +552,6 @@ export class Director {
     } else {
       s.click();
       await st.fire(false);
-      this.hud.caption('찰칵… 공포탄', 'blank');
       await wait(450);
     }
     if (!this.fallen) s.setMood('normal');
@@ -597,7 +596,6 @@ export class Director {
         await st.dealerDropGun();
       }
       await restoreCut();
-      if (live && !hitMe) this.hud.caption(e.damage > 1 ? '💥 실탄! (피해 2)' : '💥 실탄!', 'live');
     };
     if (hitMe && e.shooter === 'player') {
       // 내가 나를 쐈다: 암전된 동안 알아서 탄피를 빼고 총은 테이블에 내려져 있다
@@ -608,7 +606,6 @@ export class Director {
       this.afterHit = restoreCut;
     } else if (hitMe) this.afterHit = tail; // 딜러가 아직 나를 겨누고 있다가, 내가 깨어난 뒤 준비 자세 → 펌프 → 내려놓기
     else if (dealerSelfHit) {
-      this.hud.caption(e.damage > 1 ? '💥 실탄! (피해 2)' : '💥 실탄!', 'live');
       // 총은 이미 테이블에 돌아가 있다. 딜러가 돌아온 뒤(데미지 연출에서) 잘린 총열만 복구
       this.dealerGunAway = restoreCut;
     } else await tail();
@@ -652,7 +649,7 @@ export class Director {
     // 아드레날린처럼 BGM 이 잠깐 선명하게 들렸다가 원래대로
     s.setMood('adrenaline');
     s.heartbeatFor(4.5, 0.35);
-    this.hud.caption(caption ?? (e.amount > 1 ? '💥 실탄! (피해 2)' : '💥 실탄!'), 'live');
+    if (caption) this.hud.caption(caption, 'live'); // 탄 결과(실탄!)는 글로 띄우지 않는다
     // 하얗게 날아간 채 잠깐 있다가 서서히 원래 밝기로 (GIF: 약 1초)
     await Promise.all([wait(350).then(() => st.exposure(1.1, 1000)), st.blur(0, 1300)]);
     await wait(550); // 패드가 가슴에 닿은 채 잠깐 (GIF: 약 1초 보인다)

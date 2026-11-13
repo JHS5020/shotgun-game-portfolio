@@ -40,7 +40,10 @@ function gunBasis(muzzle, pumpDir) {
 // 총 모델 안에서 약실·총구까지의 거리 (바깥 그룹 기준, 0.75배)
 const GUN_MUZZLE_LEN = 0.62 * 0.75;
 // 딜러가 자기를 겨눌 때 몸을 펴며 고개가 올라가는 높이
-const SELF_RAISE = 0.1;
+const SELF_RAISE = 0; // (2026-11-13 사용자) 자기를 겨눌 때 고개가 올라가는 효과 없음 (예전 0.1)
+// 딜러가 맞아 날아갈 때 손: 위로 들리는 높이(m)와 손바닥이 보이게 젖히는 각(라디안). 사용자: "조금씩 늘려 가자"
+const VANISH_HAND_UP = 0.07;
+const VANISH_HAND_TILT = 0.6;
 // 딜러가 자기를 겨눌 때 총구 방향
 // 2026-11-13 사용자: 개머리판은 테이블 아래가 아니라 테이블 위 (내 쪽으로 눕혀 턱을 겨눈다, 테이블 위 약 7cm)
 // 2026-11-13(2): 총을 옆으로 눕히지 않는다 — 내가 딜러를 겨눌 때처럼 바로 선(손잡이가 아래) 총이 나→딜러 방향으로 놓여 턱을 겨눈다
@@ -2187,12 +2190,34 @@ export class Stage {
       await animate(110, (k) => (g.position.y = GUN_REST.pos.y + Math.sin(k * Math.PI) * 0.025), ease.linear);
       this.gunToRest();
     })();
-    await wait(90);
+    await wait(60);
     d.faceMat.emissive.copy(em0);
     d.faceMat.emissiveIntensity = ei0;
     for (const e of d.eyes) e.material.emissiveIntensity = 15;
-    await animate(140, (k) => d.setOpacity(1 - k), ease.in);
+    // 손도 평소 모양 그대로가 아니라 조금 위로 들리며 손바닥이 보이게 젖혀진 채 뒤로 날아간다 (dealerVanish 와 같은 방식, 더 빠르게)
+    const gl = d.gloves;
+    const g0 = { r: gl.r.position.clone(), l: gl.l.position.clone() };
+    const q0 = { r: gl.r.quaternion.clone(), l: gl.l.quaternion.clone() };
+    const tq = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -VANISH_HAND_TILT);
+    const hz0 = d.head.position.z;
+    await animate(
+      100,
+      (k) => {
+        d.setOpacity(1 - k);
+        d.head.position.z = hz0 - 0.5 * k;
+        for (const kk of ['r', 'l']) {
+          gl[kk].position.set(g0[kk].x, g0[kk].y + VANISH_HAND_UP * Math.sin(k * Math.PI * 0.5), g0[kk].z - 0.4 * k);
+          gl[kk].quaternion.slerpQuaternions(q0[kk], q0[kk].clone().premultiply(tq), Math.min(1, k * 1.6));
+        }
+      },
+      (t) => 1 - (1 - t) * (1 - t),
+    );
     d.setOpacity(0);
+    d.head.position.z = hz0;
+    for (const kk of ['r', 'l']) {
+      gl[kk].position.copy(g0[kk]);
+      gl[kk].quaternion.copy(q0[kk]);
+    }
     this.headDrop = 0;
     await gunFly;
   }
@@ -2269,18 +2294,34 @@ export class Stage {
     this.gazeOn = false;
     const gl = d.gloves;
     const g0 = { r: gl.r.position.clone(), l: gl.l.position.clone() };
+    const q0 = { r: gl.r.quaternion.clone(), l: gl.l.quaternion.clone() };
+    // (2026-11-13 사용자) 손은 평소 모양 그대로 밀려나지 않는다 — 조금 위로 들리며 손바닥이 일부 보이게 젖혀진 채 날아간다.
+    // 너무 많이 들지 않는다 (조금씩 늘려 가며 맞출 값: VANISH_HAND_UP 높이, VANISH_HAND_TILT 젖힘)
+    const tilt = {
+      r: q0.r.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -VANISH_HAND_TILT)),
+      l: q0.l.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -VANISH_HAND_TILT)),
+    };
+    const hz0 = d.head.position.z;
+    // 훨씬 빠르게 날아간다 (0.2초 → 0.11초)
     await animate(
-      200,
+      110,
       (k) => {
         d.setOpacity(1 - k);
-        d.head.position.z = this.headBase.z - 0.45 * k;
-        for (const kk of ['r', 'l']) gl[kk].position.z = g0[kk].z - 0.35 * k;
+        d.head.position.z = hz0 - 0.55 * k;
+        for (const kk of ['r', 'l']) {
+          const sx = kk === 'r' ? -1 : 1;
+          gl[kk].position.set(g0[kk].x + sx * 0.04 * k, g0[kk].y + VANISH_HAND_UP * Math.sin(k * Math.PI * 0.5), g0[kk].z - 0.45 * k);
+          gl[kk].quaternion.slerpQuaternions(q0[kk], tilt[kk], Math.min(1, k * 1.6));
+        }
       },
-      ease.in,
+      (t) => 1 - (1 - t) * (1 - t),
     );
     d.setOpacity(0);
-    d.head.position.z = this.headBase.z;
-    for (const kk of ['r', 'l']) gl[kk].position.copy(g0[kk]);
+    d.head.position.z = hz0;
+    for (const kk of ['r', 'l']) {
+      gl[kk].position.copy(g0[kk]);
+      gl[kk].quaternion.copy(q0[kk]);
+    }
   }
   /** 딜러가 자기를 쏴서 실탄: 턱이 위로 젖혀지며 뒤로 날아가 순식간에 어둠 속으로 사라진다.
    *  두 손은 손바닥이 나를 보며 같이 뒤로 넘어가고, 총은 탄피를 뱉으며 원래 테이블 자리로 돌아간다 */

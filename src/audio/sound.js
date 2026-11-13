@@ -22,6 +22,19 @@ export class Sound {
     if (this.ctx) return;
     const ctx = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
     if (ctx.state === 'suspended') await ctx.resume();
+    // (2026-11-13 사용자) 휴대폰에서 잠깐 백그라운드로 나갔다 오면 소리가 끊긴 채였다 →
+    // 돌아오면(화면 다시 보임·포커스·첫 터치) 오디오를 다시 깨운다. iOS 는 'interrupted' 상태가 되기도 한다
+    const wake = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('focus', wake);
+    for (const ev of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(ev, wake, { passive: true });
+    ctx.addEventListener?.('statechange', () => {
+      if (ctx.state !== 'running' && document.visibilityState === 'visible') setTimeout(wake, 200);
+    });
 
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
@@ -137,6 +150,12 @@ export class Sound {
     let next = ctx.currentTime + 0.1;
     let i = 0;
     this.seqTimer = setInterval(() => {
+      // 백그라운드에서 타이머가 멈췄다 돌아오면 밀린 박자를 한꺼번에 몰아 치지 않고, 지금부터 이어서 친다
+      if (next < ctx.currentTime - 0.05) {
+        const skip = Math.ceil((ctx.currentTime + 0.05 - next) / step);
+        next += skip * step;
+        i = (i + skip) % 256;
+      }
       while (next < ctx.currentTime + 0.15) {
         this._step(i, next, step);
         next += step;
