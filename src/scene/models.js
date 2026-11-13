@@ -74,7 +74,7 @@ export function makeGun() {
   const frontMat = barrelMat.clone();
   const frontTubeMat = metal.clone();
   // 복구 연출(2026-11-14 사용자: 투명도만 바꾸지 말고 안개 속에서 서서히 드러나듯): 잡음 무늬로 군데군데부터 생겨나고,
-  // 막 생겨나는 가장자리는 뿌연 안개 빛이다. dis 1 = 다 보임, 0 = 없음
+  // (2026-11-14) 흰 안개 빛 없이 검은 쇠가 군데군데 채워지듯. dis 1 = 다 보임, 0 = 없음
   const dis = { value: 1 };
   for (const mat of [frontMat, frontTubeMat]) dissolvable(mat, dis);
   const BACK = { z1: -0.1 };
@@ -360,8 +360,6 @@ if (uDis < 0.999) {
   float n = dNoise(vDisP * 45.0) * 0.7 + dNoise(vDisP * 150.0) * 0.3;
   float edge = uDis * 1.35 - 0.2;
   if (n > edge) discard;
-  float fogK = smoothstep(edge - 0.32, edge, n) * (1.0 - uDis * 0.6);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.62, 0.66, 0.7), fogK * 0.85);
 }`,
       );
   };

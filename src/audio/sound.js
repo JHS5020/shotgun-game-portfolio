@@ -512,15 +512,16 @@ export class Sound {
     });
   }
   /** 깨진 유리를 나무에 콱 박아 넣는 소리: 둔탁한 나무 충격 + 유리가 갈리며 으스러지는 소리 */
+  /** 깨진 돋보기를 테두리에 꽂는 소리 (2026-11-14 사용자): 찢어지는 나무가 아니라, 단단하게 가공된 나무에 마체테로 한 번 "턱!" 찍는 둔탁한 소리.
+   *  짧은 날카로운 닿음 + 단단한 나무 몸통의 짧은 울림(낮은 두 음이 빠르게 죽음) + 아주 짧은 낮은 쿵 */
   glassStab() {
     this._play((t) => {
-      this._toneAt(t, { freq: 150, freqEnd: 62, gain: 0.55, attack: 0.001, decay: 0.11 });
-      this._noiseAt(t, { type: 'lowpass', freq: 520, gain: 0.7, attack: 0.001, decay: 0.09 });
-      this._noiseAt(t, { type: 'bandpass', freq: 900, q: 1.2, gain: 0.3, attack: 0.001, decay: 0.06 }); // 나무 결이 쪼개짐
-      for (let i = 0; i < 7; i++) {
-        this._noiseAt(t + 0.004 + i * 0.011 + Math.random() * 0.006, { type: 'highpass', freq: 4200 + Math.random() * 3000, gain: 0.22 * (1 - i * 0.1), attack: 0.001, decay: 0.022 });
-      }
-      this._noiseAt(t + 0.02, { type: 'bandpass', freq: 5200, q: 2, gain: 0.12, attack: 0.005, decay: 0.12 }); // 유리 가루
+      this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 1.4, gain: 0.35, attack: 0.0005, decay: 0.012 }); // 날이 닿는 순간
+      this._noiseAt(t, { type: 'lowpass', freq: 900, gain: 0.75, attack: 0.001, decay: 0.05 }); // 턱
+      this._toneAt(t, { freq: 210, freqEnd: 150, gain: 0.5, attack: 0.001, decay: 0.07 }); // 단단한 나무 몸통
+      this._toneAt(t, { freq: 470, freqEnd: 400, gain: 0.22, attack: 0.001, decay: 0.045 });
+      this._toneAt(t, { type: 'triangle', freq: 95, freqEnd: 60, gain: 0.35, attack: 0.001, decay: 0.09 }); // 테이블이 받는 낮은 쿵
+      this._noiseAt(t + 0.004, { type: 'bandpass', freq: 5200, q: 2, gain: 0.05, attack: 0.002, decay: 0.05 }); // 유리 가루 아주 조금
     });
   }
   stab() {
