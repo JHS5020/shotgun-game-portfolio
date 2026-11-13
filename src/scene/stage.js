@@ -2,7 +2,7 @@
 // 플레이어는 손이 없다. 시선(카메라)만 움직이고, 물건이 시야 앞으로 떠 와서 쓰인다.
 import * as THREE from 'three';
 import { tick, animate, moveTo, aimQuat, ease, wait } from './anim.js';
-import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor } from './models.js';
+import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor, HAND_POSES } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { withGrit } from './grit.js';
@@ -197,6 +197,8 @@ export class Stage {
     this.gazeTarget = SEAT.clone();
     this.gazeOn = true;
     this.headTilt = 0;
+    // 딜러 손 모양을 연출이 직접 정할 때 (HAND_POSES 이름 또는 값). null 이면 자동(쥐고 있으면 쥔 모양, 아니면 살짝 굽힌 손)
+    this.handPose = { r: null, l: null };
     this.gloveFollow = null;
     this.hideDealer();
 
@@ -693,6 +695,23 @@ export class Stage {
         d.gloves[k].quaternion.copy(this.gun.quaternion);
         if (f.q) d.gloves[k].quaternion.multiply(f.q);
       }
+    }
+    // 손 모양(손가락 접힘): 연출이 정한 모양(handPose) > 총을 쥐고 있으면 쥐는 법의 모양 > 평소엔 살짝 굽힌 손.
+    // 목표 모양으로 짧게 늦게 따라가서 손가락이 뚝 바뀌지 않는다
+    for (const k of ['r', 'l']) {
+      const inner = d.gloves[k].userData.inner?.userData;
+      if (!inner?.hand) continue;
+      const f = this.gloveFollow?.[k];
+      const name = this.handPose[k] ?? (f ? (f.hand ?? 'grip') : 'relax');
+      const tgt = typeof name === 'string' ? HAND_POSES[name] : name;
+      if (!tgt) continue;
+      const h = inner.hand;
+      const a = 1 - Math.exp(-dt * 16);
+      for (let i = 0; i < 4; i++) h.curl[i] += (tgt.curl[i] - h.curl[i]) * a;
+      h.thumb += (tgt.thumb - h.thumb) * a;
+      h.thumbIn += (tgt.thumbIn - h.thumbIn) * a;
+      h.spread += ((tgt.spread ?? 0) - h.spread) * a;
+      inner.applyHand();
     }
 
     // 먼지
@@ -2010,7 +2029,7 @@ export class Stage {
     for (const k of ['r', 'l']) {
       const [X, Y, Z] = spec[k].basis.map((v) => v.clone().normalize());
       const wq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
-      out[k] = { p: spec[k].p.clone(), q: inv.clone().multiply(wq) };
+      out[k] = { p: spec[k].p.clone(), q: inv.clone().multiply(wq), hand: spec[k].hand ?? 'grip' };
     }
     return out;
   }
@@ -2022,10 +2041,26 @@ export class Stage {
       const Y = y.clone().addScaledVector(Z, -y.dot(Z)).normalize();
       return [new THREE.Vector3().crossVectors(Y, Z), Y, Z];
     };
-    return this._grip('dealerReady', {
-      r: { p: V(0.03, -0.055, 0.095), basis: mk(V(0, 0.3, 0.95), V(1, -0.1, 0.3)) },
-      l: { p: V(0.036, 0.012, -0.165), basis: mk(V(0, 0.25, 0.97), V(0, -0.97, 0.25)) },
+    const out = this._grip('dealerReady', {
+      r: { p: V(0.03, -0.055, 0.095), basis: mk(V(0, 0.3, 0.95), V(1, -0.1, 0.3)), hand: 'fist' },
+      l: { p: V(0, 0, 0), basis: mk(V(0, 1, -0.35), V(0, -0.2, 1)), hand: 'drape' },
     });
+    // (2026-11-13 사용자) 펌프 쥔 손: 손바닥을 펌프 위에 얹고 네 손가락은 내 쪽 앞면을 감아 내려와 보이고, 엄지는 펌프 뒤(딜러 쪽)에 가려진다.
+    // 손 자리는 펌프 가운데 바로 위 (손바닥 두께만큼), 딜러 쪽으로 살짝 → 총 기준으로 바꾼다
+    const pose = this.gunPose('dealerReady');
+    const pumpL = this._pumpLocal();
+    const pumpW = pumpL.clone().applyQuaternion(pose.quat).add(pose.pos);
+    const at = pumpW.add(V(0, 0.03, -0.012));
+    out.l.p = at.sub(pose.pos).applyQuaternion(pose.quat.clone().invert());
+    return out;
+  }
+  /** 펌프 가운데의 총 기준 위치 (펌프를 당기지 않은 상태) */
+  _pumpLocal() {
+    const g = this.gun;
+    g.updateMatrixWorld(true);
+    // 펌프 원통의 가운데 (펌프에 붙은 쇠막대는 몸통 쪽으로 길게 뻗어 있어 상자 가운데를 쓰면 안 된다).
+    // (쥐는 법을 정할 때는 펌프가 밀려 있는 상태라고 본다)
+    return g.worldToLocal(g.userData.pump.getWorldPosition(V(0, 0, 0)));
   }
   /** 세상 좌표로 정한 손 자리(at)·손 방향(basis = [X, Y=손등, Z=손가락])을 그 자세(pose)의 총 기준으로 바꾼다 */
   _gripAt(pose, spec) {
@@ -2034,7 +2069,7 @@ export class Stage {
     for (const k of ['r', 'l']) {
       const [X, Y, Z] = spec[k].basis.map((v) => v.clone().normalize());
       const wq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
-      out[k] = { p: spec[k].at.clone().sub(pose.pos).applyQuaternion(inv), q: inv.clone().multiply(wq) };
+      out[k] = { p: spec[k].at.clone().sub(pose.pos).applyQuaternion(inv), q: inv.clone().multiply(wq), hand: spec[k].hand ?? 'grip' };
     }
     return out;
   }
@@ -2067,7 +2102,7 @@ export class Stage {
     // 딜러 쪽에서 손을 덮어 손바닥이 펌프 가운데 위에 얹히고, 손가락은 펌프를 넘어 내 쪽으로 감싸 내려온다
     return this._grip('rest', {
       r: { p: V(0.042, -0.045, 0.09), basis: B(trig) },
-      l: { p: V(0.03, -0.014, -0.215), basis: B(across) },
+      l: { p: V(0.03, -0.014, -0.215), basis: B(across), hand: 'drape' },
     });
   }
   /** 딜러가 테이블의 총을 집는다: 총을 보고 → 오른손이 먼저 곡선을 그리며 손잡이를 위에서 덮어 쥐고, 왼손이 조금 늦게 펌프 →
@@ -2104,7 +2139,8 @@ export class Stage {
     const from = {};
     for (const k of ['r', 'l']) from[k] = f0[k]?.p ? f0[k] : gripTo[k];
     // 한 손을 뗀 채(gripTo[k] = null) 옮기면 그 손은 따라가지 않는다
-    const mix = (k, t) => (from[k] && gripTo[k] ? { p: from[k].p.clone().lerp(gripTo[k].p, t), q: from[k].q.clone().slerp(gripTo[k].q, t) } : null);
+    const mix = (k, t) =>
+      from[k] && gripTo[k] ? { p: from[k].p.clone().lerp(gripTo[k].p, t), q: from[k].q.clone().slerp(gripTo[k].q, t), hand: (t < 0.5 ? from[k] : gripTo[k]).hand } : null;
     // 중간 자세에서 멈칫하지 않게 한 곡선으로 지나간다
     const path = this._poseSpline(pts);
     await animate(
@@ -2131,6 +2167,8 @@ export class Stage {
     const gl = this.dealer.userData.gloves.l;
     const f = this.gloveFollow;
     this.gloveFollow = { r: f?.r ?? null, l: null };
+    this.handPose.l = 'open';
+    setTimeout(() => (this.handPose.l = null), ms + 250); // 다시 쥐러 갈 때는 자동 모양으로
     const openQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(1, 0, 0), V(0, 0, -1), V(0, 1, 0)));
     return moveTo(gl, { pos: gl.position.clone().add(V(0.03, 0.06, 0.03)), quat: openQ }, ms, ease.out);
   }
@@ -2231,7 +2269,7 @@ export class Stage {
       for (const kk of ['r', 'l']) {
         const a = f0[kk];
         const b = gripTo[kk];
-        out[kk] = a?.p && b ? { p: a.p.clone().lerp(b.p, k), q: a.q.clone().slerp(b.q, k) } : b;
+        out[kk] = a?.p && b ? { p: a.p.clone().lerp(b.p, k), q: a.q.clone().slerp(b.q, k), hand: (k < 0.5 ? a : b).hand } : b;
       }
       this.gloveFollow = out;
     });

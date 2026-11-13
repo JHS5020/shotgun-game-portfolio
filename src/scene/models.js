@@ -803,24 +803,136 @@ export function makeItem(id) {
 }
 
 // ───────── 딜러: 커다란 얼굴 + 흰 천장갑 두 개 (몸은 어둠) ─────────
+// 2026-11-13 사용자: 손가락·손바닥이 진짜로 접히는 손. 손 좌표: +Y = 손등, +Z = 손가락 방향, 손바닥은 -Y.
+// 손가락은 마디 3개(관절마다 +X 축으로 돌면 손바닥 쪽으로 굽음), 엄지는 마디 2개.
+// userData.setHand(이름 또는 {curl:[4], tip, thumb, thumbIn, spread}) / userData.hand = 지금 값
+export const HAND_POSES = {
+  relax: { curl: [0.32, 0.36, 0.4, 0.44], thumb: 0.25, thumbIn: 0.2, spread: 0.04 },
+  flat: { curl: [0.05, 0.05, 0.05, 0.05], thumb: 0.05, thumbIn: 0, spread: 0.02 },
+  open: { curl: [0.02, 0.02, 0.02, 0.02], thumb: 0, thumbIn: -0.25, spread: 0.16 },
+  fist: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0 },
+  // 손잡이·펌프처럼 굵은 막대를 감싸 쥠 (주먹보다 덜 접힘)
+  grip: { curl: [0.78, 0.8, 0.82, 0.84], thumb: 0.6, thumbIn: 0.75, spread: 0 },
+  // 펌프를 위에서 덮어 손가락이 앞면을 타고 내려옴 (손가락 뿌리는 펴고 끝마디 위주로 굽힘)
+  drape: { curl: [0.62, 0.64, 0.66, 0.7], thumb: 0.55, thumbIn: 0.85, spread: 0.01 },
+  // 작은 물건을 엄지·검지로 집음
+  pinch: { curl: [0.45, 0.55, 0.65, 0.7], thumb: 0.5, thumbIn: 0.6, spread: 0.02 },
+};
 function makeGlove(thumbSide) {
   const g = new THREE.Group();
   const cloth = M(0xe9e6de, { roughness: 0.95 }, 'cloth');
-  g.add(mesh(new THREE.BoxGeometry(0.074, 0.026, 0.078), cloth, 0, 0, 0));
+  const seam = M(0x9a968e);
+  // 손바닥: 모서리가 둥근 납작한 덩어리 (손등 쪽이 살짝 볼록)
+  const shape = new THREE.Shape();
+  const W = 0.036,
+    L0 = -0.036,
+    L1 = 0.034,
+    r = 0.014;
+  shape.moveTo(-W + r, L0);
+  shape.lineTo(W - r, L0);
+  shape.quadraticCurveTo(W, L0, W, L0 + r);
+  shape.lineTo(W, L1 - r * 0.5);
+  shape.quadraticCurveTo(W, L1, W - r * 0.5, L1);
+  shape.lineTo(-W + r * 0.5, L1);
+  shape.quadraticCurveTo(-W, L1, -W, L1 - r * 0.5);
+  shape.lineTo(-W, L0 + r);
+  shape.quadraticCurveTo(-W, L0, -W + r, L0);
+  const palmGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.006, bevelSegments: 3, curveSegments: 6 });
+  palmGeo.translate(0, 0, -0.006);
+  palmGeo.rotateX(Math.PI / 2); // 모양의 y → 손가락 방향(+Z), 두께 → Y
+  const palm = mesh(palmGeo, cloth, 0, 0, 0);
+  g.add(palm);
+  // 손등 박음질 세 줄
+  for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.0018, 0.001, 0.034), seam, -0.015 + i * 0.015, 0.0132, 0.0));
+
+  // 손가락: 검지(엄지 쪽)부터 새끼
+  const fingers = [];
+  const segLen = [
+    [0.026, 0.018, 0.015],
+    [0.029, 0.02, 0.016],
+    [0.027, 0.019, 0.015],
+    [0.021, 0.015, 0.013],
+  ];
   for (let i = 0; i < 4; i++) {
-    const f = mesh(new THREE.CapsuleGeometry(0.0095, 0.04, 4, 8), cloth, -0.027 + i * 0.018, -0.004, 0.064 - Math.abs(i - 1.5) * 0.006);
-    f.rotation.x = Math.PI / 2 + 0.25;
-    g.add(f);
+    const fx = thumbSide * (0.026 - i * 0.0175);
+    const base = new THREE.Group();
+    base.position.set(fx, -0.001, L1 + 0.002 - Math.abs(i - 1.3) * 0.003);
+    g.add(base);
+    const joints = [];
+    let parent = base;
+    for (let s = 0; s < 3; s++) {
+      const j = new THREE.Group();
+      parent.add(j);
+      const len = segLen[i][s];
+      const rad = 0.0088 - s * 0.0009 - (i === 3 ? 0.0008 : 0);
+      const seg = mesh(new THREE.CapsuleGeometry(rad, len - rad * 0.6, 4, 10), cloth, 0, 0, len / 2);
+      seg.rotation.x = Math.PI / 2;
+      j.add(seg);
+      joints.push(j);
+      const next = new THREE.Group();
+      next.position.z = len;
+      j.add(next);
+      parent = next;
+    }
+    fingers.push({ base, joints, side: thumbSide * (1.5 - i) });
   }
-  const thumb = mesh(new THREE.CapsuleGeometry(0.01, 0.03, 4, 8), cloth, thumbSide * 0.045, -0.006, 0.012);
-  thumb.rotation.set(Math.PI / 2, 0, thumbSide * -0.9);
-  g.add(thumb);
-  // 손목 전까지의 손만 (손목 부분 없음): 손바닥 뒤쪽을 둥글게 마무리
-  const heel = mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.026, 16, 1, false, 0, Math.PI), cloth, 0, 0, -0.039);
-  heel.rotation.set(0, Math.PI / 2, Math.PI / 2);
-  g.add(heel);
-  // 손등의 박음질 세 줄
-  for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.002, 0.001, 0.035), M(0x9a968e), -0.016 + i * 0.016, 0.0135, 0.005));
+  // 엄지: 손바닥 옆 아래쪽에서 비스듬히 앞으로
+  const tBase = new THREE.Group();
+  tBase.position.set(thumbSide * 0.034, -0.007, -0.006);
+  g.add(tBase);
+  const tJoints = [];
+  {
+    let parent = tBase;
+    for (const [len, rad] of [
+      [0.027, 0.0105],
+      [0.02, 0.0095],
+    ]) {
+      const j = new THREE.Group();
+      parent.add(j);
+      const seg = mesh(new THREE.CapsuleGeometry(rad, len - rad * 0.6, 4, 10), cloth, 0, 0, len / 2);
+      seg.rotation.x = Math.PI / 2;
+      j.add(seg);
+      tJoints.push(j);
+      const next = new THREE.Group();
+      next.position.z = len;
+      j.add(next);
+      parent = next;
+    }
+  }
+  // 엄지 뿌리 두툼한 살
+  const mound = mesh(new THREE.SphereGeometry(1, 12, 10), cloth, thumbSide * 0.024, -0.008, -0.012);
+  mound.scale.set(0.016, 0.01, 0.024);
+  g.add(mound);
+
+  const hand = { curl: [0.3, 0.3, 0.3, 0.3], thumb: 0.2, thumbIn: 0.2, spread: 0.04 };
+  const apply = () => {
+    fingers.forEach((f, i) => {
+      const c = hand.curl[i];
+      // 뿌리 마디는 덜, 가운데 마디가 가장 많이, 끝마디는 그 다음 (주먹이면 약 85·100·60도)
+      f.joints[0].rotation.set(c * 1.45, 0, 0);
+      f.joints[1].rotation.set(c * 1.7, 0, 0);
+      f.joints[2].rotation.set(c * 1.05, 0, 0);
+      f.base.rotation.y = f.side * hand.spread * (1 - c);
+    });
+    // 엄지: thumbIn 만큼 손바닥 쪽으로 넘어오고(안쪽으로 돎), thumb 만큼 마디가 굽음
+    const ti = hand.thumbIn;
+    tBase.rotation.set(0.35 + ti * 0.55, thumbSide * (0.75 - ti * 0.95), thumbSide * -0.5 * ti);
+    tJoints[0].rotation.set(hand.thumb * 0.5, -thumbSide * hand.thumb * 0.35, 0);
+    tJoints[1].rotation.set(hand.thumb * 0.9, -thumbSide * hand.thumb * 0.2, 0);
+  };
+  apply();
+  g.userData.hand = hand;
+  g.userData.setHand = (p) => {
+    const src = typeof p === 'string' ? HAND_POSES[p] : p;
+    if (!src) return;
+    hand.curl = [...src.curl];
+    hand.thumb = src.thumb;
+    hand.thumbIn = src.thumbIn;
+    hand.spread = src.spread ?? 0;
+    apply();
+  };
+  g.userData.applyHand = apply;
+  g.userData.setHand('relax');
   return g;
 }
 
@@ -831,56 +943,154 @@ export function makeDealer() {
   const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
   const ink = M(0x1a1010, { roughness: 1 });
 
-  // 2026-11-12: 위아래로 길쭉한 달걀형 → 거의 동그란 얼굴 (사용자 초안)
-  const S = { x: 0.225, y: 0.235, z: 0.16 };
-  const face = mesh(new THREE.SphereGeometry(1, 40, 30), faceMat);
+  // 2026-11-13 사용자: 얼굴형은 참고 GIF(정수리는 둥글고 아래턱이 넓은 큰 얼굴), 생김새는 우리 디자인으로 덜 조잡하게.
+  // 매끈한 도자기 가면 같은 얼굴: 구를 직접 깎아 이마 둔덕·눈두덩·광대·콧대·넓은 턱을 만든다 (나중에 다른 디자인으로 교체 예정)
+  const S = { x: 0.222, y: 0.232, z: 0.17 };
+  const faceGeo = new THREE.SphereGeometry(1, 72, 54);
+  {
+    const p = faceGeo.attributes.position;
+    const g = (x, y, cx, cy, sx, sy) => Math.exp(-(((x - cx) / sx) ** 2) - ((y - cy) / sy) ** 2);
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i),
+        y = p.getY(i),
+        z = p.getZ(i);
+      const front = Math.max(0, z); // 앞면에만 이목구비
+      // 아래턱이 넓고 묵직하게, 정수리는 살짝 좁게
+      const w = y < 0 ? 1 + 0.07 * Math.min(1, -y * 2) * (1 - Math.max(0, -y - 0.75) * 2.5) : 1;
+      x *= w;
+      if (y < -0.6) y = -0.6 + (y + 0.6) * 0.75; // 턱 끝은 둥글게 납작
+      let dz = 0;
+      dz += 0.1 * g(x, y, 0, 0.4, 0.7, 0.09); // 이마 아래 눈썹 둔덕
+      dz -= 0.26 * (g(x, y, -0.36, 0.18, 0.25, 0.18) + g(x, y, 0.36, 0.18, 0.25, 0.18)); // 깊은 눈두덩 (큰 눈)
+      dz += 0.08 * (g(x, y, -0.52, -0.08, 0.16, 0.13) + g(x, y, 0.52, -0.08, 0.16, 0.13)); // 광대
+      dz -= 0.05 * (g(x, y, -0.45, -0.3, 0.14, 0.16) + g(x, y, 0.45, -0.3, 0.14, 0.16)); // 광대 밑 볼 꺼짐
+      dz += 0.16 * g(x, y, 0, 0.02, 0.07, 0.28) + 0.1 * g(x, y, 0, -0.13, 0.12, 0.08); // 콧대 + 코끝
+      dz -= 0.05 * g(x, y, 0, -0.27, 0.1, 0.04); // 코 밑 인중 홈
+      dz += 0.05 * g(x, y, 0, -0.38, 0.3, 0.05); // 입술 둔덕
+      dz += 0.06 * g(x, y, 0, -0.66, 0.22, 0.09); // 턱끝
+      z += dz * front;
+      p.setXYZ(i, x, y, z);
+    }
+    faceGeo.computeVertexNormals();
+  }
+  const face = mesh(faceGeo, faceMat);
   face.scale.set(S.x, S.y, S.z);
   head.add(face);
-  // 얼굴 표면 위의 z 좌표
-  const surf = (x, y) => S.z * Math.sqrt(Math.max(0, 1 - (x / S.x) ** 2 - (y / S.y) ** 2));
+  // 얼굴 표면 위의 z 좌표 (깎은 모양 그대로 앞에서 광선을 쏴서 잰다)
+  face.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const surf = (x, y) => {
+    ray.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1));
+    const hit = ray.intersectObject(face, false)[0];
+    return hit ? hit.point.z : 0;
+  };
 
-  // 둥근 눈구멍 + 작은 빛나는 눈동자
+  // 얼굴 표면에 딱 붙는 평평한 모양 (2D 윤곽 → 표면 높이로 휘어 붙임)
+  const decal = (outline, mat, lift = 0.0012) => {
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), 1);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, surf(p.getX(i), p.getY(i)) + lift);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    head.add(m);
+    return m;
+  };
+  // 매번 같은 얼굴이 나오도록 고정된 잔떨림
+  const jit = (i, a) => Math.sin(i * 12.9898 + a * 78.233) * 0.5;
+
+  // 2026-11-13(2) 사용자: 눈을 크게. 깊게 꺼진 큰 눈구멍 + 그 안의 작은 빛나는 눈동자. 양쪽이 아주 조금 다르다(섬뜩하게)
   const eyes = [];
-  [
-    [-0.075, 0.05, 0.042, 0.038, 0.008],
-    [0.075, 0.05, 0.042, 0.038, 0.008],
-  ].forEach(([x, y, w, h, pr]) => {
-    const sock = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), black);
-    sock.scale.set(w, h, 0.018);
-    sock.position.set(x, y, surf(x, y) - 0.007);
-    head.add(sock);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(pr, 10, 8), glow(0xfff4d8, 3));
-    pupil.position.set(x, y - 0.002, surf(x, y) + 0.004);
+  [-1, 1].forEach((sx) => {
+    const x = sx * 0.078,
+      y = 0.042 + (sx > 0 ? -0.003 : 0);
+    const rw = sx > 0 ? 0.04 : 0.038,
+      rh = sx > 0 ? 0.031 : 0.033;
+    const pts = [];
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      // 위는 둥글고 아래는 살짝 처진 눈구멍, 가장자리는 손으로 판 듯 고르지 않게
+      const r = 1 + 0.06 * jit(i, sx) + (Math.sin(a) < 0 ? 0.12 * -Math.sin(a) : 0);
+      pts.push([x + Math.cos(a) * rw * r, y + Math.sin(a) * rh * r * (Math.sin(a) < 0 ? 1.08 : 1)]);
+    }
+    // 움푹 꺼진 자리라 가장자리를 이은 평면이 구멍을 덮는다 → 눈동자는 그 평면보다 앞에
+    decal(pts, black, 0.0008);
+    let rimZ = -1;
+    for (const [px, py] of pts) rimZ = Math.max(rimZ, surf(px, py));
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 12, 10), glow(0xfff4d8, 3));
+    pupil.scale.z = 0.4;
+    pupil.position.set(x - sx * 0.006, y - 0.004, rimZ + 0.0025);
     head.add(pupil);
     eyes.push(pupil);
   });
-  // 얇게 다문 입 (살짝 올라간 미소)
-  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.0045, 6, 24, Math.PI * 0.55), ink);
-  mouth.rotation.z = Math.PI + Math.PI * 0.225;
-  mouth.position.set(0, -0.05, surf(0, -0.12) + 0.004);
-  mouth.scale.set(1, 0.55, 1);
-  head.add(mouth);
-  // 위협적인 얼굴용: 안쪽이 내려간 짙은 눈썹 (처음엔 숨겨 둔다)
+
+  // 입: 얼굴을 가로지르는 비뚤어진 검은 틈. 입술 가장자리는 고르지 않게 갈라져 있다
+  //  'smile' = 넓게 찢어진 듯 한쪽이 더 올라간 비웃음, 'threat' = 좁고 입꼬리가 처지며 더 벌어짐
+  const mouthShape = (w, y0, curve, open, crook, seed) => {
+    const N = 26;
+    const top = [],
+      bot = [];
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * 2 - 1;
+      const cx = t * w;
+      const cy = y0 + curve * t * t + crook * t + 0.02 * curve * t * t * t;
+      const h = open * Math.pow(Math.max(0, 1 - t * t), 0.7);
+      top.push([cx, cy + h * 0.45 + 0.0015 * jit(i, seed)]);
+      bot.push([cx, cy - h * 0.55 - 0.0025 * Math.abs(jit(i + 50, seed))]);
+    }
+    // 볼록한 얼굴을 따라 휘도록 위·아래 선 사이를 띠로 촘촘히 채운다 (평면 하나면 가운데가 얼굴 속에 묻힌다)
+    const R = 4;
+    const pos = [],
+      idx = [];
+    for (let i = 0; i <= N; i++)
+      for (let j = 0; j <= R; j++) {
+        const x = top[i][0] + (bot[i][0] - top[i][0]) * (j / R);
+        const y = top[i][1] + (bot[i][1] - top[i][1]) * (j / R);
+        pos.push(x, y, surf(x, y) + 0.0012);
+      }
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < R; j++) {
+        const a = i * (R + 1) + j,
+          b = a + R + 1;
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }));
+    head.add(m);
+    return m;
+  };
+  const grin = mouthShape(0.098, -0.092, 0.032, 0.014, 0.004, 1);
+  const frown = mouthShape(0.075, -0.088, -0.016, 0.02, -0.003, 2);
+  frown.visible = false;
+  // 입꼬리 끝에서 볼 쪽으로 이어지는 가는 주름 (웃을 때)
+  const lineMat = ink;
+  const crease = (pts) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, surf(x, y) + 0.0015)));
+    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.0016, 5, false), lineMat);
+    head.add(m);
+    return m;
+  };
+  const smileCreases = [-1, 1].map((sx) => crease([[sx * 0.1, -0.056], [sx * 0.112, -0.048], [sx * 0.118, -0.034]]));
+  // 위협적인 얼굴용: 눈구멍 위에 안쪽이 내려간 짙은 주름 (처음엔 숨겨 둔다)
   const brows = [-1, 1].map((sx) => {
-    const br = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.009, 0.006), ink);
-    br.position.set(sx * 0.068, 0.103, surf(sx * 0.068, 0.103) + 0.002);
-    br.rotation.z = sx * -0.45; // 안쪽(코 쪽)이 아래로
+    const br = crease([[sx * 0.03, 0.074], [sx * 0.07, 0.088], [sx * 0.112, 0.094]]);
     br.visible = false;
-    head.add(br);
     return br;
   });
-  /** 'smile' = 실실 웃는 얼굴, 'threat' = 입꼬리가 내려가고 눈썹이 찡그린 위협적인 얼굴 */
+  /** 'smile' = 비웃는 얼굴, 'threat' = 입꼬리가 내려가고 눈썹이 찡그린 위협적인 얼굴 */
   const setMood = (mood) => {
     const t = mood === 'threat';
-    mouth.scale.set(1, t ? -0.5 : 0.55, 1);
-    mouth.position.y = t ? -0.095 : -0.05;
+    grin.visible = !t;
+    for (const c of smileCreases) c.visible = !t;
+    frown.visible = t;
     for (const b of brows) b.visible = t;
   };
-  // 코 끝 그림자 두 점
-  [-0.01, 0.01].forEach((x) => {
+  // 콧방울 그림자 두 점
+  [-0.012, 0.012].forEach((x) => {
     const n = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), ink);
-    n.scale.set(0.003, 0.005, 0.003);
-    n.position.set(x, -0.025, surf(x, -0.025));
+    n.scale.set(0.004, 0.0028, 0.003);
+    n.position.set(x, -0.033, surf(x, -0.033) - 0.001);
     head.add(n);
   });
   // 2026-11-13: 참고 GIF 사진에 맞춤 — 얼굴 가운데는 테이블 면보다 약 37cm 위, 딜러 쪽 테이블 끝에서 약 20cm 뒤, 폭 약 39cm
