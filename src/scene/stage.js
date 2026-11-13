@@ -1849,7 +1849,8 @@ export class Stage {
     this.clearCutPiece();
     ud.setRestore(0);
     await wait(300);
-    await animate(1200, (k) => ud.setRestore(k), ease.inOut);
+    // 안개 속에서 서서히 — 처음엔 아주 느리게 군데군데, 점점 빨리 채워진다
+    await animate(1900, (k) => ud.setRestore(k), (t) => t * t * (3 - 2 * t) * 0.85 + t * 0.15);
     this.setCut(false);
     await wait(400);
   }
@@ -2080,19 +2081,6 @@ export class Stage {
     }
     return out;
   }
-  /** 자기를 겨눌 때 쥐는 법 (사용자 GIF): 오른손은 턱 바로 아래 총열을 내 쪽에서 감싸 쥐고(엄지가 위, 이것만 보인다),
-   *  왼손은 그 아래 펌프 (테이블 끝에 가려 거의 안 보인다). 손등은 둘 다 나를 본다 */
-  gripSelf() {
-    const pose = this.gunPose('dealerSelf');
-    const dir = DEALER_SELF_DIR.clone().normalize();
-    const tip = pose.pos.clone().addScaledVector(dir, GUN_MUZZLE_LEN);
-    // 총은 바로 선 채 나→딜러 방향: 오른손은 팔을 뻗어 손잡이를 옆에서 쥐고(엄지가 방아쇠), 왼손은 턱 아래 총열을 밑에서 받친다
-    const gripW = V(0.0, -0.045, 0.085).applyQuaternion(pose.quat).add(pose.pos);
-    return this._gripAt(pose, {
-      r: { at: gripW.add(V(-0.03, 0.0, 0.0)), basis: [V(0, 1, 0), V(-1, 0, 0), V(0, 0, 1)] },
-      l: { at: tip.clone().addScaledVector(dir, -0.15).add(V(0.012, -0.03, 0)), basis: [V(0, 0, -1), V(0, -1, 0), V(-1, 0, 0)] },
-    });
-  }
   /** 테이블에 놓인 총을 쥐는 법: 두 손 모두 손등이 위로, 위에서 덮어 쥔다 (손가락은 총을 가로질러 감싼다).
    *  오른손은 손잡이, 왼손은 펌프. (총은 옆으로 누워 있어 총의 +x 가 하늘) */
   gripRest() {
@@ -2169,47 +2157,25 @@ export class Stage {
     const quat = pose.quat.clone().multiply(grip[k].q);
     return moveTo(this.dealer.userData.gloves[k], { pos, quat }, ms, easing);
   }
-  /** 왼손을 총에서 떼고 손바닥을 내 쪽으로 펴 든다 */
-  _openLeft(ms) {
-    const gl = this.dealer.userData.gloves.l;
-    const f = this.gloveFollow;
-    this.gloveFollow = { r: f?.r ?? null, l: null };
-    this.handPose.l = 'open';
-    setTimeout(() => (this.handPose.l = null), ms + 250); // 다시 쥐러 갈 때는 자동 모양으로
-    const openQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(1, 0, 0), V(0, 0, -1), V(0, 1, 0)));
-    return moveTo(gl, { pos: gl.position.clone().add(V(0.03, 0.06, 0.03)), quat: openQ }, ms, ease.out);
-  }
-  /** 준비 자세 → 자기 겨눔 (사용자 GIF): 펌프 쥔 왼손을 떼어 손바닥을 펴고 → 몸을 펴며(고개가 올라감)
-   *  오른손이 총을 세워 총구를 턱 밑으로 → 왼손은 따라와 그 아래를 쥔다 */
+  /** 준비 자세 → 자기 겨눔 (2026-11-14 사용자, GIF `딜러가본인쏘기실패그리고성공`): 손을 떼거나 고쳐 쥐지 않는다 —
+   *  준비 자세에서 쥔 두 손이 총에 붙은 그대로, 총만 한 곡선으로 돌아 총구가 턱 밑으로 온다 */
   async dealerAimSelf(ms = 1100) {
-    await this._openLeft(ms * 0.3);
-    await wait(ms * 0.1);
-    const pose = this.gunPose('dealerSelf');
-    const grip = this.gripSelf();
-    const t = ms * 0.5;
-    const d0 = this.headDrop;
-    await Promise.all([
-      animate(t, (k) => (this.headDrop = d0 + (SELF_RAISE - d0) * k)),
-      this.dealerMoveGun(['dealerTurn', 'dealerSelf'], t, { r: grip.r, l: null }, ease.inOut, 0),
-      this._gloveToGrip('l', pose, grip, t, ease.inOut),
-    ]);
-    this.gloveFollow = grip;
-    await wait(ms * 0.1);
-  }
-  /** 자기 겨눔 → 준비 자세 (공포탄): 왼손을 떼고 → 총을 비스듬히 눕히며 몸을 낮추고 → 왼손이 다시 펌프를 쥔다 */
-  async dealerBackToReady(ms = 900) {
-    await this._openLeft(ms * 0.2);
-    const pose = this.gunPose('dealerReady');
+    this.handPose.l = null;
     const grip = this.gripReady();
-    const t = ms * 0.65;
+    await this.dealerMoveGun(['dealerTurn', 'dealerSelf'], ms * 0.8, grip, ease.inOut, 0);
+    this.gloveFollow = grip;
+    await wait(ms * 0.2);
+  }
+  /** 자기 겨눔 → 준비 자세 (공포탄): 그대로 쥔 채 거꾸로 돌아온다 */
+  async dealerBackToReady(ms = 900) {
+    const grip = this.gripReady();
     const d0 = this.headDrop;
     await Promise.all([
-      animate(t, (k) => (this.headDrop = d0 * (1 - k))),
-      this.dealerMoveGun(['dealerTurn', 'dealerReady'], t, { r: grip.r, l: null }, ease.inOut, 0),
-      wait(t * 0.4).then(() => this._gloveToGrip('l', pose, grip, t * 0.6, ease.inOut)),
+      animate(ms * 0.8, (k) => (this.headDrop = d0 * (1 - k))),
+      this.dealerMoveGun(['dealerTurn', 'dealerReady'], ms * 0.8, grip, ease.inOut, 0),
     ]);
     this.gloveFollow = grip;
-    await wait(ms * 0.15);
+    await wait(ms * 0.2);
   }
   /** 딜러가 자기를 쏴서 실탄 (사용자 GIF): 섬광에 얼굴이 하얗게 → 머리와 손은 순식간에 사라지고,
    *  총은 손에서 튕겨 위로 솟았다가 테이블 위로 떨어진다 (탄피가 튐) */

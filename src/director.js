@@ -1536,18 +1536,22 @@ export class Director {
         Y.addScaledVector(X, -Y.dot(X)).normalize();
         return basis(X, Y, new THREE.Vector3().crossVectors(X, Y));
       };
-      const dirOf = (th) => R.clone().multiplyScalar(Math.cos(th)).addScaledVector(U, Math.sin(th));
-      const backOf = (th) => R.clone().multiplyScalar(Math.sin(th)).addScaledVector(U, -Math.cos(th));
       const rad = (d) => (d * Math.PI) / 180;
 
       // 총을 든 자세에서의 잘리는 자리
       const gp = st.gunPose('saw');
       const cut = cutLocal.clone().applyQuaternion(gp.quat).add(gp.pos);
       const mid = (L * SC) / 2;
-      const TH_CUT = rad(150);
       const H_OFF = 0.011 * SC + 0.011; // 톱니 줄이 총열 윗면에 닿는 높이
-      const atCut = (o, sink = 0) =>
-        cut.clone().addScaledVector(dirOf(TH_CUT), -mid + o).addScaledVector(backOf(TH_CUT), H_OFF - sink);
+      // (2026-11-14 사용자) 비스듬히 말고 총열을 "잘리는 쪽으로" 직각으로 썬다:
+      // 날의 면이 총열 방향과 수직, 톱니는 총의 윗면을 향해 아래로, 손잡이는 화면 오른쪽
+      const gB = V(0, 0, -1).applyQuaternion(gp.quat).normalize(); // 총열 방향
+      const gY = V(0, 1, 0).applyQuaternion(gp.quat);
+      gY.addScaledVector(gB, -gY.dot(gB)).normalize(); // 총 윗면 = 톱 등 쪽
+      const gX = new THREE.Vector3().crossVectors(gY, gB).normalize(); // 날이 뻗는 쪽
+      if (gX.dot(R) > 0) gX.negate(); // 날 끝은 왼쪽, 손잡이는 오른쪽
+      const qCut = basis(gX, gY, new THREE.Vector3().crossVectors(gX, gY));
+      const atCut = (o, sink = 0) => cut.clone().addScaledVector(gX, -mid + o).addScaledVector(gY, H_OFF - sink);
 
       const p0 = m.position.clone();
       const q0 = m.quaternion.clone();
@@ -1600,21 +1604,21 @@ export class Director {
       const pTo = atCut(0);
       const pMid = pFrom.clone().lerp(pTo, 0.5).addScaledVector(U, 0.05).addScaledVector(F, -0.02);
       s.whoosh();
+      const qFrom = m.quaternion.clone();
       await animate(360, (_, t) => {
         const k = ease.inOut(t);
         const u = 1 - k;
         m.position.copy(pFrom).multiplyScalar(u * u).addScaledVector(pMid, 2 * u * k).addScaledVector(pTo, k * k);
-        m.quaternion.copy(sawQ(rad(95) + (TH_CUT - rad(95)) * k, -0.1 * (1 - k)));
+        m.quaternion.slerpQuaternions(qFrom, qCut, k);
       }, ease.linear);
       await camIn;
       await this._hold('saw');
-      // 4) 사각사각 — 오른손으로 빠르게 밀고 당긴다. 썰릴수록 조금씩 파고든다. 화면은 톱질 박자에 아주 살짝 흔들린다
+      // 4) 쇠 파이프를 써는 소리 — 오른손으로 빠르게 밀고 당긴다. 썰릴수록 총열·탄창 관을 지나 깊이 파고든다
       const N = 8;
-      const qCut = sawQ(TH_CUT);
       for (let i = 0; i < N; i++) {
         s.sawStroke(0.08, false);
         wait(80).then(() => s.sawStroke(0.08, true));
-        const sink = 0.0016 * i;
+        const sink = 0.0036 * i;
         await animate(80, (k) => {
           m.position.copy(atCut(0.05 * Math.sin(k * Math.PI), sink));
           m.quaternion.copy(qCut);
@@ -1630,7 +1634,7 @@ export class Director {
       st.fallBarrelTip();
       s.metalDrop(0.42);
       const pc = m.position.clone();
-      await animate(110, (k) => m.position.copy(pc).addScaledVector(backOf(TH_CUT), -0.055 * k).addScaledVector(U, -0.02 * k), ease.in);
+      await animate(110, (k) => m.position.copy(pc).addScaledVector(gY, -0.055 * k).addScaledVector(U, -0.02 * k), ease.in);
       // 6) 천천히 줌아웃하며 원래 시점·기울기로. 톱은 잠깐 그대로 있다가 오른쪽 아래로 떨어뜨린다
       st.zoomTo(1, 1000);
       st.cameraTo(bv, 1000, ease.inOut);
@@ -1649,7 +1653,13 @@ export class Director {
       const showQ = st.tipPose(cutEnd, sdir, V(0.25, -1, 0)).quat;
       const show = { pos: cutEnd.clone().sub(cutLocal.clone().applyQuaternion(showQ)), quat: showQ };
       st.follow(st.gun, 0.8);
-      await st.gunPath([show], 520, ease.inOut);
+      // (2026-11-14 사용자) 짧게 직선으로 휙 오지 말고, 손목을 돌려 총구를 내 쪽으로 천천히 돌리며 가져온다
+      const g0p = st.gun.position.clone();
+      const g0q = st.gun.quaternion.clone();
+      const twist = (q, a) => q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), a));
+      const k1 = { pos: g0p.clone().lerp(show.pos, 0.3).addScaledVector(bup, 0.035).addScaledVector(bright, 0.02), quat: twist(g0q.clone().slerp(showQ, 0.28), 0.25) };
+      const k2 = { pos: g0p.clone().lerp(show.pos, 0.72).addScaledVector(bup, 0.03).addScaledVector(bfw, -0.01), quat: twist(g0q.clone().slerp(showQ, 0.75), 0.12) };
+      await st.gunPath([k1, k2, show], 950, ease.inOut);
       await wait(750);
     } else {
       // 딜러 (GIF 7, 2026-11-13 다시 — "매우 중요"):

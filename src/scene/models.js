@@ -73,6 +73,10 @@ export function makeGun() {
   const CUT_Z = -0.36;
   const frontMat = barrelMat.clone();
   const frontTubeMat = metal.clone();
+  // 복구 연출(2026-11-14 사용자: 투명도만 바꾸지 말고 안개 속에서 서서히 드러나듯): 잡음 무늬로 군데군데부터 생겨나고,
+  // 막 생겨나는 가장자리는 뿌연 안개 빛이다. dis 1 = 다 보임, 0 = 없음
+  const dis = { value: 1 };
+  for (const mat of [frontMat, frontTubeMat]) dissolvable(mat, dis);
   const BACK = { z1: -0.1 };
   const barrel = mesh(new THREE.CylinderGeometry(0.015, 0.016, BACK.z1 - CUT_Z, 16), barrelMat, 0, 0.02, (BACK.z1 + CUT_Z) / 2);
   barrel.rotation.x = Math.PI / 2;
@@ -187,32 +191,22 @@ export function makeGun() {
         m.scale.y = 1;
         m.position.set(0, y, f.z0 - f.len / 2);
       }
-      for (const mat of [frontMat, frontTubeMat]) {
-        mat.opacity = 1;
-        mat.transparent = false;
-        mat.depthWrite = true;
-      }
+      dis.value = 1;
       muzzle.position.z = cut ? CUT_Z : -0.62;
       // 잘린 면(원통 마개)에 가려지지 않게 구멍을 면 바로 앞에 붙인다
       bore.position.z = cut ? -0.0015 : 0.019;
       tubeBore.visible = cut;
     },
-    /** 잘린 총열 복구: 투명도 0 에서 총열 전체가 제자리에 스르륵 나타난다 (자라나지 않는다). k: 0 → 1 */
+    /** 잘린 총열 복구: 원래 자리에서 안개 속에서 드러나듯 군데군데부터 생겨나 채워진다 (미끄러져 붙지 않는다). k: 0 → 1 */
     setRestore(k) {
       for (const [m, f, y] of [[tip, FRONT, 0.02], [tubeTip, TUBE_FRONT, -0.014]]) {
         m.visible = true;
         m.scale.y = 1;
-        // (2026-11-13 사용자) 떨어진 총열이 와서 붙는 게 아니다 — 원래 자리 그대로에서 투명도만 0 → 100%
         m.position.set(0, y, f.z0 - f.len / 2);
       }
       tubeBore.visible = false; // 잘린 면 구멍은 새 총열 속으로 사라진다
       bore.position.z = 0.019;
-      const op = k;
-      for (const mat of [frontMat, frontTubeMat]) {
-        mat.transparent = op < 1;
-        mat.opacity = op;
-        mat.depthWrite = op >= 1;
-      }
+      dis.value = k;
       if (k >= 1) muzzle.position.z = -0.62;
     },
   };
@@ -336,6 +330,42 @@ function makeCuffs() {
     },
   };
   return g;
+}
+
+/** 재질에 "안개 속에서 드러나기" 효과를 붙인다. u.value: 0(없음) → 1(다 보임) */
+function dissolvable(mat, u) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uDis = u;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDisP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDisP = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vDisP;
+uniform float uDis;
+float dHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float dNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`,
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+if (uDis < 0.999) {
+  float n = dNoise(vDisP * 45.0) * 0.7 + dNoise(vDisP * 150.0) * 0.3;
+  float edge = uDis * 1.35 - 0.2;
+  if (n > edge) discard;
+  float fogK = smoothstep(edge - 0.32, edge, n) * (1.0 - uDis * 0.6);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.62, 0.66, 0.7), fogK * 0.85);
+}`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'dissolve';
 }
 
 function makeSaw() {
