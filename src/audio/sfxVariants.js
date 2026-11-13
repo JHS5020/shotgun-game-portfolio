@@ -1,5 +1,5 @@
 // 효과음 후보 (2026-11-14 사용자): 테스트 모드 오른쪽 "🔊 효과음 고르기" 패널에서 소리마다 여러 후보를 들어 보고 고른다.
-// 0번 = 지금 소리(Sound 클래스에 원래 있는 것), 1번부터 = 여기 후보. 고른 번호는 localStorage 'sfxPick' 에 기억하고,
+// 0번 = 지금 소리(Sound 클래스에 원래 있는 것), 1번부터 = 여기 후보. 고른 번호는 localStorage 'sfxPick2' 에 기억하고,
 // 게임 안에서도 그 후보로 바뀌어 들린다. 사용자가 번호를 알려 주면 그 소리를 기본으로 굳힌다.
 // 모든 후보는 음 높이가 미끄러지는 "뾱" 소리를 쓰지 않는다 (잡음 + 높이가 고정된 짧은 음만).
 
@@ -387,6 +387,12 @@ export const SFX = {
     demo: (s) => s.glassStab(),
     list: [
       {
+        name: '파일: 꽂기 2',
+        fn() {
+          this._sample('glassStab2', { gain: 0.9 });
+        },
+      },
+      {
         name: '깊은 퍽',
         fn() {
           this._play((t) => {
@@ -552,7 +558,7 @@ export function installSfxVariants(Sound) {
   }
   Sound.prototype.loadSfxPick = function () {
     try {
-      this.sfxPick = JSON.parse(localStorage.getItem('sfxPick') || '{}') || {};
+      this.sfxPick = JSON.parse(localStorage.getItem('sfxPick2') || '{}') || {};
     } catch {
       this.sfxPick = {};
     }
@@ -560,7 +566,7 @@ export function installSfxVariants(Sound) {
   Sound.prototype.setSfxPick = function (key, i) {
     this.sfxPick = { ...(this.sfxPick || {}), [key]: i };
     try {
-      localStorage.setItem('sfxPick', JSON.stringify(this.sfxPick));
+      localStorage.setItem('sfxPick2', JSON.stringify(this.sfxPick));
     } catch {}
   };
 }

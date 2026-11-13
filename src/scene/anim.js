@@ -2,6 +2,11 @@
 import * as THREE from 'three';
 
 export const SPEED = { value: 1 }; // 속도 버튼(1x, 1.5x, 2x)
+// (2026-11-14 사용자) 테스트 모드 [⏸ 정지]: 켜면 모든 연출 시계가 멈춘다 (애니메이션·대기 모두). 끄면 멈춘 자리에서 이어서
+export const PAUSE = { on: false };
+let vnow = 0; // 멈춘 동안은 흐르지 않는 연출 시계 (ms)
+let lastReal = null;
+export const animNow = () => vnow;
 
 const tasks = new Set();
 // 테스트 모드 [초기화]: 진행 중인 모든 연출을 그 자리에서 멈춘다.
@@ -32,7 +37,7 @@ export function animate(ms, fn, easing = ease.inOut) {
     const my = epoch;
     const task = (now) => {
       if (my !== epoch) return tasks.delete(task);
-      if (start === null) start = now;
+      if (start === null) start = now; // now = 연출 시계 (멈춘 동안은 그대로)
       const t = Math.min(1, (now - start) / dur);
       fn(easing(t), t);
       if (t >= 1) {
@@ -46,13 +51,26 @@ export function animate(ms, fn, easing = ease.inOut) {
 
 /** 매 프레임 stage 가 호출 */
 export function tick(now) {
-  for (const t of [...tasks]) t(now);
+  if (lastReal !== null && !PAUSE.on) vnow += Math.min(100, now - lastReal); // 탭을 오래 비웠다 와도 한꺼번에 건너뛰지 않게
+  lastReal = now;
+  for (const t of [...tasks]) t(vnow);
 }
 
+/** ms 만큼 기다린다 (연출 시계 기준 — 정지하면 같이 멈춘다) */
 export const wait = (ms) =>
   new Promise((r) => {
     const my = epoch;
-    setTimeout(() => my === epoch && r(), ms / SPEED.value);
+    const dur = ms / SPEED.value;
+    let start = null;
+    const task = (now) => {
+      if (my !== epoch) return tasks.delete(task);
+      if (start === null) start = now;
+      if (now - start >= dur) {
+        tasks.delete(task);
+        r();
+      }
+    };
+    tasks.add(task);
   });
 
 /** 위치/회전/크기를 부드럽게 이동 */

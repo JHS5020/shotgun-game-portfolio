@@ -4,12 +4,13 @@ import './style.css';
 import { Game } from './engine/game.js';
 import { decideDealerAction, runDealerAction } from './engine/dealerAi.js';
 import { Stage } from './scene/stage.js';
-import { SPEED, cancelAll, getEpoch } from './scene/anim.js';
+import { SPEED, PAUSE, cancelAll, getEpoch } from './scene/anim.js';
 import { Sound, TRACKS } from './audio/sound.js';
 import { SFX } from './audio/sfxVariants.js';
 import { Hud, FREE_VIEWS } from './ui/hud.js';
 import { Director } from './director.js';
 import { ITEMS } from './engine/items.js';
+import { TuneCtl } from './ui/tuneCtl.js';
 
 // 휴대폰: 두 손가락 줌·더블탭 확대·당겨서 새로고침을 막는다 (iOS 사파리는 viewport 설정을 무시하므로 직접 막음)
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
@@ -37,6 +38,7 @@ const hud = new Hud(document.getElementById('hud'), {
     testMode = !!test;
     hud.showTestPanel(testMode);
     hud.showSfxPanel(testMode, SFX, sound.sfxPick || {});
+    if (testMode) tune.open();
     await sound.init();
     startGame();
   },
@@ -45,10 +47,33 @@ const hud = new Hud(document.getElementById('hud'), {
   onMusic: (n) => {
     sound.setTrack(n);
     try {
-      localStorage.setItem('bgmTrack', String(n));
+      localStorage.setItem('bgmTrack2', String(n));
     } catch {}
   },
   onSpeed: (v) => (SPEED.value = v),
+  onBgmToggle: () => {
+    sound.setBgmMuted(!sound.bgmMuted);
+    return sound.bgmMuted;
+  },
+  // 테스트: 아드레날린을 쓴 상태 (음악이 선명해지고 화면 테두리) 켜고 끄기
+  onAdrenaline: () => {
+    const on = sound.mood !== 'adrenaline';
+    sound.setMood(on ? 'adrenaline' : 'normal');
+    stage.vignette(on ? 'adrenaline' : null);
+    return on;
+  },
+  // 테스트 [⏸ 정지]: 모든 연출 시계를 멈춘다 (멈춘 동안 [🛠 조정] 값을 바꿔 본다)
+  onPause: () => {
+    PAUSE.on = !PAUSE.on;
+    if (PAUSE.on) tune.refreshObjs(); // 지금 손에 든 물건도 목록에
+    return PAUSE.on;
+  },
+  onTune: (id, v) => tune.set(id, v),
+  onTuneObjs: () => tune.refreshObjs(),
+  onTuneObjReset: () => tune.objReset(),
+  onTunePoseShow: (on) => tune.showPose(on),
+  onTuneCopy: () => tune.copyText(),
+  onTuneResetAll: () => tune.resetAll(),
   onTestReset: () => testReset(),
   onTestItem: (side, id) => (side === 'player' ? testPlayerItem(id) : testDealerItem(id)),
   onTestShoot: (side, target) => testShoot(side, target),
@@ -66,12 +91,14 @@ const hud = new Hud(document.getElementById('hud'), {
 {
   let n = 0;
   try {
-    n = Number(localStorage.getItem('bgmTrack') ?? 0) || 0;
+    n = Number(localStorage.getItem('bgmTrack2') ?? 0) || 0;
   } catch {}
   sound.setTrack(n);
   hud.setMusicList(TRACKS.map((t) => t.name), sound.track);
 }
 const director = new Director(stage, sound, hud);
+const tune = new TuneCtl(stage, hud, director);
+hud.setBgmIcon(sound.bgmMuted);
 hud.showStart();
 
 function updateDev() {
@@ -86,6 +113,7 @@ async function playBatch(events) {
     await director.play(e, game);
     if (getEpoch() !== ep) return; // 테스트 [초기화]로 멈췄다
     if (['damage', 'heal', 'reload', 'shot', 'eject', 'reveal', 'roundStart'].includes(e.type)) updateDev();
+    if (e.type === 'roundStart') sound.setRound(e.round); // '라운드별 자동' 음악
   }
   if (getEpoch() !== ep) return;
   if (sound.mood !== 'normal') sound.setMood('normal');
@@ -435,6 +463,9 @@ if (import.meta.env.DEV)
     hud,
     sound,
     cancelAll,
+    SPEED,
+    PAUSE,
+    tune: () => tune,
     get game() {
       return game;
     },

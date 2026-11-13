@@ -875,11 +875,16 @@ export function makeItem(id) {
 // ───────── 딜러: 커다란 얼굴 + 흰 천장갑 두 개 (몸은 어둠) ─────────
 // 2026-11-13 사용자: 손가락·손바닥이 진짜로 접히는 손. 손 좌표: +Y = 손등, +Z = 손가락 방향, 손바닥은 -Y.
 // 손가락은 마디 3개(관절마다 +X 축으로 돌면 손바닥 쪽으로 굽음), 엄지는 마디 2개.
-// userData.setHand(이름 또는 {curl:[4], tip, thumb, thumbIn, spread}) / userData.hand = 지금 값
+// userData.setHand(이름 또는 {curl:[4], thumb, thumbIn, spread, ...}) / userData.hand = 지금 값
+// 더 자세히 (2026-11-14, 테스트 [🛠 조정]에서 바꿀 수 있음):
+//   j = 손가락 마디별 굽는 비율 [뿌리, 가운데, 끝] (기본 [1.45, 1.7, 1.05] — curl 에 곱함)
+//   fj = 손가락마다 마디 각도를 직접 [[뿌리, 가운데, 끝] x 4] (라디안, 검지부터. null 이면 curl 로)
+//   thumb0 / thumb1 = 엄지 첫 마디(뿌리 쪽)·끝 마디 굽힘 (없으면 thumb 에서 계산)
 export const HAND_POSES = {
   relax: { curl: [0.32, 0.36, 0.4, 0.44], thumb: 0.25, thumbIn: 0.2, spread: 0.04 },
   // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
-  idle: { curl: [0.3, 0.28, 0.3, 0.36], thumb: 0.15, thumbIn: -0.1, spread: 0.26 },
+  // (2026-11-14 사용자 2차) 사람 손처럼: 뿌리 마디는 조금, 끝으로 갈수록 더 굽음. 엄지는 첫 마디를 펴고 끝 마디를 살짝 굽힘
+  idle: { curl: [0.3, 0.34, 0.38, 0.44], j: [0.9, 1.45, 1.25], thumb: 0.3, thumb0: 0.02, thumb1: 0.45, thumbIn: -0.05, spread: 0.2 },
   flat: { curl: [0.05, 0.05, 0.05, 0.05], thumb: 0.05, thumbIn: 0, spread: 0.02 },
   open: { curl: [0.02, 0.02, 0.02, 0.02], thumb: 0, thumbIn: -0.25, spread: 0.16 },
   fist: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0 },
@@ -889,6 +894,8 @@ export const HAND_POSES = {
   drape: { curl: [0.62, 0.64, 0.66, 0.7], thumb: 0.55, thumbIn: 0.85, spread: 0.01 },
   // 펌프를 아래에서 받쳐 감싸 쥠: 손가락은 앞면을 타고 위로, 엄지는 반대편으로 올라감
   cradle: { curl: [0.8, 0.82, 0.84, 0.87], thumb: 0.35, thumbIn: 0.15, spread: 0 },
+  // (2026-11-14 사용자) 방아쇠를 잡는 손: 나머지 네 손가락은 손잡이를 감싸 쥐고, 검지는 뿌리 마디를 펴고 끝으로 갈수록 점점 접어 방아쇠에
+  trigger: { curl: [0.5, 0.82, 0.84, 0.86], fj: [[0.15, 0.75, 0.7], null, null, null], thumb: 0.6, thumbIn: 0.75, spread: 0 },
   // 작은 물건을 엄지·검지로 집음
   pinch: { curl: [0.45, 0.55, 0.65, 0.7], thumb: 0.5, thumbIn: 0.6, spread: 0.02 },
 };
@@ -940,7 +947,7 @@ function makeGlove(thumbSide) {
       const j = new THREE.Group();
       parent.add(j);
       const len = segLen[i][s];
-      const rad = 0.0072 - (i === 3 ? 0.0007 : 0); // (2026-11-14 사용자) 마디가 나뉘어 보이지 않게 굵기를 같게, 겹치게
+      const rad = 0.0081 - (i === 3 ? 0.0007 : 0); // (2026-11-14 사용자) 마디가 나뉘어 보이지 않게 굵기를 같게, 겹치게. 2차: 조금 더 두껍게
       const seg = mesh(new THREE.CapsuleGeometry(rad, len, 4, 10), cloth, 0, 0, len / 2);
       seg.rotation.x = Math.PI / 2;
       j.add(seg);
@@ -981,30 +988,37 @@ function makeGlove(thumbSide) {
   g.add(mound);
 
   const hand = { curl: [0.3, 0.3, 0.3, 0.3], thumb: 0.2, thumbIn: 0.2, spread: 0.04 };
+  const J0 = [1.45, 1.7, 1.05];
   const apply = () => {
+    const J = hand.j ?? J0;
     fingers.forEach((f, i) => {
       const c = hand.curl[i];
+      const fj = hand.fj?.[i];
       // 뿌리 마디는 덜, 가운데 마디가 가장 많이, 끝마디는 그 다음 (주먹이면 약 85·100·60도)
-      f.joints[0].rotation.set(c * 1.45, 0, 0);
-      f.joints[1].rotation.set(c * 1.7, 0, 0);
-      f.joints[2].rotation.set(c * 1.05, 0, 0);
+      for (let s = 0; s < 3; s++) f.joints[s].rotation.set(fj ? fj[s] : c * J[s], 0, 0);
       f.base.rotation.y = f.side * hand.spread * (1 - c);
     });
     // 엄지: thumbIn 만큼 손바닥 쪽으로 넘어오고(안쪽으로 돎), thumb 만큼 마디가 굽음
     const ti = hand.thumbIn;
+    const t0 = hand.thumb0 ?? hand.thumb * 0.5;
+    const t1 = hand.thumb1 ?? hand.thumb * 0.9;
     tBase.rotation.set(0.35 + ti * 0.55, thumbSide * (0.75 - ti * 0.95), thumbSide * -0.5 * ti);
-    tJoints[0].rotation.set(hand.thumb * 0.5, -thumbSide * hand.thumb * 0.35, 0);
-    tJoints[1].rotation.set(hand.thumb * 0.9, -thumbSide * hand.thumb * 0.2, 0);
+    tJoints[0].rotation.set(t0, -thumbSide * t0 * 0.7, 0);
+    tJoints[1].rotation.set(t1, -thumbSide * t1 * 0.22, 0);
   };
   apply();
   g.userData.hand = hand;
   g.userData.setHand = (p) => {
     const src = typeof p === 'string' ? HAND_POSES[p] : p;
     if (!src) return;
-    hand.curl = [...src.curl];
+    hand.curl = src.curl;
     hand.thumb = src.thumb;
     hand.thumbIn = src.thumbIn;
     hand.spread = src.spread ?? 0;
+    hand.j = src.j;
+    hand.fj = src.fj;
+    hand.thumb0 = src.thumb0;
+    hand.thumb1 = src.thumb1;
     apply();
   };
   g.userData.applyHand = apply;
@@ -1189,9 +1203,11 @@ export function makeDealer() {
   // 쉬는 자세: 손등이 위로, 자기 앞에 붙어 둥둥
   // 기다리는 자세 (2026-11-14 GIF `딜러방에처음진입할때야` 끝 무렵): 두 손을 얼굴 바로 아래 가까이 들고, 손바닥이 나를 보며 손가락을 벌린다.
   // 손가락은 위(살짝 바깥), 손등은 딜러 쪽
+  // (2026-11-14 사용자 2차) 손바닥이 너무 나를 본다 → 손바닥이 안쪽(가운데)·아래로 더 돌아가 덜 보이게
   const restRot = (side) => {
-    const Z = new THREE.Vector3(0.28 * side, 1, 0.12).normalize(); // 손가락 방향 (side -1 = 내 기준 왼쪽 손)
-    const Yb = new THREE.Vector3(0.12 * -side, 0.1, -1); // 손등
+    // 손가락은 위로 세우면 손바닥이 앞(나)만 보게 되므로: 손바닥을 안쪽(서로 마주 보는 쪽)으로 많이 돌리고, 손가락 끝을 살짝 내 쪽으로 기울인다
+    const Z = new THREE.Vector3(0.2 * side, 1, 0.42).normalize(); // 손가락 방향 (side -1 = 내 기준 왼쪽 손)
+    const Yb = new THREE.Vector3(0.85 * side, 0, -0.7); // 손등 (바깥·뒤) → 손바닥은 안쪽·앞
     Yb.addScaledVector(Z, -Yb.dot(Z)).normalize();
     const X = new THREE.Vector3().crossVectors(Yb, Z);
     return new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Yb, Z));

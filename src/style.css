@@ -638,14 +638,103 @@ button.test-btn {
   }
 }
 
-/* 효과음 후보 고르기 (테스트 모드, 오른쪽) */
-.sfx-panel {
+/* 테스트 모드 오른쪽: 🛠 조정 + 🔊 효과음 고르기 */
+.right-col {
   position: fixed;
   right: 10px;
   top: calc(50px + env(safe-area-inset-top));
-  width: 250px;
+  width: 262px;
   max-height: calc(100vh - 70px);
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+#hud .right-col {
+  pointer-events: auto;
+}
+.right-col.hidden,
+.tune-body.hidden {
+  display: none;
+}
+.tune-panel {
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px dashed rgba(150, 255, 170, 0.45);
+  border-radius: 8px;
+  padding: 6px;
+  font-size: 12px;
+  color: #d4ffd8;
+}
+.tune-pause {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  padding: 7px 4px;
+  font-size: 13px;
+}
+.tune-pause.on,
+.test-wide.on {
+  background: #6b2a2a;
+  border-color: #ff8a8a;
+}
+.test-wide {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.tune-sel {
+  display: flex;
+  gap: 4px;
+}
+.tune-sel select {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.tune-grp {
+  margin: 5px 0 2px;
+  font-size: 11px;
+  color: #ffe08a;
+}
+.tune-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 1px 0;
+}
+.tune-lab {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tune-row button {
+  padding: 1px 6px;
+  margin: 0;
+  font-size: 12px;
+}
+.tune-row input {
+  width: 62px;
+  font-size: 11px;
+  padding: 1px 2px;
+  background: #111;
+  color: #d4ffd8;
+  border: 1px solid #3c5;
+}
+.tune-info {
+  white-space: pre-wrap;
+  font-size: 10px;
+  color: #9fc9a4;
+  margin: 3px 0;
+}
+.bgm-btn.off {
+  opacity: 0.6;
+}
+.sfx-panel {
   background: rgba(0, 0, 0, 0.55);
   border: 1px dashed rgba(140, 200, 255, 0.4);
   border-radius: 8px;

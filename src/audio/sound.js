@@ -1,29 +1,63 @@
-// 소리: 외부 음원 없이 Web Audio로 직접 만든다.
-// - BGM: 벽 너머에서 들리는 듯한 먹먹한 클럽 비트 (lowpass 필터)
-// - public/audio/bgm.mp3 파일이 있으면 그 곡을 대신 같은 효과로 재생한다.
+// 소리: 효과음은 Web Audio 로 직접 만들거나(합성), 사용자가 고른 음원 파일(public/audio/sfx)을 재생한다.
+// - BGM: 사용자가 고른 곡 파일(public/audio/bgm)을 반복 재생. 벽 너머에서 들리는 듯 lowpass 를 거친다.
 // - 분위기(mood): normal / tension / adrenaline / silent
 
 import { installSfxVariants } from './sfxVariants.js';
 
 const MOODS = {
-  normal: { freq: 750, gain: 0.55, tc: 0.5 }, // (2026-11-14) 450 은 너무 먹먹해서 곡마다 차이가 안 들렸다
-  tension: { freq: 200, gain: 0.22, tc: 0.4 },
+  normal: { freq: 1000, gain: 0.55, tc: 0.5 }, // (2026-11-14) 곡 파일로 바꾸며 벽 먹먹함을 조금 줄임 (750 → 1000)
+  tension: { freq: 220, gain: 0.22, tc: 0.4 },
   adrenaline: { freq: 14000, gain: 0.95, tc: 0.12 },
   silent: { freq: 140, gain: 0.04, tc: 0.25 },
 };
 
+// ───────── BGM 곡 목록 (2026-11-14 사용자가 고른 곡 파일, 계속 반복 재생) ─────────
+// 0번 '라운드별 자동' = 라운드가 바뀔 때 그 라운드 곡 중 하나를 고른다. gain = 곡마다 소리 크기 맞춤(dB)
+export const TRACKS = [
+  { name: '라운드별 자동', auto: true },
+  { name: '1라운드', url: '/audio/bgm/round1.mp3', round: 1, gain: 0 },
+  { name: '2라운드', url: '/audio/bgm/round2.mp3', round: 2, gain: -1 },
+  { name: '2라운드 (2)', url: '/audio/bgm/round2b.mp3', round: 2, gain: 0.8 },
+  { name: '3라운드', url: '/audio/bgm/round3.mp3', round: 3, gain: -2.2 },
+  { name: '3라운드 (2)', url: '/audio/bgm/round3b.mp3', round: 3, gain: -1.3 },
+  { name: '3라운드 (3)', url: '/audio/bgm/round3c.mp3', round: 3, gain: 1.8 },
+];
 
-// ───────── BGM 곡 목록: tracks.js ─────────
-import { TRACKS } from './tracks.js';
-export { TRACKS };
+// ───────── 효과음 파일 (2026-11-14 사용자가 고른 공용 효과음, 다듬어서 public/audio/sfx 에) ─────────
+const SAMPLES = {
+  shot: 'shot',
+  sawSlash: 'saw_slash',
+  bladeStab: 'blade_stab',
+  bladeOpen: 'blade_open',
+  glassBreak: 'glass_break',
+  glassStab1: 'glass_stab1',
+  glassStab2: 'glass_stab2',
+  cuffs: 'cuffs',
+  canOpen: 'can_open',
+  gulp: 'gulp',
+};
+// 꿀꺽 파일 안의 꿀꺽 한 번씩 [시작, 끝](초) — 부를 때마다 다음 것을 낸다
+const GULPS = [
+  [0.0, 0.36],
+  [1.0, 1.32],
+  [1.8, 2.12],
+  [2.42, 2.95],
+  [3.48, 3.86],
+];
 
 export class Sound {
   constructor() {
     this.ctx = null;
     this.onBeat = null;
     this.mood = 'normal';
-    this.heartTimer = null;
     this.track = 0;
+    this.round = 1;
+    this.bgmMuted = false;
+    this.samples = {};
+    this.gulpI = 0;
+    try {
+      this.bgmMuted = localStorage.getItem('bgmMuted') === '1';
+    } catch {}
     this.loadSfxPick(); // 효과음 후보 고른 번호 (sfxVariants.js)
   }
 
@@ -36,6 +70,7 @@ export class Sound {
     const wake = () => {
       if (document.visibilityState === 'hidden') return;
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
+      if (this.bgmEl && this.bgmEl.paused && this.bgmEl.src) this.bgmEl.play().catch(() => {});
     };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('pageshow', wake);
@@ -54,36 +89,41 @@ export class Sound {
     this.sfx = ctx.createGain();
     this.sfx.connect(this.master);
 
+    // BGM: 곡 → (곡 크기 맞춤·바꿀 때 페이드) → 벽(lowpass) → 분위기 크기 → 음소거 버튼 → master
     this.clubIn = ctx.createGain();
     this.clubFilter = ctx.createBiquadFilter();
     this.clubFilter.type = 'lowpass';
     this.clubFilter.Q.value = 0.8;
     this.clubGain = ctx.createGain();
+    this.bgmMute = ctx.createGain();
+    this.bgmMute.gain.value = this.bgmMuted ? 0 : 1;
     this.clubIn.connect(this.clubFilter);
     this.clubFilter.connect(this.clubGain);
-    this.clubGain.connect(this.master);
+    this.clubGain.connect(this.bgmMute);
+    this.bgmMute.connect(this.master);
 
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
 
-    const custom = await this._loadCustom('/audio/bgm.mp3');
-    if (custom) {
-      const src = ctx.createBufferSource();
-      src.buffer = custom;
-      src.loop = true;
-      src.connect(this.clubIn);
-      src.start();
-      this.usingCustom = true;
-      this._visualBeat(120);
-    } else {
-      this._startSequencer();
+    // 곡은 파일이 커서 통째로 받지 않고 <audio> 로 흘려 들으며(반복) Web Audio 필터에 연결한다
+    this.bgmEl = new Audio();
+    this.bgmEl.loop = true;
+    this.bgmEl.preload = 'auto';
+    this.bgmFade = ctx.createGain();
+    ctx.createMediaElementSource(this.bgmEl).connect(this.bgmFade).connect(this.clubIn);
+    this._visualBeat(124);
+    this._applyTrack(true);
+
+    // 효과음 파일은 기다리지 않고 받아 둔다 (받기 전에는 예전 합성음)
+    for (const [k, f] of Object.entries(SAMPLES)) {
+      this._loadBuf(`/audio/sfx/${f}.mp3`).then((b) => b && (this.samples[k] = b));
     }
     this.setMood('normal');
   }
 
-  async _loadCustom(url) {
+  async _loadBuf(url) {
     try {
       const r = await fetch(url);
       if (!r.ok) return null;
@@ -95,6 +135,26 @@ export class Sound {
     }
   }
 
+  /** 효과음 파일 재생. 파일이 아직 없으면 false (→ 합성음으로). offset/dur = 파일 안 구간(초), out = 연결할 곳 */
+  _sample(key, { gain = 1, offset = 0, dur, rate = 1, at = 0, out } = {}) {
+    const b = this.samples[key];
+    if (!b || !this.ctx) return false;
+    const t = this.ctx.currentTime + at;
+    const src = this.ctx.createBufferSource();
+    src.buffer = b;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g).connect(out ?? this.sfx);
+    if (dur != null) {
+      // 구간 끝에서 아주 짧게 줄여 "딱" 소리가 안 나게
+      g.gain.setValueAtTime(gain, t + Math.max(0, dur / rate - 0.03));
+      g.gain.linearRampToValueAtTime(0, t + dur / rate);
+      src.start(t, offset, dur + 0.01);
+    } else src.start(t, offset);
+    return true;
+  }
+
   setMood(mood) {
     this.mood = mood;
     if (!this.ctx) return;
@@ -102,278 +162,71 @@ export class Sound {
     const t = this.ctx.currentTime;
     this.clubFilter.frequency.setTargetAtTime(m.freq, t, m.tc);
     this.clubGain.gain.setTargetAtTime(m.gain, t, m.tc);
-    if (mood === 'adrenaline') this._heartLoop(true);
-    else this._heartLoop(false);
   }
 
-  _heartLoop(on) {
-    clearInterval(this.heartTimer);
-    this.heartTimer = null;
-    if (on) {
-      this.heartbeat();
-      this.heartTimer = setInterval(() => this.heartbeat(), 620);
-    }
-  }
-
-  // ───────── BGM 시퀀서 ─────────
-  // (2026-11-14 사용자) 곡 5개 중에서 고른다 (시작 화면 오른쪽 위). 1번(예전 첫 곡)이 기본.
-  // 모든 곡은 방 울림(리버브)을 거친 뒤 벽(lowpass)으로 먹먹해진다 — 벽 너머 클럽
+  // ───────── BGM ─────────
+  /** 곡 고르기 (시작 화면 오른쪽 위). 0 = 라운드별 자동 */
   setTrack(n) {
     this.track = Math.max(0, Math.min(TRACKS.length - 1, n | 0));
-    if (this.seqTimer) this._runSeq();
+    this._autoPick = null;
+    this._applyTrack();
   }
-  _startSequencer() {
-    const ctx = this.ctx;
-    // 방 울림: 짧은 잔향을 만든다
-    const len = Math.floor(ctx.sampleRate * 1.6);
-    const ir = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+  /** 라운드가 바뀜 → '라운드별 자동'이면 그 라운드 곡 중 하나로 */
+  setRound(r) {
+    if (r === this.round && this._autoPick) return;
+    this.round = r;
+    this._autoPick = null;
+    this._applyTrack();
+  }
+  _curTrack() {
+    const tr = TRACKS[this.track] ?? TRACKS[0];
+    if (!tr.auto) return tr;
+    if (!this._autoPick) {
+      const list = TRACKS.filter((x) => x.round === Math.min(3, Math.max(1, this.round)));
+      this._autoPick = list[Math.floor(Math.random() * list.length)] ?? TRACKS[1];
     }
-    this.room = ctx.createConvolver();
-    this.room.buffer = ir;
-    const wet = ctx.createGain();
-    wet.gain.value = 0.35;
-    this.room.connect(wet).connect(this.clubIn);
-    this.bus = ctx.createGain(); // 악기 → (바로 + 울림) → 벽
-    this.bus.connect(this.clubIn);
-    this.bus.connect(this.room);
-    this.pump = ctx.createGain(); // 킥마다 눌렸다 올라오는 악기들 (사이드체인)
-    this.pump.connect(this.bus);
-    // 군중의 웅성거림 (계속)
-    const crowd = ctx.createBufferSource();
-    crowd.buffer = this.noise;
-    crowd.loop = true;
-    const cf = ctx.createBiquadFilter();
-    cf.type = 'bandpass';
-    cf.frequency.value = 420;
-    cf.Q.value = 0.6;
-    const cg = ctx.createGain();
-    cg.gain.value = 0.05;
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.13;
-    const lg = ctx.createGain();
-    lg.gain.value = 0.02;
-    lfo.connect(lg).connect(cg.gain);
-    crowd.connect(cf).connect(cg).connect(this.bus);
-    crowd.start();
-    lfo.start();
-    this._runSeq();
+    return this._autoPick;
   }
-  _runSeq() {
+  _applyTrack(first = false) {
+    if (!this.bgmEl) return;
+    const tr = this._curTrack();
+    const url = new URL(tr.url, location.href).href;
+    if (this.bgmEl.src === url) return;
     const ctx = this.ctx;
-    clearInterval(this.seqTimer);
-    const tr = TRACKS[this.track ?? 0];
-    const step = 60 / tr.bpm / 4;
-    let next = ctx.currentTime + 0.1;
-    let i = 0;
-    this.seqTimer = setInterval(() => {
-      // 백그라운드에서 타이머가 멈췄다 돌아오면 밀린 박자를 한꺼번에 몰아 치지 않고, 지금부터 이어서 친다
-      if (next < ctx.currentTime - 0.05) {
-        const skip = Math.ceil((ctx.currentTime + 0.05 - next) / step);
-        next += skip * step;
-        i = (i + skip) % tr.steps;
-      }
-      while (next < ctx.currentTime + 0.15) {
-        tr.play.call(this, i % 16, Math.floor(i / 16), next, step);
-        next += step;
-        i = (i + 1) % tr.steps;
-      }
-    }, 30);
+    const t = ctx.currentTime;
+    const vol = 10 ** ((tr.gain ?? 0) / 20);
+    const fade = this.bgmFade.gain;
+    fade.cancelScheduledValues(t);
+    const swap = () => {
+      this.bgmEl.src = url;
+      this.bgmEl.play().catch(() => {});
+      const n = ctx.currentTime;
+      fade.cancelScheduledValues(n);
+      fade.setValueAtTime(0, n);
+      fade.linearRampToValueAtTime(vol, n + 0.6);
+    };
+    clearTimeout(this._swapT);
+    if (first || !this.bgmEl.src) return swap();
+    // 바꿀 땐 0.5초 동안 줄였다가 새 곡
+    fade.setValueAtTime(fade.value, t);
+    fade.linearRampToValueAtTime(0, t + 0.5);
+    this._swapT = setTimeout(swap, 520);
+  }
+  /** BGM 만 끄고 켜기 (오른쪽 위 작은 버튼). 효과음은 그대로 */
+  setBgmMuted(on) {
+    this.bgmMuted = !!on;
+    try {
+      localStorage.setItem('bgmMuted', on ? '1' : '0');
+    } catch {}
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.bgmMute.gain.cancelScheduledValues(t);
+    this.bgmMute.gain.setTargetAtTime(on ? 0 : 1, t, 0.05);
   }
 
   _visualBeat(bpm) {
-    setInterval(() => this.onBeat?.(), 60000 / bpm);
-  }
-  /** 화면의 박자 표시 (킥에 맞춰) */
-  _beat(t) {
-    const delay = Math.max(0, (t - this.ctx.currentTime) * 1000);
-    setTimeout(() => this.onBeat?.(), delay);
-  }
-  _kickBeat(t) {
-    this._kick(t);
-    this._beat(t);
-  }
-  _stab(t, freq, dur) {
-    const ctx = this.ctx;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(2200, t);
-    f.frequency.exponentialRampToValueAtTime(500, t + dur);
-    const g = ctx.createGain();
-    this._env(g, t, 0.07, 0.005, dur);
-    f.connect(g).connect(this.bus);
-    for (const m of [1, 1.19, 1.5]) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = freq * m;
-      o.detune.value = (Math.random() - 0.5) * 14;
-      o.connect(f);
-      o.start(t);
-      o.stop(t + dur + 0.05);
-    }
-  }
-  _lead(t, freq, dur) {
-    const ctx = this.ctx;
-    const o = ctx.createOscillator();
-    o.type = 'square';
-    o.frequency.value = freq;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 1400;
-    const g = ctx.createGain();
-    this._env(g, t, 0.03, 0.02, dur);
-    o.connect(f).connect(g).connect(this.bus);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-
-  // ───────── 클럽 악기 (tracks.js 에서 씀) ─────────
-  _openHat(t, vol) {
-    this._noiseAt(t, { type: 'highpass', freq: 7000, gain: vol, attack: 0.002, decay: 0.22, out: this.bus });
-  }
-  /** 스네어: 몸통(낮은 잡음) + 줄 소리(밝은 잡음). body=false 면 가벼운 고스트 노트 */
-  _snare(t, g, body = true) {
-    this._noiseAt(t, { type: 'bandpass', freq: 2200, q: 0.8, gain: g, attack: 0.001, decay: 0.13, out: this.bus });
-    if (body) this._noiseAt(t, { type: 'lowpass', freq: 400, gain: g * 0.9, attack: 0.001, decay: 0.08, out: this.bus });
-  }
-  /** 애시드(303) 한 음: 톱니파 + 공명 큰 lowpass 가 확 열렸다 닫힘. acc = 강세 */
-  _acid(t, freq, dur, cut, acc = 0) {
-    const ctx = this.ctx;
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.value = freq;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.Q.value = acc ? 16 : 11;
-    f.frequency.setValueAtTime(cut * (acc ? 4.5 : 2.6), t);
-    f.frequency.exponentialRampToValueAtTime(Math.max(120, cut * 0.6), t + dur);
-    const g = ctx.createGain();
-    this._env(g, t, acc ? 0.13 : 0.08, 0.003, dur);
-    o.connect(f).connect(g).connect(this.bus);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-  /** 슈퍼소 화음: 음마다 톱니파 5개를 조금씩 어긋나게 → 넓고 번쩍이는 소리. 사이드체인(pump)을 거친다 */
-  _supersaw(t, freqs, dur, gain = 0.05) {
-    const ctx = this.ctx;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 3200;
-    const g = ctx.createGain();
-    this._env(g, t, gain, 0.004, dur);
-    f.connect(g).connect(this.pump ?? this.bus);
-    for (const fr of freqs) {
-      for (const det of [-24, -11, 0, 11, 24]) {
-        const o = ctx.createOscillator();
-        o.type = 'sawtooth';
-        o.frequency.value = fr;
-        o.detune.value = det;
-        o.connect(f);
-        o.start(t);
-        o.stop(t + dur + 0.05);
-      }
-    }
-  }
-  /** 짧게 튕기는 신스 음 (아르페지오) */
-  _pluck(t, freq, dur, gain = 0.05) {
-    const ctx = this.ctx;
-    const o = ctx.createOscillator();
-    o.type = 'square';
-    o.frequency.value = freq;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(5000, t);
-    f.frequency.exponentialRampToValueAtTime(700, t + dur);
-    const g = ctx.createGain();
-    this._env(g, t, gain, 0.002, dur);
-    o.connect(f).connect(g).connect(this.pump ?? this.bus);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-  /** 리스 베이스: 어긋난 톱니파 둘이 맥놀이하며 으르렁 */
-  _reese(t, freq, dur) {
-    const ctx = this.ctx;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(380, t);
-    f.frequency.linearRampToValueAtTime(700, t + dur * 0.5);
-    f.frequency.linearRampToValueAtTime(300, t + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.28, t + 0.02);
-    g.gain.setValueAtTime(0.28, t + dur * 0.8);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    f.connect(g).connect(this.bus);
-    for (const det of [-18, 18]) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = freq;
-      o.detune.value = det;
-      o.connect(f);
-      o.start(t);
-      o.stop(t + dur + 0.05);
-    }
-  }
-  /** 사이렌 리드: 떨리는(비브라토) 날카로운 사각파 — 하드스타일의 울부짖는 멜로디 */
-  _siren(t, freq, dur, gain = 1) {
-    const ctx = this.ctx;
-    const o = ctx.createOscillator();
-    o.type = 'square';
-    o.frequency.value = freq;
-    const v = ctx.createOscillator();
-    v.frequency.value = 6.5;
-    const vg = ctx.createGain();
-    vg.gain.value = freq * 0.012;
-    v.connect(vg).connect(o.frequency);
-    const f = ctx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.value = freq * 2;
-    f.Q.value = 1.2;
-    const g = ctx.createGain();
-    this._env(g, t, 0.06 * gain, 0.01, dur);
-    o.connect(f).connect(g).connect(this.pump ?? this.bus);
-    for (const x of [o, v]) {
-      x.start(t);
-      x.stop(t + dur + 0.05);
-    }
-  }
-  /** 찌그러진 하드스타일 킥 */
-  _hardKick(t) {
-    const ctx = this.ctx;
-    if (!this._shaper) {
-      this._shaper = ctx.createWaveShaper();
-      const c = new Float32Array(1024);
-      for (let i = 0; i < 1024; i++) c[i] = Math.tanh((i / 511.5 - 1) * 6);
-      this._shaper.curve = c;
-      const sg = ctx.createGain();
-      sg.gain.value = 0.5;
-      this._shaper.connect(sg).connect(this.bus);
-    }
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.frequency.setValueAtTime(220, t);
-    o.frequency.exponentialRampToValueAtTime(48, t + 0.09);
-    this._env(g, t, 1, 0.003, 0.32);
-    o.connect(g).connect(this._shaper);
-    o.start(t);
-    o.stop(t + 0.36);
-    this._beat(t);
-  }
-  /** 사이드체인: 킥 순간 pump 를 눌렀다가 dur 동안 다시 올린다 */
-  _duck(t, dur) {
-    if (!this.pump) return;
-    const g = this.pump.gain;
-    g.cancelScheduledValues(t);
-    g.setValueAtTime(0.15, t);
-    g.linearRampToValueAtTime(1, t + dur);
-  }
-  /** 문 너머 군중의 환호: 여러 목소리 대역이 부풀었다 가라앉는다 */
-  _crowd(t, dur) {
-    for (const [f, q, gg] of [[500, 0.8, 0.12], [900, 1, 0.1], [1600, 1.2, 0.06]]) {
-      this._noiseAt(t, { type: 'bandpass', freq: f, q, gain: gg, attack: dur * 0.35, decay: dur * 0.65, out: this.bus });
-    }
+    clearInterval(this._beatTimer);
+    this._beatTimer = setInterval(() => this.onBeat?.(), 60000 / bpm);
   }
 
   _env(gainNode, t, peak, attack, decay) {
@@ -381,61 +234,6 @@ export class Sound {
     g.setValueAtTime(0.0001, t);
     g.exponentialRampToValueAtTime(peak, t + attack);
     g.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-  }
-
-  _kick(t) {
-    const ctx = this.ctx;
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.frequency.setValueAtTime(130, t);
-    o.frequency.exponentialRampToValueAtTime(38, t + 0.14);
-    this._env(g, t, 1.1, 0.004, 0.45);
-    o.connect(g).connect(this.bus ?? this.clubIn);
-    o.start(t);
-    o.stop(t + 0.4);
-  }
-  _hat(t, vol) {
-    this._noiseAt(t, { type: 'highpass', freq: 7500, gain: vol, attack: 0.002, decay: 0.05, out: this.bus ?? this.clubIn });
-  }
-  _clap(t) {
-    this._noiseAt(t, { type: 'bandpass', freq: 1300, q: 0.9, gain: 0.28, attack: 0.003, decay: 0.16, out: this.bus ?? this.clubIn });
-  }
-  _bass(t, freq, dur) {
-    const ctx = this.ctx;
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.value = freq;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(600, t);
-    f.frequency.exponentialRampToValueAtTime(120, t + dur);
-    const g = ctx.createGain();
-    this._env(g, t, 0.3, 0.008, dur);
-    o.connect(f).connect(g).connect(this.bus ?? this.clubIn);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-  _pad(t, root, dur) {
-    const ctx = this.ctx;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 900;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.05, t + 0.6);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    f.connect(g).connect(this.bus ?? this.clubIn);
-    for (const mult of [4, 4 * 1.2, 4 * 1.5]) {
-      for (const det of [-6, 6]) {
-        const o = ctx.createOscillator();
-        o.type = 'sawtooth';
-        o.frequency.value = root * mult;
-        o.detune.value = det;
-        o.connect(f);
-        o.start(t);
-        o.stop(t + dur + 0.05);
-      }
-    }
   }
 
   // ───────── 효과음 도구 ─────────
@@ -486,6 +284,7 @@ export class Sound {
 
   // ───────── 효과음 ─────────
   shot() {
+    if (this._sample('shot', { gain: 1.1 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09 });
       this._noiseAt(t, { type: 'lowpass', freq: 4000, freqEnd: 200, gain: 1.4, attack: 0.002, decay: 0.7 });
@@ -544,6 +343,7 @@ export class Sound {
     });
   }
   glass() {
+    if (this._sample('glassBreak', { gain: 0.9 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'highpass', freq: 3500, gain: 0.8, attack: 0.001, decay: 0.35 });
       for (let i = 0; i < 7; i++) {
@@ -582,6 +382,7 @@ export class Sound {
     cut.gain.setValueAtTime(1, t + sec);
     cut.gain.linearRampToValueAtTime(0, t + sec + 0.004);
     cut.connect(this.sfx);
+    if (this._sample('shot', { gain: 1.1, out: cut })) return;
     this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09, out: cut });
     this._noiseAt(t, { type: 'lowpass', freq: 4000, freqEnd: 200, gain: 1.4, attack: 0.002, decay: 0.7, out: cut });
     this._toneTo(cut, t, { freq: 90, freqEnd: 30, gain: 1, attack: 0.002, decay: 0.6 });
@@ -604,6 +405,7 @@ export class Sound {
   }
   /** 캔 따는 소리 "칙—" */
   canOpen() {
+    if (this._sample('canOpen', { gain: 0.9 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 2, gain: 0.45, attack: 0.001, decay: 0.03 });
       this._noiseAt(t + 0.02, { type: 'highpass', freq: 3500, gain: 0.35, attack: 0.01, decay: 0.35 });
@@ -630,7 +432,8 @@ export class Sound {
     this._play((t) => this._toneAt(t, { type: 'square', freq: 220, freqEnd: 70, gain: 0.12, attack: 0.005, decay: 0.45 }));
   }
   clank() {
-    // 수갑 철컥: 기계식 짧은 쇳소리 (울리는 음 없이)
+    // 수갑 철컥: (2026-11-14) 사용자가 고른 파일. 없으면 합성음
+    if (this._sample('cuffs', { gain: 1 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 2.5, gain: 0.45, attack: 0.001, decay: 0.05 });
       this._toneAt(t, { type: 'square', freq: 260, gain: 0.12, attack: 0.001, decay: 0.05 });
@@ -657,6 +460,9 @@ export class Sound {
     });
   }
   gulp() {
+    // 꿀꺽: 파일 안의 꿀꺽을 하나씩 돌아가며
+    const [a, b] = GULPS[this.gulpI++ % GULPS.length];
+    if (this._sample('gulp', { gain: 1, offset: a, dur: b - a })) return;
     this._play((t) => {
       this._toneAt(t, { freq: 220, freqEnd: 110, gain: 0.35, attack: 0.01, decay: 0.12 });
       this._toneAt(t + 0.25, { freq: 200, freqEnd: 100, gain: 0.3, attack: 0.01, decay: 0.12 });
@@ -666,6 +472,7 @@ export class Sound {
   /** 깨진 돋보기를 테두리에 꽂는 소리 (2026-11-14 사용자): 찢어지는 나무가 아니라, 단단하게 가공된 나무에 마체테로 한 번 "턱!" 찍는 둔탁한 소리.
    *  짧은 날카로운 닿음 + 단단한 나무 몸통의 짧은 울림(낮은 두 음이 빠르게 죽음) + 아주 짧은 낮은 쿵 */
   glassStab() {
+    if (this._sample('glassStab1', { gain: 0.9 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 1.4, gain: 0.35, attack: 0.0005, decay: 0.012 }); // 날이 닿는 순간
       this._noiseAt(t, { type: 'lowpass', freq: 900, gain: 0.75, attack: 0.001, decay: 0.05 }); // 턱
@@ -730,62 +537,52 @@ export class Sound {
     });
   }
   mechClack() {
+    // 톱 날 펼침 (2026-11-14 사용자가 고른 파일)
+    if (this._sample('bladeOpen', { gain: 0.9 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 1400, q: 3, gain: 0.5, attack: 0.001, decay: 0.06 });
       this._toneAt(t, { type: 'square', freq: 260, gain: 0.08, attack: 0.001, decay: 0.05 });
     });
   }
-  /** 톱질 한 번 (2026-11-14 사용자: 사각사각이 아니라 톱이 큰 쇠파이프를 긁으며 써는 소리).
-   *  톱니가 쇠를 긁는 거친 잡음이 쇠파이프의 고유 울림(음이 고르지 않은 배음, 날카롭게 좁은 대역)을 때려 "끼잉-" 하고 울리고,
-   *  톱니 하나하나가 걸리는 덜컥임이 그 위를 잘게 끊는다. 손을 떼면 파이프가 아주 짧게 남아 운다 */
+  /** 톱질 한 번 — (2026-11-14 사용자) 원래 소리를 더 얇게, 지지직(톱니 걸림 떨림)은 빼고 담백하게 쇠 사각사각만.
+   *  매끈하게 커졌다 줄어드는 잡음이 높은 좁은 대역(쇠 긁힘)과 얇은 쇠 울림 두 개를 지난다 */
   sawStroke(dur = 0.15, pull = false) {
     this._play((t) => {
       const ctx = this.ctx;
       const src = ctx.createBufferSource();
       src.buffer = this.noise;
-      // 톱니 걸림: 빠른 사각파 떨림
-      const trem = ctx.createGain();
-      trem.gain.value = 0.5;
-      const lfo = ctx.createOscillator();
-      lfo.type = 'square';
-      lfo.frequency.setValueAtTime(pull ? 70 : 88, t);
-      lfo.frequency.linearRampToValueAtTime(pull ? 80 : 74, t + dur);
-      const lg = ctx.createGain();
-      lg.gain.value = 0.45;
-      lfo.connect(lg).connect(trem.gain);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(pull ? 0.8 : 1, t + dur * 0.25);
+      g.gain.linearRampToValueAtTime(pull ? 0.8 : 1, t + dur * 0.3);
       g.gain.linearRampToValueAtTime(0.0001, t + dur);
-      src.connect(trem).connect(g);
-      // ① 쇠를 긁는 거친 소리 (넓은 대역, 미는 쪽은 조금 높게)
+      src.connect(g);
+      // ① 쇠 긁는 사각 (얇게: 높은 대역)
       const scrape = ctx.createBiquadFilter();
       scrape.type = 'bandpass';
-      scrape.frequency.setValueAtTime(pull ? 2200 : 2800, t);
-      scrape.frequency.linearRampToValueAtTime(pull ? 2600 : 2300, t + dur);
-      scrape.Q.value = 1.6;
+      scrape.frequency.setValueAtTime(pull ? 4200 : 4800, t);
+      scrape.frequency.linearRampToValueAtTime(pull ? 4600 : 4300, t + dur);
+      scrape.Q.value = 2.2;
       const sg = ctx.createGain();
-      sg.gain.value = 0.22;
+      sg.gain.value = 0.3;
       g.connect(scrape).connect(sg).connect(this.sfx);
-      // ② 쇠파이프 울림: 좁은 대역들이 잡음에 맞아 운다 (대역이 좁아 손을 떼도 아주 잠깐 이어진다)
-      const F0 = 930 * (0.99 + Math.random() * 0.02);
-      for (const [mul, a] of [[1, 0.9], [2.76, 1.0], [5.4, 0.7], [8.93, 0.35]]) {
+      // ② 얇은 쇠 울림 (높은 두 음만, 약하게)
+      const F0 = 2400 * (0.99 + Math.random() * 0.02);
+      for (const [mul, a] of [[1, 0.5], [1.9, 0.3]]) {
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
         bp.frequency.value = F0 * mul;
-        bp.Q.value = 38;
+        bp.Q.value = 30;
         const bg = ctx.createGain();
-        bg.gain.value = a * 1.4;
+        bg.gain.value = a;
         g.connect(bp).connect(bg).connect(this.sfx);
       }
       src.start(t, Math.random());
       src.stop(t + dur + 0.05);
-      lfo.start(t);
-      lfo.stop(t + dur + 0.05);
     });
   }
   /** 딜러가 톱으로 총열을 한 번에 그어 벨 때: 슥 + 챙 (쇠가 잘리는 날카로운 소리) */
   sawSlash() {
+    if (this._sample('sawSlash', { gain: 0.9 })) return;
     this.sawStroke(0.12, false);
     this._play((t) => {
       const t1 = t + 0.05;
@@ -818,19 +615,16 @@ export class Sound {
   }
   /** 딜러가 톱 날 끝을 테이블에 박는 소리 (2026-11-14): 음 높이가 변하는 소리 없이 잡음만 — 단단한 나무에 날이 "턱" */
   bladeStab() {
+    if (this._sample('bladeStab', { gain: 1 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 2400, q: 1.5, gain: 0.3, attack: 0.0005, decay: 0.012 });
       this._noiseAt(t, { type: 'lowpass', freq: 700, gain: 0.8, attack: 0.001, decay: 0.06 });
       this._noiseAt(t, { type: 'lowpass', freq: 200, gain: 0.45, attack: 0.002, decay: 0.1 });
     });
   }
-  /** 쇠토막이 펠트 위에 툭 떨어져 밀리는 소리 */
+  /** 쇠토막이 테이블에 떨어지는 소리 (2026-11-14 사용자가 고름: 무겁게 쿵) */
   metalThud() {
-    this._play((t) => {
-      this._noiseAt(t, { type: 'lowpass', freq: 900, gain: 0.5, attack: 0.001, decay: 0.08 });
-      this._toneAt(t, { type: 'square', freq: 330, gain: 0.05, attack: 0.001, decay: 0.05 });
-      this._noiseAt(t + 0.05, { type: 'bandpass', freq: 700, q: 1, gain: 0.12, attack: 0.02, decay: 0.15 });
-    });
+    this._play((t) => this._noiseAt(t, { type: 'lowpass', freq: 500, gain: 0.8, attack: 0.001, decay: 0.12 }));
   }
   spark() {
     this._play((t) => {
@@ -941,7 +735,6 @@ export class Sound {
       this.mood = 'cut'; // 다음에 setMood 를 부르면 되살아난다
       this.clubGain.gain.cancelScheduledValues(t);
       this.clubGain.gain.setValueAtTime(0, t);
-      this._heartLoop(false);
     } else this.setMood('normal');
   }
   /** "위이잉" 충전음 */

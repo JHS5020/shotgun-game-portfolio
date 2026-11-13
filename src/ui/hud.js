@@ -6,7 +6,7 @@ import { describeEvent } from './text.js';
 const TEMPLATE = `
   <div class="corner">
     <button class="mini" data-act="speed">1x</button>
-    <button class="mini" data-act="log">기록</button>
+    <button class="mini bgm-btn" data-act="bgm" title="배경음악 끄기/켜기">🎵</button>
   </div>
   <div class="dev"></div>
   <div class="test-panel hidden">
@@ -24,6 +24,7 @@ const TEMPLATE = `
       <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
     </div>
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
+    <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
     <div class="test-label">장면 고정 — 체크한 자세에서 멈춤</div>
     <div class="hold-list">
@@ -52,14 +53,37 @@ const TEMPLATE = `
       <pre class="fc-saved"></pre>
     </div>
   </div>
-  <div class="sfx-panel hidden">
-    <div class="test-head"><b>🔊 효과음 고르기</b><button class="mini" data-act="sfx-fold">접기</button></div>
-    <div class="sfx-body">
+  <div class="right-col hidden">
+  <div class="tune-panel">
+    <div class="test-head"><b>🛠 조정</b><button class="mini" data-act="tune-fold">접기</button></div>
+    <button class="mini tune-pause" data-act="pause">⏸ 정지 (모든 움직임 멈춤)</button>
+    <div class="tune-body">
+      <div class="sfx-help">정지한 채 값을 바꾸면 바로 보입니다. 숫자 칸을 눌러 직접 쓰거나 −/+ (Shift 를 누르고 누르면 10배).</div>
+      <div class="test-label">① 물건 위치·각도 — 화면에만 더해짐 (지금 동작에서 확인용)</div>
+      <div class="tune-sel"><select data-tune-obj></select><button class="mini" data-act="tune-objs" title="목록 새로고침 (지금 손에 든 물건 포함)">🔄</button></div>
+      <div class="tune-rows" data-sec="obj"></div>
+      <div class="tune-info"></div>
+      <button class="mini test-wide" data-act="tune-obj-reset">↺ 이 물건 되돌리기</button>
+      <div class="test-label">② 딜러 손 모양 (손가락 마디)</div>
+      <div class="tune-sel"><select data-tune-pose></select></div>
+      <label class="fc-check"><input type="checkbox" data-act="tune-pose-show" /> 두 손을 이 모양으로 보기</label>
+      <div class="tune-rows" data-sec="pose"></div>
+      <div class="test-label">③ 연출 값 — 그 동작을 다시 하면 같이 바뀜</div>
+      <div class="tune-rows" data-sec="param"></div>
+      <button class="mini test-wide" data-act="tune-copy">📋 바꾼 값 복사</button>
+      <button class="mini test-wide" data-act="tune-reset-all">↺ 전부 처음 값으로</button>
+      <pre class="sfx-out tune-out"></pre>
+    </div>
+  </div>
+  <div class="sfx-panel">
+    <div class="test-head"><b>🔊 효과음 고르기</b><button class="mini" data-act="sfx-fold">펼치기</button></div>
+    <div class="sfx-body hidden">
       <div class="sfx-help">◀ ▶ 로 후보를 바꾸고 ▶ 들어보기. 0번 = 지금 소리. 고른 소리는 게임에서도 그대로 들립니다.</div>
       <div class="sfx-rows"></div>
       <button class="mini sfx-copy" data-act="sfx-copy">📋 고른 번호 복사</button>
       <pre class="sfx-out"></pre>
     </div>
+  </div>
   </div>
   <div class="crosshair hidden"></div>
   <div class="title-card"></div>
@@ -112,6 +136,12 @@ export class Hud {
     this.bannerCb = null;
     this.modalButtons = {};
     root.addEventListener('click', (ev) => this._onClick(ev));
+  }
+  /** 오른쪽 위 🎵 버튼 모양 (muted = 꺼짐) */
+  setBgmIcon(muted) {
+    const b = this.$('.bgm-btn');
+    b.classList.toggle('off', !!muted);
+    b.textContent = muted ? '🔇' : '🎵';
   }
   /** 시작 화면의 음악 고르기: names = 곡 이름들, cur = 고른 번호. 바꾸면 onMusic(번호) */
   setMusicList(names, cur) {
@@ -174,6 +204,55 @@ export class Hud {
         navigator.clipboard?.writeText(txt).catch(() => {});
         break;
       }
+      case 'bgm':
+        el.classList.toggle('off', !!this.h.onBgmToggle?.());
+        el.textContent = el.classList.contains('off') ? '🔇' : '🎵';
+        break;
+      case 'adren': {
+        const on = this.h.onAdrenaline?.();
+        el.textContent = on ? '💉 아드레날린 상태 끄기' : '💉 아드레날린 상태 켜기';
+        el.classList.toggle('on', !!on);
+        break;
+      }
+      case 'pause': {
+        const on = this.h.onPause?.();
+        el.textContent = on ? '▶ 다시 움직이기' : '⏸ 정지 (모든 움직임 멈춤)';
+        el.classList.toggle('on', !!on);
+        break;
+      }
+      case 'tune-fold': {
+        const b = this.$('.tune-body');
+        b.classList.toggle('hidden');
+        el.textContent = b.classList.contains('hidden') ? '펼치기' : '접기';
+        break;
+      }
+      case 'tune-dec':
+      case 'tune-inc': {
+        const inp = el.parentElement.querySelector('input');
+        const st = Number(inp.step) * (ev.shiftKey ? 10 : 1);
+        const v = Math.round((Number(inp.value) + (el.dataset.act === 'tune-inc' ? st : -st)) * 10000) / 10000;
+        inp.value = String(v);
+        this.h.onTune?.(inp.dataset.tuneId, v);
+        break;
+      }
+      case 'tune-objs':
+        this.h.onTuneObjs?.();
+        break;
+      case 'tune-obj-reset':
+        this.h.onTuneObjReset?.();
+        break;
+      case 'tune-pose-show':
+        this.h.onTunePoseShow?.(el.checked);
+        break;
+      case 'tune-copy': {
+        const txt = this.h.onTuneCopy?.() ?? '';
+        this.$('.tune-out').textContent = txt;
+        navigator.clipboard?.writeText(txt).catch(() => {});
+        break;
+      }
+      case 'tune-reset-all':
+        this.h.onTuneResetAll?.();
+        break;
       case 'hold-toggle':
         this.h.onHold?.(el.dataset.hold, el.checked);
         break;
@@ -250,7 +329,7 @@ export class Hud {
   // ───────── 효과음 후보 (테스트 모드 오른쪽) ─────────
   /** defs = SFX (sfxVariants.js), pick = 고른 번호들 */
   showSfxPanel(on, defs, pick) {
-    this.$('.sfx-panel').classList.toggle('hidden', !on);
+    this.$('.right-col').classList.toggle('hidden', !on);
     if (!on) return;
     this.sfxDefs = defs;
     this.sfxPick = { ...pick };
@@ -268,6 +347,47 @@ export class Hud {
           <button class="mini" data-act="sfx-play" data-key="${key}" title="들어보기">🔊</button></div></div>`;
       })
       .join('');
+  }
+  // ───────── 🛠 조정 패널 ─────────
+  /** sec = 'obj' | 'pose' | 'param', rows = [{ id, label, value, step, group? }] */
+  tuneRows(sec, rows) {
+    const box = this.$(`.tune-rows[data-sec="${sec}"]`);
+    let html = '';
+    let grp = null;
+    for (const r of rows) {
+      if (r.group && r.group !== grp) {
+        grp = r.group;
+        html += `<div class="tune-grp">${grp}</div>`;
+      }
+      html += `<div class="tune-row"><span class="tune-lab" title="${r.label}">${r.label}</span>
+        <button class="mini" data-act="tune-dec">−</button><input type="number" data-tune-id="${r.id}" step="${r.step}" value="${r.value}" />
+        <button class="mini" data-act="tune-inc">+</button></div>`;
+    }
+    box.innerHTML = html;
+    if (!box._wired) {
+      box._wired = true;
+      box.addEventListener('input', (ev) => {
+        const inp = ev.target.closest('input[data-tune-id]');
+        if (inp && inp.value !== '' && !Number.isNaN(Number(inp.value))) this.h.onTune?.(inp.dataset.tuneId, Number(inp.value));
+      });
+      // 숫자 칸에 쓰는 동안 자유 카메라(W/A/S/D) 등으로 키가 새지 않게
+      box.addEventListener('keydown', (ev) => ev.stopPropagation());
+    }
+  }
+  /** 숫자 칸 값만 바꾼다 (다시 그리지 않음) */
+  tuneSet(id, v) {
+    const inp = this.$(`input[data-tune-id="${id}"]`);
+    if (inp && document.activeElement !== inp) inp.value = String(v);
+  }
+  tuneInfo(text) {
+    this.$('.tune-info').textContent = text;
+  }
+  /** 드롭다운: which = 'obj' | 'pose', items = [[값, 이름]] */
+  tuneSelect(which, items, cur, onChange) {
+    const sel = this.$(`[data-tune-${which}]`);
+    sel.innerHTML = items.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+    if (cur != null) sel.value = String(cur);
+    sel.onchange = () => onChange(sel.value);
   }
   _sfxText() {
     return Object.entries(this.sfxDefs)
