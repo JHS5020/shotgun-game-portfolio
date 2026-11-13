@@ -5,7 +5,7 @@ import { Game } from './engine/game.js';
 import { decideDealerAction, runDealerAction } from './engine/dealerAi.js';
 import { Stage } from './scene/stage.js';
 import { SPEED, cancelAll, getEpoch } from './scene/anim.js';
-import { Sound } from './audio/sound.js';
+import { Sound, TRACKS } from './audio/sound.js';
 import { Hud, FREE_VIEWS } from './ui/hud.js';
 import { Director } from './director.js';
 import { ITEMS } from './engine/items.js';
@@ -38,6 +38,12 @@ const hud = new Hud(document.getElementById('hud'), {
     await sound.init();
     startGame();
   },
+  onMusic: (n) => {
+    sound.setTrack(n);
+    try {
+      localStorage.setItem('bgmTrack', String(n));
+    } catch {}
+  },
   onSpeed: (v) => (SPEED.value = v),
   onTestReset: () => testReset(),
   onTestItem: (side, id) => (side === 'player' ? testPlayerItem(id) : testDealerItem(id)),
@@ -52,6 +58,15 @@ const hud = new Hud(document.getElementById('hud'), {
   onFreeCamClear: (name) => freeCamClear(name),
   onFreeCamCopy: () => freeCamCopy(),
 });
+// 음악 고르기 (시작 화면 오른쪽 위): 지난번 고른 곡을 기억한다. 기본은 1번
+{
+  let n = 0;
+  try {
+    n = Number(localStorage.getItem('bgmTrack') ?? 0) || 0;
+  } catch {}
+  sound.setTrack(n);
+  hud.setMusicList(TRACKS.map((t) => t.name), sound.track);
+}
 const director = new Director(stage, sound, hud);
 hud.showStart();
 

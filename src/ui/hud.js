@@ -63,6 +63,7 @@ const TEMPLATE = `
   </div>
   <div class="layer modal-layer hidden"></div>
   <div class="layer start-layer hidden">
+    <label class="music-pick">🎵 음악 <select data-music></select></label>
     <div class="start-box">
       <h1>샷건 룰렛</h1>
       <p>지하 클럽 끝방. 테이블 하나, 총 한 자루.<br />살아서 나가려면 세 판을 버텨라.</p>
@@ -102,6 +103,13 @@ export class Hud {
     this.bannerCb = null;
     this.modalButtons = {};
     root.addEventListener('click', (ev) => this._onClick(ev));
+  }
+  /** 시작 화면의 음악 고르기: names = 곡 이름들, cur = 고른 번호. 바꾸면 onMusic(번호) */
+  setMusicList(names, cur) {
+    const sel = this.$('[data-music]');
+    sel.innerHTML = names.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+    sel.value = String(cur);
+    sel.onchange = () => this.h.onMusic?.(Number(sel.value));
   }
 
   _onClick(ev) {

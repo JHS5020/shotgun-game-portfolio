@@ -77,6 +77,11 @@ export function makeGun() {
   // (2026-11-14) 흰 안개 빛 없이 검은 쇠가 군데군데 채워지듯. dis 1 = 다 보임, 0 = 없음
   const dis = { value: 1 };
   for (const mat of [frontMat, frontTubeMat]) dissolvable(mat, dis);
+  // 그림자도 같은 무늬로 생겨난다 (그림자가 먼저 다 나와 버리지 않게)
+  const disDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  const disDist = new THREE.MeshDistanceMaterial();
+  dissolvable(disDepth, dis);
+  dissolvable(disDist, dis);
   const BACK = { z1: -0.1 };
   const barrel = mesh(new THREE.CylinderGeometry(0.015, 0.016, BACK.z1 - CUT_Z, 16), barrelMat, 0, 0.02, (BACK.z1 + CUT_Z) / 2);
   barrel.rotation.x = Math.PI / 2;
@@ -93,6 +98,13 @@ export function makeGun() {
   tubeTip.rotation.x = Math.PI / 2;
   tubeTip.add(mesh(new THREE.CylinderGeometry(0.0138, 0.0125, 0.014, 12), frontTubeMat, 0, -TUBE_FRONT.len / 2 + 0.005, 0)); // 탄창 관 마개
   tubeTip.add(mesh(new THREE.BoxGeometry(0.012, 0.014, 0.034), frontTubeMat, 0, -TUBE_FRONT.len / 2 + 0.03, -0.017)); // 총열과 관을 묶는 띠
+  for (const part of [tip, tubeTip])
+    part.traverse((o) => {
+      if (o.isMesh) {
+        o.customDepthMaterial = disDepth;
+        o.customDistanceMaterial = disDist;
+      }
+    });
   // 펌프(손잡이): 2026-11-13 사용자 — 동그란 원통이 아니라 아래가 둥근 U자 단면, 더 길게 (0.15 → 0.19).
   // 홈이 파인 나무 + 몸통까지 이어진 쇠막대 두 줄 (펌프와 함께 움직인다). 펌프 로컬: z = 총 길이 방향(+z 개머리판 쪽)
   const uGeo = (r, top, len) => {
@@ -354,8 +366,8 @@ float dNoise(vec3 p) {
 }`,
       )
       .replace(
-        '#include <dithering_fragment>',
-        `#include <dithering_fragment>
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
 if (uDis < 0.999) {
   float n = dNoise(vDisP * 45.0) * 0.7 + dNoise(vDisP * 150.0) * 0.3;
   float edge = uDis * 1.35 - 0.2;
@@ -908,11 +920,12 @@ function makeGlove(thumbSide) {
   // 손가락: 검지(엄지 쪽)부터 새끼
   const fingers = [];
   // 2026-11-13 사용자: 손가락이 생각보다 훨씬 길다 (예전보다 약 1.4배)
+  // 2026-11-14 사용자: 손가락을 조금 더 길고 얇게
   const segLen = [
-    [0.036, 0.025, 0.02],
-    [0.04, 0.028, 0.022],
-    [0.038, 0.026, 0.021],
-    [0.03, 0.021, 0.018],
+    [0.039, 0.027, 0.022],
+    [0.044, 0.031, 0.024],
+    [0.042, 0.029, 0.023],
+    [0.033, 0.023, 0.02],
   ];
   for (let i = 0; i < 4; i++) {
     const fx = thumbSide * (0.026 - i * 0.0175);
@@ -925,7 +938,7 @@ function makeGlove(thumbSide) {
       const j = new THREE.Group();
       parent.add(j);
       const len = segLen[i][s];
-      const rad = 0.0088 - s * 0.0009 - (i === 3 ? 0.0008 : 0);
+      const rad = 0.0074 - s * 0.0008 - (i === 3 ? 0.0007 : 0);
       const seg = mesh(new THREE.CapsuleGeometry(rad, len - rad * 0.6, 4, 10), cloth, 0, 0, len / 2);
       seg.rotation.x = Math.PI / 2;
       j.add(seg);
@@ -1000,7 +1013,8 @@ function makeGlove(thumbSide) {
 export function makeDealer() {
   const root = new THREE.Group();
   const head = new THREE.Group();
-  const faceMat = M(0xd9d2c4, { roughness: 0.65, emissive: 0x1a1412, emissiveIntensity: 1 }, 'skin');
+  // (2026-11-14 사용자) 얼굴의 점(때 무늬)은 감자 같아서 없앤다 — 매끈한 얼굴
+  const faceMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.65, metalness: 0.05, emissive: 0x1a1412, emissiveIntensity: 1 });
   const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
   const ink = M(0x1a1010, { roughness: 1 });
 
@@ -1155,7 +1169,8 @@ export function makeDealer() {
     head.add(n);
   });
   // 2026-11-13: 참고 GIF 사진에 맞춤 — 얼굴 가운데는 테이블 면보다 약 37cm 위, 딜러 쪽 테이블 끝에서 약 20cm 뒤, 폭 약 39cm
-  head.position.set(0, 1.2, -0.755);
+  // 2026-11-14 사용자: 얼굴이 테이블에 너무 붙어 있다 → 조금 더 뒤로
+  head.position.set(0, 1.2, -0.84);
   head.scale.setScalar(0.87);
   root.add(head);
 
@@ -1167,10 +1182,12 @@ export function makeDealer() {
     return outer;
   };
   const gloves = { r: wrap(makeGlove(1)), l: wrap(makeGlove(-1)) };
+  for (const k of ['r', 'l']) gloves[k].userData.inner.scale.setScalar(1.15); // 2026-11-14 사용자: 손이 조금 더 크게
   // 쉬는 자세: 손등이 위로, 자기 앞에 붙어 둥둥
   const gloveRest = {
-    r: { pos: new THREE.Vector3(-0.3, 0.87, -0.69), rot: new THREE.Euler(0.08, 0.25, 0.08) },
-    l: { pos: new THREE.Vector3(0.3, 0.87, -0.69), rot: new THREE.Euler(0.08, -0.25, -0.08) },
+    // 2026-11-14 사용자: 손도 너무 앞에 있다 → 조금 뒤로
+    r: { pos: new THREE.Vector3(-0.3, 0.87, -0.73), rot: new THREE.Euler(0.08, 0.25, 0.08) },
+    l: { pos: new THREE.Vector3(0.3, 0.87, -0.73), rot: new THREE.Euler(0.08, -0.25, -0.08) },
   };
   for (const k of ['r', 'l']) {
     gloves[k].userData.arc = 0.05; // 손은 곡선으로 움직인다 (anim.moveTo)

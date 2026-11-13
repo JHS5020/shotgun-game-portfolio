@@ -47,8 +47,9 @@ const VANISH_HAND_TILT = 0.6;
 // 딜러가 자기를 겨눌 때 총구 방향
 // 2026-11-13 사용자: 개머리판은 테이블 아래가 아니라 테이블 위 (내 쪽으로 눕혀 턱을 겨눈다, 테이블 위 약 7cm)
 // 2026-11-13(2): 총을 옆으로 눕히지 않는다 — 내가 딜러를 겨눌 때처럼 바로 선(손잡이가 아래) 총이 나→딜러 방향으로 놓여 턱을 겨눈다
-// (2026-11-14 GIF `딜러가본인쏘기실패그리고성공`) 총을 거의 세운다: 총구는 위(턱·입 앞), 개머리판은 아래 딜러 몸 쪽으로 살짝 — 테이블 끝 너머라 테이블을 뚫지 않는다
-const DEALER_SELF_DIR = V(0, 0.96, 0.28).normalize();
+// (2026-11-14 사용자 그림 `총그림판.png`) 총 전체가 테이블 위에 보인다: 총구는 딜러 턱 밑, 총 몸통은 내 쪽으로 거의 눕혀
+// 테이블 위로 뻗고(개머리판이 테이블 위 약 4cm), 총은 뒤집혀 펌프가 하늘을 본다. 이 값은 총구가 향하는 방향(내 쪽 → 딜러, 살짝 위)
+const DEALER_SELF_DIR = V(0.22, 0.2, -0.95).normalize(); // 개머리판은 내 기준 살짝 왼쪽(딜러 오른손 쪽) — 내 자리에서 총이 일직선으로 겹쳐 안 보이지 않게
 // 수갑 찬 딜러의 두 손: 테이블 끝에 모아 둔다 (사용자 좌표로 보는 자리)
 const CUFF_HANDS = {
   r: { pos: V(-0.068, 0.88, -0.66), rot: new THREE.Euler(0.1, 0.12, 0.25) },
@@ -711,8 +712,8 @@ export class Stage {
     for (const k of ['r', 'l']) {
       const inner = d.gloves[k].userData.inner?.userData;
       if (!inner?.hand) continue;
-      const f = this.gloveFollow?.[k];
-      const name = this.handPose[k] ?? (f ? (f.hand ?? 'grip') : 'relax');
+      // (2026-11-14 사용자) 총을 잡으러 갈 때·잡을 때 손가락을 펴거나 접는 동작 없이 "그대로" — 연출이 직접 정한 모양만 바뀐다
+      const name = this.handPose[k] ?? 'relax';
       const tgt = typeof name === 'string' ? HAND_POSES[name] : name;
       if (!tgt) continue;
       const h = inner.hand;
@@ -1480,9 +1481,9 @@ export class Stage {
         return { pos, quat: gunBasis(V(1, -0.13, 0.55), V(0, -1, 0)) };
       }
       case 'dealerTurn': {
-        // 준비 자세 → 자기 겨눔 중간 (GIF): 총구 쪽(펌프 쥔 손)이 오른쪽 위로 들리며 화면에서 반시계로 돈다. 손은 준비 자세 그대로
-        const pos = V(-0.02, 0.86, -0.665);
-        return { pos, quat: gunBasis(V(0.72, 0.62, 0.3), V(0.62, -0.78, 0)) };
+        // 준비 자세 → 자기 겨눔 중간: 펌프 쥔 손이 위로 돌아 올라가며(총이 뒤집히기 시작) 총구가 턱 쪽으로, 개머리판은 내 쪽으로 돈다
+        const pos = V(0.06, 1.0, -0.45);
+        return { pos, quat: gunBasis(V(0.85, 0.25, -0.45), V(0.4, 0, 0.9)) };
       }
       case 'dealerAim': {
         // 오른쪽 어깨(딜러 기준 오른쪽 = 내 왼쪽)에 견착하고 나를 겨눈다
@@ -1491,10 +1492,10 @@ export class Stage {
         return { pos, quat: aimQuat(pos, this.camPos) };
       }
       case 'dealerSelf': {
-        // 자기를 겨눔 (GIF): 반시계로 다 돌아 총이 거의 선다 — 펌프(앞)가 하늘 쪽, 방아쇠는 개머리판 위.
-        // 총구는 입·턱 바로 앞, 펌프는 내 오른쪽을 본다. 아래 손은 테이블 끝에 걸쳐 보이고 그 아래는 테이블 끝에 가려진다
+        // 자기를 겨눔 (사용자 그림): 총구는 턱 바로 밑에서 턱을 향하고, 총은 뒤집혀(펌프가 위) 내 쪽 테이블 위로 길게 눕는다.
+        // 두 손은 준비 자세에서 쥔 그대로 — 왼손 펌프(턱 가까이), 오른손 방아쇠(테이블 위 앞쪽)
         const h = this.headBase.clone().add(V(0, SELF_RAISE, 0));
-        return this.tipPose(h.add(V(0, -0.17, 0.18)), DEALER_SELF_DIR, V(1, 0, 0));
+        return this.tipPose(h.add(V(0, -0.18, 0.115)), DEALER_SELF_DIR, V(0, 1, 0));
       }
       case 'dealerInspect': {
         const pos = V(0.0, 1.07, -0.62);
@@ -2168,19 +2169,11 @@ export class Stage {
     const quat = pose.quat.clone().multiply(grip[k].q);
     return moveTo(this.dealer.userData.gloves[k], { pos, quat }, ms, easing);
   }
-  /** 자기를 겨눌 때 쥐는 법: 준비 자세의 손 모양·방향 그대로, 총을 따라 미끄러져 — 위 손(펌프 손)은 총구 가까이(입 앞),
-   *  아래 손(방아쇠 손)은 펌프 쪽으로 올라와 테이블 끝 높이에 걸린다 (GIF) */
-  gripSelf() {
-    const g = this.gripReady();
-    g.r = { ...g.r, p: V(0.028, -0.03, -0.215) };
-    g.l = { ...g.l, p: g.l.p.clone().add(V(0, 0, -0.17)) };
-    return g;
-  }
-  /** 준비 자세 → 자기 겨눔 (2026-11-14 사용자, GIF): 손을 떼지 않는다. 총구 쪽이 오른쪽 위로 들리며 반시계로 돌아 서고,
-   *  도는 뒤쪽 절반 동안 두 손이 총을 따라 미끄러져 고쳐 잡힌다 */
+  /** 준비 자세 → 자기 겨눔 (2026-11-14 사용자 그림): 손을 떼거나 고쳐 쥐지 않는다 — 준비 자세로 쥔 두 손이 붙은 채,
+   *  펌프 쥔 왼손이 위로 돌아 올라가고 오른손이 따라 돌아 총이 뒤집히며 총구가 턱 밑으로 온다 (오른손 방아쇠, 왼손 펌프) */
   async dealerAimSelf(ms = 1100) {
     this.handPose.l = null;
-    await this.dealerMoveGun(['dealerTurn', 'dealerSelf'], ms * 0.8, this.gripSelf(), ease.inOut, 0, [0.4, 1]);
+    await this.dealerMoveGun(['dealerTurn', 'dealerSelf'], ms * 0.8, this.gripReady(), ease.inOut, 0);
     await wait(ms * 0.2);
   }
   /** 자기 겨눔 → 준비 자세 (공포탄): 그대로 쥔 채 거꾸로 돈다 */
@@ -2188,7 +2181,7 @@ export class Stage {
     const d0 = this.headDrop;
     await Promise.all([
       animate(ms * 0.8, (k) => (this.headDrop = d0 * (1 - k))),
-      this.dealerMoveGun(['dealerTurn', 'dealerReady'], ms * 0.8, this.gripReady(), ease.inOut, 0, [0, 0.6]),
+      this.dealerMoveGun(['dealerTurn', 'dealerReady'], ms * 0.8, this.gripReady(), ease.inOut, 0),
     ]);
     await wait(ms * 0.2);
   }
@@ -2486,16 +2479,17 @@ export class Stage {
     sound?.thud();
     this.shake(0.008);
     await wait(280);
-    // 2) 테이블을 짚고 얼굴이 어둠 속(뒤 아래)에서 스윽 올라온다
+    // 2) 테이블을 짚고 얼굴이 뒤의 보이지 않는 어둠 속에서 그대로 앞으로 스윽 나온다
+    //    (2026-11-14 사용자: 누워 있다 일어나듯 아래에서 올라오지 않는다)
     const head = d.head;
     const hz = this.headBase.z;
-    const drop0 = -0.18;
+    const drop0 = 0;
     this.headDrop = drop0;
     this.gazeAtPlayer();
     await animate(
       ms * 0.75,
       (k) => {
-        head.position.z = hz - 0.5 * (1 - k);
+        head.position.z = hz - 0.6 * (1 - k);
         this.headDrop = drop0 * (1 - k);
         d.setPartOpacity('head', Math.min(1, k * 1.3));
         // 몸을 끌어올리느라 손이 테이블을 살짝 누른다

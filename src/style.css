@@ -340,6 +340,26 @@ button.mini {
 .start-box {
   text-align: center;
 }
+/* 시작 화면 오른쪽 위: 음악 고르기 */
+.music-pick {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  color: #cfc5d8;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.music-pick select {
+  background: rgba(20, 10, 24, 0.9);
+  color: #f2e9f7;
+  border: 1px solid rgba(255, 43, 214, 0.5);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 14px;
+  max-width: 46vw;
+}
 .start-box h1 {
   font-size: 46px;
   margin: 0 0 10px;

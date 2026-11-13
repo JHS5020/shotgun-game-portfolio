@@ -1248,11 +1248,13 @@ export class Director {
         const b = k * k * (3 - 2 * k);
         const h = C.clone().addScaledVector(dirAt(th), RAD).addScaledVector(hUp.clone().sub(circEnd), b);
         h.y += Math.sin(Math.PI * k) * 0.16;
+        // (2026-11-14 사용자) 제자리에서 돌기만 하지 않고 살짝 앞으로 나갔다가 돌아온다
+        h.z -= Math.sin(Math.PI * k) * 0.07;
         place(h, th);
-      }, ease.inOut),
+      }, (t) => t * t * (1.5 - 0.5 * t)),
       st.cameraTo(upView, 560, ease.inOut),
     ]);
-    await wait(90);
+    // 멈칫 없이 곧바로 박는다
     // 4) 절도 있게 팍 (0.11초)
     await Promise.all([animate(110, (k) => place(hUp.clone().lerp(hStuck, k), TH_STUCK), ease.in), st.cameraTo(stabView, 130, ease.in)]);
     m.quaternion.copy(orient(TH_STUCK));
@@ -1430,28 +1432,38 @@ export class Director {
     s.insert();
     // 2) 가져간다: 손은 테이블 위를 넘어 딜러 쪽 테이블 밑으로 사라지고, 왼손도 같이 내려간다. 시선은 손을 따라 딜러도 보이는 쪽으로
     st.dealerCuffed = true;
-    const dUnder = { r: V(-0.05, T - 0.1, -0.64), l: V(0.05, T - 0.1, -0.66) };
+    // (2026-11-14 사용자) 테이블을 뚫지 않게: 테이블 위로 높이 들고 가다가 딜러 쪽 테이블 끝을 거의 넘으면 포물선을 그리며 끝 너머 아래로
+    const dUnder = { r: V(-0.05, T - 0.12, -0.72), l: V(0.05, T - 0.12, -0.74) };
     const g0 = gl.r.position.clone();
     const m0 = m.position.clone();
     const off = m0.clone().sub(g0);
     const gL0 = gl.l.position.clone();
-    const ctrl = g0.clone().lerp(dUnder.r, 0.5).add(V(0, 0.16, 0));
+    const path = new THREE.CatmullRomCurve3(
+      [g0, g0.clone().lerp(dUnder.r, 0.35).setY(T + 0.17), V(-0.05, T + 0.15, -0.5), V(-0.05, T + 0.06, -0.65), dUnder.r],
+      false,
+      'catmullrom',
+      0.5,
+    );
     const look0 = st.camLook.clone();
     const pos0 = st.camPos.clone();
-    st.gazeAt(V(0, T - 0.05, -0.62)); // 딜러도 테이블 밑 자기 손을 내려다본다
+    const sitLook = sit.look.clone().add(V(0, -0.06, 0));
+    const camLook = look0.clone();
+    st.gazeAt(V(0, T - 0.05, -0.66)); // 딜러도 테이블 밑 자기 손을 내려다본다
     await animate(
-      900,
-      (k) => {
-        const u = 1 - k;
-        gl.r.position.copy(g0).multiplyScalar(u * u).addScaledVector(ctrl, 2 * u * k).addScaledVector(dUnder.r, k * k);
+      1150,
+      (k, raw) => {
+        gl.r.position.copy(path.getPoint(k));
         m.position.copy(gl.r.position).add(off);
-        const kl = Math.min(1, Math.max(0, (k - 0.35) / 0.65));
+        const kl = Math.min(1, Math.max(0, (k - 0.55) / 0.45));
         gl.l.position.lerpVectors(gL0, dUnder.l, kl * kl * (3 - 2 * kl));
-        // 시선: 손을 따라가다 딜러가 보이는 곳으로 (조금 늦게 출발)
-        const kc = Math.min(1, k * 1.15);
-        const follow = look0.clone().lerp(gl.r.position, Math.min(1, k * 1.8) * 0.6);
-        st.camLook.copy(follow.lerp(sit.look.clone().add(V(0, -0.08, 0)), kc * kc));
-        st.camPos.lerpVectors(pos0, sit.pos, kc * kc * (3 - 2 * kc));
+        // 시선: 천천히 움직이는 손을 부드럽게 따라가며(테이블 아래로 꺼지는 손까지 따라 내려가지 않는다) 딜러가 보이는 곳으로
+        const hand = gl.r.position.clone();
+        hand.y = Math.max(hand.y, T + 0.08);
+        const want = look0.clone().lerp(hand, 0.65).lerp(sitLook, Math.min(1, raw * raw * 1.1));
+        camLook.lerp(want, 0.12);
+        st.camLook.copy(camLook);
+        const kc = raw * raw * (3 - 2 * raw);
+        st.camPos.lerpVectors(pos0, sit.pos, kc);
       },
       ease.inOut,
     );
@@ -1488,7 +1500,10 @@ export class Director {
     await this._hold('cuff');
     this.cuffMesh.dealer = m;
     st.add(m);
-    await wait(900);
+    await wait(200);
+    // 양옆으로 손을 벌려 보지만 수갑이 풀리지 않는다 — 짤그랑 두 번
+    await this._clink('dealer', 2);
+    await wait(500);
     st.gazeAtPlayer();
   }
   /** 딜러가 나에게 (GIF 7, 2026-11-13): 수갑을 쥔 손이 테이블 위로 길게 뻗어 오는 동안 내 고개가 왼쪽 아래로 확 돌아가고,
@@ -1620,7 +1635,8 @@ export class Director {
       s.whoosh();
       let clacked = false;
       st.follow(m, 0.5);
-      const gunLift = wait(300).then(() => st.moveGun('saw', 700));
+      // (2026-11-14 사용자) 톱을 펼치기 전부터 이미 왼손으로 총을 들고 오고 있다
+      const gunLift = st.moveGun('saw', 640);
       // 시점: 총을 드는 동안 낮게·가깝게 다가가며 살짝 오른쪽으로 기운다 (긴장)
       const sv = { pos: bv.pos.clone().addScaledVector(U, -0.035).addScaledVector(F, 0.05).addScaledVector(R, 0.01), look: bv.look.clone().lerp(cut, 0.35) };
       // (2026-11-14 사용자) 줌은 여기서 하지 않는다 — 톱질을 시작할 때부터 천천히
@@ -1634,7 +1650,7 @@ export class Director {
         // 처음부터 화면을 마주 본 채(시계침처럼) 돈다 — 가슴에서 쥔 방향은 첫 순간(화면 밖)에만 섞인다
         m.quaternion.slerpQuaternions(q0, sawQ(th, -0.1), Math.min(1, t * 8));
         // 날은 올라오는 도중(0.15~0.45)에 빠르게 펼쳐진다
-        const uf = Math.min(1, Math.max(0, (t - 0.15) / 0.3));
+        const uf = Math.min(1, Math.max(0, (t - 0.35) / 0.3));
         if (uf > 0 && !clacked) {
           clacked = true;
           s.mechClack();
@@ -1642,27 +1658,20 @@ export class Director {
         blade.rotation.z = -Math.PI * (1 - ease.out(uf));
       }, ease.linear);
       s.stab();
-      // 2) 세운 채 손이 미세하게 흔들리며 총이 들려 오기를 기다린다
-      await Promise.all([
-        gunLift,
-        animate(420, (k, t) => {
-          m.position.copy(pUp).add(sway(t));
-          m.quaternion.copy(sawQ(rad(95) + Math.sin(t * Math.PI) * 0.06, -0.1));
-        }, ease.linear),
-      ]);
+      // 2) (2026-11-14 사용자) 펼친 뒤 오른쪽으로 과하게 흔들리던 멈춤 없이 — 펼치고 약 0.4초 뒤 곧바로 썰기 시작
       // 3) 계속 반시계로 돌며 총열을 가로질러 내려와 닿는다 (0.35초)
       const pFrom = m.position.clone();
       const pTo = atCut(0);
       const pMid = pFrom.clone().lerp(pTo, 0.5).addScaledVector(U, 0.05).addScaledVector(F, -0.02);
       s.whoosh();
       const qFrom = m.quaternion.clone();
-      await animate(360, (_, t) => {
+      await animate(250, (_, t) => {
         const k = ease.inOut(t);
         const u = 1 - k;
         m.position.copy(pFrom).multiplyScalar(u * u).addScaledVector(pMid, 2 * u * k).addScaledVector(pTo, k * k);
         m.quaternion.slerpQuaternions(qFrom, qCut, k);
       }, ease.linear);
-      await camIn;
+      await gunLift;
       await this._hold('saw');
       // 4) 쇠 파이프를 써는 소리 — 오른손으로 빠르게 밀고 당긴다. 썰릴수록 총열·탄창 관을 지나 깊이 파고든다
       const N = 8;
@@ -1723,12 +1732,15 @@ export class Director {
       const g0q = st.gun.quaternion.clone();
       const k1 = { pos: g0p.clone().lerp(show.pos, 0.35).addScaledVector(bup, 0.03).addScaledVector(bright, 0.02), quat: tw(g0q.clone().slerp(showQ, 0.3), V(0, 0, 1), 0.25) };
       const k2 = { pos: g0p.clone().lerp(show.pos, 0.75).addScaledVector(bup, 0.02), quat: tw(g0q.clone().slerp(showQ, 0.75), V(0, 0, 1), 0.1) };
-      // 내릴 때는 들었던 쪽(오른쪽 아래)으로 돌아가며 → 테이블 제자리 위 → 살며시 놓음
-      const rest = st.gunPose('rest');
-      const above = { pos: rest.pos.clone().add(V(0, 0.07, 0.03)), quat: rest.quat };
+      // 내릴 때는 들었던 쪽(오른쪽 아래)으로 돌아가다가 → 그대로 테이블로
       const down1 = { pos: show2.pos.clone().lerp(g0p, 0.55).addScaledVector(bup, -0.03), quat: showQ.clone().slerp(g0q, 0.55) };
-      const down2 = { pos: above.pos.clone().add(V(0.02, 0.07, 0.12)), quat: rest.quat.clone().slerp(g0q, 0.15) };
-      await st.gunPath([[k1, 1], [k2, 1], [show, 1.1], [show2, 2.2], [down1, 1.2], [down2, 1.1], [above, 1], [rest, 0.6]], 3600, (t) => 0.7 * t + 0.3 * t * t * (3 - 2 * t));
+      await st.gunPath([[k1, 1], [k2, 1], [show, 1.1], [show2, 2.2], [down1, 1.0]], 2400 * 0.85, (t) => 0.75 * t + 0.25 * t * t * (3 - 2 * t));
+      // (2026-11-14 사용자) 테이블에는 [내려놓기] 를 누를 때처럼 빠르게 툭 — 조심스럽게 놓지 않는다
+      {
+        const rest = st.gunPose('rest');
+        const above = { pos: rest.pos.clone().add(V(0, 0.05, 0.02)), quat: rest.quat };
+        await st.gunPath([[above, 1.4], [rest, 0.6]], 400, (t) => 0.6 * t + 0.4 * t * t);
+      }
       this.sound.thud();
       st.follow(null);
     } else {

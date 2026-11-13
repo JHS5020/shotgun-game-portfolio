@@ -10,12 +10,104 @@ const MOODS = {
   silent: { freq: 140, gain: 0.04, tc: 0.25 },
 };
 
+
+// ───────── BGM 곡 목록 ─────────
+// play(s = 마디 안 16분음표 0~15, bar = 마디, t = 시각, step = 16분음표 길이), this = Sound
+export const TRACKS = [
+  {
+    name: '1. 지하 클럽',
+    bpm: 122,
+    steps: 64,
+    play(s, bar, t, step) {
+      const roots = [55, 55, 43.65, 49]; // A A F G
+      if (s % 4 === 0) this._kickBeat(t);
+      if (s % 4 === 2) this._hat(t, 0.06);
+      else if (s % 2 === 1) this._hat(t, 0.025);
+      if (s === 4 || s === 12) this._clap(t);
+      if (s % 4 === 2 || s === 7 || s === 15) this._bass(t, roots[bar] * (s === 15 ? 2 : 1), step * 1.7);
+      if (s === 0) this._pad(t, roots[bar], step * 16);
+    },
+  },
+  {
+    name: '2. 벽 너머',
+    bpm: 124,
+    steps: 256,
+    play(s, bar, t, step) {
+      // D단조 16마디. 12~13마디는 킥이 빠지는 쉬어 가는 구간
+      const ROOTS = [36.71, 36.71, 29.14, 27.5]; // D D Bb A (아주 낮게)
+      const root = ROOTS[Math.floor(bar / 2) % 4];
+      const breakBar = bar === 12 || bar === 13;
+      if (s % 4 === 0 && !breakBar) this._kickBeat(t);
+      if (s % 4 === 2) this._hat(t, breakBar ? 0.03 : 0.07);
+      else if (!breakBar && s % 2 === 1) this._hat(t, 0.02);
+      if ((s === 4 || s === 12) && !breakBar) this._clap(t);
+      if (!breakBar && s % 4 !== 0) this._bass(t, root * 2 * (s % 4 === 3 && s > 8 ? 1.5 : 1), step * 0.9);
+      const stabAt = bar % 2 === 0 ? [6, 14] : [3, 10];
+      if (stabAt.includes(s)) this._stab(t, root * 8, step * 2.5);
+      if (s === 0 && bar % 2 === 0) this._pad(t, root * 2, step * 32);
+      if (bar % 4 === 3 && (s === 0 || s === 6 || s === 12)) this._lead(t, root * 16 * [1, 1.2, 1.5][s / 6], step * 4);
+    },
+  },
+  {
+    name: '3. 느린 맥박',
+    bpm: 100,
+    steps: 128,
+    play(s, bar, t, step) {
+      // E단조, 느리고 어두운 테크노. 마지막 마디 뒤 절반은 킥이 숨는다. 가끔 반음 어긋난 높은 음이 소름 돋게
+      const roots = [41.2, 41.2, 32.7, 36.71];
+      const root = roots[Math.floor(bar / 2) % 4];
+      const hush = bar === 7 && s >= 8;
+      if (s % 4 === 0 && !hush) this._kickBeat(t);
+      if (s % 2 === 0) this._hat(t, s % 4 === 2 ? 0.035 : 0.015);
+      if (s === 12) this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 6, gain: 0.12, attack: 0.001, decay: 0.03, out: this.bus });
+      if (s === 0 || s === 10) this._bass(t, root, step * 3);
+      if (s === 0 && bar % 4 === 0) this._pad(t, root, step * 64);
+      if (bar % 4 === 2 && (s === 0 || s === 8)) this._lead(t, root * 16 * (s === 0 ? 1 : 1.0595), step * 6);
+    },
+  },
+  {
+    name: '4. 네온 하우스',
+    bpm: 126,
+    steps: 128,
+    play(s, bar, t, step) {
+      // F단조 하우스: 엇박 베이스와 열린 하이햇, 엇박 코드 찌르기
+      const roots = [43.65, 51.91, 38.89, 49];
+      const root = roots[Math.floor(bar / 2) % 4];
+      if (s % 4 === 0) this._kickBeat(t);
+      if (s % 4 === 2) this._noiseAt(t, { type: 'highpass', freq: 6000, gain: 0.08, attack: 0.002, decay: 0.12, out: this.bus });
+      if (s === 4 || s === 12) this._clap(t);
+      if (s % 4 === 2) this._bass(t, root * 2, step * 1.5);
+      if ([3, 6, 11, 14].includes(s) && bar % 2 === 1) this._stab(t, root * 8, step * 1.5);
+      if (s === 0 && bar % 4 === 0) this._pad(t, root * 2, step * 64);
+    },
+  },
+  {
+    name: '5. 숨 막힘',
+    bpm: 92,
+    steps: 128,
+    play(s, bar, t, step) {
+      // 하프타임: 무겁게 끊기는 베이스, 쇳소리 타악기, 반음으로 부딪치는 높은 음
+      const roots = [32.7, 32.7, 34.65, 30.87];
+      const root = roots[Math.floor(bar / 2) % 4];
+      if (s === 0 || s === 10) this._kickBeat(t);
+      if (s === 8) this._clap(t);
+      if (s % 2 === 0) this._hat(t, 0.03);
+      if (s === 6 || s === 14) this._noiseAt(t, { type: 'bandpass', freq: 3200, q: 8, gain: 0.1, attack: 0.001, decay: 0.08, out: this.bus });
+      if (s === 0) this._bass(t, root, step * 6);
+      if (s === 10) this._bass(t, root * 1.5, step * 2);
+      if (bar % 2 === 1 && (s === 0 || s === 8)) this._lead(t, root * 16 * (s === 0 ? 1 : 1.0595), step * 6);
+      if (s === 0 && bar % 4 === 0) this._pad(t, root * 2, step * 64);
+    },
+  },
+];
+
 export class Sound {
   constructor() {
     this.ctx = null;
     this.onBeat = null;
     this.mood = 'normal';
     this.heartTimer = null;
+    this.track = 0;
   }
 
   async init() {
@@ -106,13 +198,15 @@ export class Sound {
     }
   }
 
-  // ───────── BGM 시퀀서 (2026-11-13 새 곡: D단조, 124BPM, 16마디 한 바퀴) ─────────
-  // 벽 너머 클럽: 둥둥 울리는 킥과 굴러가는 베이스, 멀리서 울리는 코드, 군중의 웅성거림.
-  // 모두 방 울림(리버브)을 거친 뒤 벽(lowpass)으로 먹먹해진다. 12~13마디는 킥이 빠지는 쉬어 가는 구간
+  // ───────── BGM 시퀀서 ─────────
+  // (2026-11-14 사용자) 곡 5개 중에서 고른다 (시작 화면 오른쪽 위). 1번(예전 첫 곡)이 기본.
+  // 모든 곡은 방 울림(리버브)을 거친 뒤 벽(lowpass)으로 먹먹해진다 — 벽 너머 클럽
+  setTrack(n) {
+    this.track = Math.max(0, Math.min(TRACKS.length - 1, n | 0));
+    if (this.seqTimer) this._runSeq();
+  }
   _startSequencer() {
     const ctx = this.ctx;
-    const bpm = 124;
-    const step = 60 / bpm / 4;
     // 방 울림: 짧은 잔향을 만든다
     const len = Math.floor(ctx.sampleRate * 1.6);
     const ir = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -146,7 +240,13 @@ export class Sound {
     crowd.connect(cf).connect(cg).connect(this.bus);
     crowd.start();
     lfo.start();
-
+    this._runSeq();
+  }
+  _runSeq() {
+    const ctx = this.ctx;
+    clearInterval(this.seqTimer);
+    const tr = TRACKS[this.track ?? 0];
+    const step = 60 / tr.bpm / 4;
     let next = ctx.currentTime + 0.1;
     let i = 0;
     this.seqTimer = setInterval(() => {
@@ -154,12 +254,12 @@ export class Sound {
       if (next < ctx.currentTime - 0.05) {
         const skip = Math.ceil((ctx.currentTime + 0.05 - next) / step);
         next += skip * step;
-        i = (i + skip) % 256;
+        i = (i + skip) % tr.steps;
       }
       while (next < ctx.currentTime + 0.15) {
-        this._step(i, next, step);
+        tr.play.call(this, i % 16, Math.floor(i / 16), next, step);
         next += step;
-        i = (i + 1) % 256;
+        i = (i + 1) % tr.steps;
       }
     }, 30);
   }
@@ -167,29 +267,14 @@ export class Sound {
   _visualBeat(bpm) {
     setInterval(() => this.onBeat?.(), 60000 / bpm);
   }
-
-  _step(i, t, step) {
-    const s = i % 16;
-    const bar = Math.floor(i / 16); // 0~15
-    const ROOTS = [36.71, 36.71, 29.14, 27.5]; // D D Bb A (아주 낮게)
-    const root = ROOTS[Math.floor(bar / 2) % 4];
-    const breakBar = bar === 12 || bar === 13;
-    if (s % 4 === 0 && !breakBar) {
-      this._kick(t);
-      const delay = Math.max(0, (t - this.ctx.currentTime) * 1000);
-      setTimeout(() => this.onBeat?.(), delay);
-    }
-    if (s % 4 === 2) this._hat(t, breakBar ? 0.03 : 0.07);
-    else if (!breakBar && s % 2 === 1) this._hat(t, 0.02);
-    if ((s === 4 || s === 12) && !breakBar) this._clap(t);
-    // 굴러가는 베이스: 킥 사이를 채운다
-    if (!breakBar && s % 4 !== 0) this._bass(t, root * 2 * (s % 4 === 3 && s > 8 ? 1.5 : 1), step * 0.9);
-    // 멀리서 울리는 코드 찌르기 (2마디마다 리듬을 바꾼다)
-    const stabAt = bar % 2 === 0 ? [6, 14] : [3, 10];
-    if (stabAt.includes(s)) this._stab(t, root * 8, step * 2.5);
-    if (s === 0 && bar % 2 === 0) this._pad(t, root * 2, step * 32);
-    // 가끔 높은 신스 몇 음 (먼 곳의 멜로디)
-    if (bar % 4 === 3 && (s === 0 || s === 6 || s === 12)) this._lead(t, root * 16 * [1, 1.2, 1.5][s / 6], step * 4);
+  /** 화면의 박자 표시 (킥에 맞춰) */
+  _beat(t) {
+    const delay = Math.max(0, (t - this.ctx.currentTime) * 1000);
+    setTimeout(() => this.onBeat?.(), delay);
+  }
+  _kickBeat(t) {
+    this._kick(t);
+    this._beat(t);
   }
   _stab(t, freq, dur) {
     const ctx = this.ctx;
