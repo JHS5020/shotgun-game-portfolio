@@ -328,20 +328,33 @@ export class Sound {
       this._noiseAt(t, { type: 'highpass', freq: 3000, gain: 0.35, attack: 0.001, decay: 0.05 });
     });
   }
-  rack() {
+  _rackSlide(at, dur, f0, f1, g) {
+    this._noiseAt(at, { type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, gain: g, attack: 0.01, decay: dur });
+  }
+  _rackClack(at, g, f) {
+    this._noiseAt(at, { type: 'bandpass', freq: f, q: 2.2, gain: 0.75 * g, attack: 0.001, decay: 0.045 });
+    this._noiseAt(at, { type: 'lowpass', freq: 500, gain: 0.5 * g, attack: 0.001, decay: 0.05 });
+    this._toneAt(at, { type: 'square', freq: 210, freqEnd: 120, gain: 0.09 * g, attack: 0.001, decay: 0.045 });
+    this._toneAt(at, { type: 'triangle', freq: 1650, gain: 0.03 * g, attack: 0.001, decay: 0.03 });
+  }
+  /** 펌프를 끝까지 당김: 쇠가 긁히며 → 끝에 "철컥" 걸림 (stage.pump 의 당기는 시간 0.19초에 맞춤) */
+  rackPull() {
     this._play((t) => {
-      const slide = (at, dur, f0, f1, g) => this._noiseAt(at, { type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, gain: g, attack: 0.01, decay: dur });
-      const clack = (at, g, f) => {
-        this._noiseAt(at, { type: 'bandpass', freq: f, q: 2.2, gain: 0.75 * g, attack: 0.001, decay: 0.045 });
-        this._noiseAt(at, { type: 'lowpass', freq: 500, gain: 0.5 * g, attack: 0.001, decay: 0.05 });
-        this._toneAt(at, { type: 'square', freq: 210, freqEnd: 120, gain: 0.09 * g, attack: 0.001, decay: 0.045 });
-        this._toneAt(at, { type: 'triangle', freq: 1650, gain: 0.03 * g, attack: 0.001, decay: 0.03 });
-      };
-      slide(t, 0.09, 1900, 900, 0.3); // 뒤로 당김: 쇠가 긁히며
-      clack(t + 0.1, 1, 1300); // 철컥 (끝에 걸림)
-      slide(t + 0.2, 0.08, 1000, 2100, 0.28); // 앞으로 밂
-      clack(t + 0.29, 1.15, 1700); // 착 (잠김)
+      this._rackSlide(t + 0.02, 0.16, 1900, 900, 0.3);
+      this._rackClack(t + 0.18, 1, 1300);
     });
+  }
+  /** 앞으로 밀어 "착" 잠금 (0.16초) */
+  rackPush() {
+    this._play((t) => {
+      this._rackSlide(t, 0.13, 1000, 2100, 0.28);
+      this._rackClack(t + 0.15, 1.15, 1700);
+    });
+  }
+  /** 한 번에 철컥-착 (끝에서 멈추지 않는 옛 소리) */
+  rack() {
+    this.rackPull();
+    setTimeout(() => this.rackPush(), 200);
   }
   insert() {
     this._play((t) => {

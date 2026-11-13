@@ -409,4 +409,19 @@ async function freeCamCopy() {
 }
 
 // 개발 확인용 (브라우저 콘솔/자동 테스트에서 상태 보기)
-if (import.meta.env.DEV) window.__dbg = { stage, director, hud, sound, cancelAll, get game() { return game; }, get mode() { return mode; } };
+if (import.meta.env.DEV)
+  window.__dbg = {
+    stage,
+    director,
+    hud,
+    sound,
+    cancelAll,
+    get game() {
+      return game;
+    },
+    get mode() {
+      return mode;
+    },
+    // 테스트 패널 버튼과 같은 동작 (자동 화면 확인용)
+    test: { reset: testReset, playerItem: testPlayerItem, dealerItem: testDealerItem, shoot: testShoot, reload: testReload },
+  };

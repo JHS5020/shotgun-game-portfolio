@@ -170,6 +170,10 @@ export class Stage {
     this._gunBaseP = V(0, 0, 0);
     this._gunBaseQ = new THREE.Quaternion();
     this._swayOn = false;
+    // 손에 든 아이템도 사람 손처럼 가만히 있지 않고 아주 조금씩 흔들린다 (mesh → { glove, amp, w, ph, ... }). 그릴 때만 더했다 되돌린다
+    this.holdSways = new Map();
+    this._holdOn = [];
+    this.sfx = null; // 소리 (director 가 넣어 준다: 펌프 철컥-착)
 
     this._buildRoom();
     this.table = buildTable(scene);
@@ -467,6 +471,115 @@ export class Stage {
       this.gun.quaternion.copy(this._gunBaseQ);
       this._swayOn = false;
     }
+    // 거꾸로 되돌린다 (같은 장갑이 두 번 들어가 있어도 처음 자리로)
+    for (let i = this._holdOn.length - 1; i >= 0; i--) {
+      const r = this._holdOn[i];
+      r.obj.position.copy(r.p);
+      r.obj.quaternion.copy(r.q);
+    }
+    this._holdOn.length = 0;
+  }
+  /**
+   * 손에 든 아이템이 미세하게 살아 움직이게 한다 (2026-11-13 사용자: 실제 사람이 들고 있듯이 조금씩).
+   * glove = 그 물건을 쥔 딜러 장갑('r'/'l', 같이 흔들린다). amp = 흔들림 크기(1 = 기본). 다시 부르면 값만 바뀐다
+   */
+  holdSway(obj, { glove = null, amp = 1 } = {}) {
+    const h = this.holdSways.get(obj);
+    if (h) {
+      h.glove = glove;
+      h.amp = amp;
+      return;
+    }
+    this.holdSways.set(obj, { glove, amp, w: 0, ph: Math.random() * 10 });
+  }
+  /** 흔들림을 서서히 멈춘다 (now = true 면 바로) */
+  unholdSway(obj, now = false) {
+    const h = this.holdSways.get(obj);
+    if (!h) return;
+    if (now) this.holdSways.delete(obj);
+    else h.amp = 0;
+  }
+  _applyHoldSway(t, dt) {
+    const d = this.dealer.userData;
+    for (const [obj, h] of this.holdSways) {
+      h.w += (h.amp - h.w) * (1 - Math.exp(-dt * 4)); // 켜고 끌 때 툭 튀지 않게 서서히
+      if (h.amp === 0 && h.w < 0.01) {
+        this.holdSways.delete(obj);
+        continue;
+      }
+      if (!obj.parent) continue;
+      const s = (f, p) => Math.sin(t * f + h.ph + p);
+      // 느린 숨 + 손의 미세한 떨림 (몇 mm, 1~2도)
+      const ox = (s(1.1, 0) * 0.6 + s(2.3, 1.7) * 0.4) * 0.0028 * h.w;
+      const oy = (s(1.4, 2.1) * 0.6 + s(2.9, 0.4) * 0.4) * 0.0032 * h.w;
+      const oz = s(0.9, 1.2) * 0.002 * h.w;
+      this._swE.set(s(1.2, 0.3) * 0.022 * h.w, s(0.8, 2.6) * 0.02 * h.w, s(1.6, 1.1) * 0.026 * h.w);
+      this._swQ.setFromEuler(this._swE);
+      const targets = [obj];
+      if (h.glove) targets.push(d.gloves[h.glove]);
+      for (const o of targets) {
+        this._holdOn.push({ obj: o, p: o.position.clone(), q: o.quaternion.clone() });
+        o.position.x += ox;
+        o.position.y += oy;
+        o.position.z += oz;
+      }
+      obj.quaternion.multiply(this._swQ);
+    }
+  }
+  /**
+   * 여러 물체를 여러 지점을 "지나치며" 한 번에 매끈하게 옮긴다 (2026-11-13 사용자: 여기서 여기까지 가서 멈추고 다음 좌표로 — 이러면 안 된다).
+   * tracks = [{ obj, keys: [{pos?, quat?, rot?, scale?}, ...], w?: [구간 시간 비율], follow?: {obj, off} }]
+   *  - 위치는 Catmull-Rom 곡선(지금 자리 → keys), 회전·크기는 같은 구간을 따라 이어서 바뀐다. 중간 지점에서 멈추지 않는다.
+   *  - follow: 그 물체(예: 쥔 아이템)를 따라간다. off = 마지막에 그 물체에서 떨어진 자리(세상 기준). 처음 떨어진 만큼에서 off 로 서서히
+   */
+  flow(tracks, ms, easing = ease.inOut) {
+    const fns = tracks.map((tr) => {
+      const o = tr.obj;
+      if (tr.follow) {
+        const off0 = o.position.clone().sub(tr.follow.obj.position);
+        const off1 = tr.follow.off ?? off0;
+        const q0 = o.quaternion.clone();
+        const q1 = tr.quat ?? (tr.rot ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...tr.rot)) : null);
+        return (k) => {
+          o.position.copy(tr.follow.obj.position).add(off0.clone().lerp(off1, k));
+          if (q1) o.quaternion.slerpQuaternions(q0, q1, Math.min(1, k * 1.2));
+        };
+      }
+      const n = tr.keys.length;
+      const ws = tr.w ?? Array(n).fill(1);
+      const tot = ws.reduce((a, b) => a + b, 0);
+      const cum = [0];
+      for (const x of ws) cum.push(cum[cum.length - 1] + x / tot);
+      const P = [o.position.clone()];
+      const Q = [o.quaternion.clone()];
+      const S = [o.scale.x];
+      for (const kf of tr.keys) {
+        P.push(kf.pos ? kf.pos.clone() : P[P.length - 1].clone());
+        Q.push(kf.quat ? kf.quat.clone() : kf.rot ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...kf.rot)) : Q[Q.length - 1].clone());
+        S.push(kf.scale ?? S[S.length - 1]);
+      }
+      // 점이 둘뿐이면 직선 대신 살짝 볼록하게 (arc), 여럿이면 곡선이 알아서 휜다
+      const curve = n > 1 ? new THREE.CatmullRomCurve3(P, false, 'centripetal') : null;
+      const arc = tr.arc ?? (n === 1 && o.userData?.arc ? Math.min(o.userData.arc, P[0].distanceTo(P[1]) * 0.3) : 0);
+      const tmpQ = new THREE.Quaternion();
+      return (k) => {
+        let i = 0;
+        while (i < n - 1 && k > cum[i + 1]) i++;
+        const u = Math.min(1, Math.max(0, (k - cum[i]) / (cum[i + 1] - cum[i] || 1)));
+        if (curve) {
+          // 곡선의 매개변수를 구간 시간 비율에 맞춘다 (점 i → i+1 이 그 구간의 시간)
+          o.position.copy(curve.getPoint(Math.min(1, (i + u) / n)));
+        } else {
+          o.position.lerpVectors(P[0], P[1], k);
+          if (arc) o.position.y += Math.sin(Math.PI * k) * arc;
+        }
+        // 회전: 구간마다 이어서 (구간 경계에서 부드럽게 넘어가도록 양 끝을 살짝 완만하게)
+        const uq = n > 1 ? u * u * (3 - 2 * u) * 0.5 + u * 0.5 : u;
+        o.quaternion.copy(tmpQ.slerpQuaternions(Q[i], Q[i + 1], uq));
+        o.scale.setScalar(S[i] + (S[i + 1] - S[i]) * u);
+      };
+    });
+    return animate(ms, (k) => fns.forEach((f) => f(k)), easing);
   }
   /** 손에 든 총의 미세한 흔들림 + 펌프·충격 때의 덜컥임 (2026-11-13 사용자: 사람은 총을 그 좌표에 고정한 듯 가만히 들 수 없다) */
   _applyGunSway(t, dt) {
@@ -562,12 +675,15 @@ export class Stage {
     } else this._headQ = null;
     if (this.gloveFollow) {
       this.gun.updateMatrixWorld();
+      // 펌프를 쥔 손은 펌프와 같이 앞뒤로 움직인다 (펌프 자리 근처를 쥔 손)
+      const pz = this.gun.userData.pump.position.z + 0.22;
       for (const k of ['r', 'l']) {
         const f = this.gloveFollow[k];
         if (!f) continue;
         // f = 총 기준 위치(Vector3) 또는 { p: 총 기준 위치, q: 총 기준 회전 }
-        const p = f.isVector3 ? f : f.p;
-        d.gloves[k].position.copy(this.gun.localToWorld(p.clone()));
+        const p = (f.isVector3 ? f : f.p).clone();
+        if (pz > 1e-4 && p.z < -0.1 && p.z > -0.32 && Math.abs(p.y) < 0.06) p.z += pz;
+        d.gloves[k].position.copy(this.gun.localToWorld(p));
         d.gloves[k].quaternion.copy(this.gun.quaternion);
         if (f.q) d.gloves[k].quaternion.multiply(f.q);
       }
@@ -624,6 +740,9 @@ export class Stage {
         this.particles.splice(i, 1);
       }
     }
+
+    // 손에 든 아이템의 미세한 흔들림 (그리는 동안만)
+    this._applyHoldSway(t, dt);
 
     // 하이라이트 깜빡임
     for (const h of this.highlights) h.material.opacity = 0.55 + Math.sin(t * 6) * 0.35;
@@ -708,6 +827,7 @@ export class Stage {
   remove(obj) {
     this.scene.remove(obj);
     this.temps.delete(obj);
+    this.holdSways.delete(obj);
   }
   /** 화면 흔들림: 사용자 요청(2026-11-12)으로 끔. 부르는 곳은 그대로 두고 아무것도 하지 않는다 */
   shake() {}
@@ -749,6 +869,7 @@ export class Stage {
   /** 물건을 던져 날려 보낸다 (떨어지며 작아져 사라짐) */
   toss(obj, vel, spin = 12, life = 1.6) {
     this.temps.delete(obj);
+    this.holdSways.delete(obj);
     this.particles.push({ mesh: obj, vel, spin, gravity: 1, life, floorY: -10, baseScale: obj.scale.x });
   }
 
@@ -1520,20 +1641,33 @@ export class Stage {
     c.userData.bodyMat.emissiveIntensity = 0.8;
     c.visible = true;
   }
-  /** 펌프를 당긴다. half=true 면 반만 당겨 "철컥" 약실을 연다 */
-  async pump({ eject = null, half = false, by = 'player' } = {}) {
+  /**
+   * 펌프를 당긴다. half=true 면 반만 당겨 "철컥" 약실을 연다 (닫는 건 pumpClose).
+   * (2026-11-13 사용자) 나든 딜러든: 당겼다가 바로 튕겨 돌아오지 않는다 — 실제 장전처럼 끝까지 쭉 당겨 "철컥" 걸리고,
+   * 그 자리에서 0.3초쯤 멈췄다가(그사이 탄이 빠져나감) 앞으로 밀어 "착" 잠근다. hold = 끝에서 멈추는 시간(ms)
+   */
+  async pump({ eject = null, half = false, by = 'player', hold = 320, sound = true, onMove = null } = {}) {
     const { pump } = this.gun.userData;
     const z0 = -0.22;
     const dist = half ? 0.045 : 0.07;
+    // onMove(dz): 펌프가 움직인 거리(총 기준) — 따로 움직이는 손이 펌프를 그대로 따라가게
+    const set = (z) => {
+      pump.position.z = z;
+      onMove?.(z - z0);
+    };
     // 펌프를 당길 땐 총 전체가 뒤로 덜컥, 밀 땐 앞으로 덜컥 (고정된 채 펌프만 움직이지 않는다)
-    this.gunJolt(half ? 0.008 : 0.016);
-    await animate(130, (k) => (pump.position.z = z0 + dist * k), ease.in);
+    if (sound) this.sfx?.rackPull();
+    this.gunJolt(half ? 0.004 : 0.006);
+    // 처음엔 힘을 주며 천천히 → 끝까지 빠르게 쭉 (끝에 턱 걸린다)
+    await animate(half ? 150 : 190, (k) => set(z0 + dist * k), (t) => t * t);
+    this.gunJolt(half ? 0.006 : 0.012); // 끝에 걸리는 덜컥
     if (eject) this.ejectShell(eject, by);
-    if (!half) {
-      await wait(60);
-      this.gunJolt(-0.012);
-      await animate(120, (k) => (pump.position.z = z0 + dist * (1 - k)), ease.in);
-    }
+    if (half) return;
+    // 끝까지 당긴 채 잠깐 (손이 거기서 멈춰 있다)
+    await wait(hold);
+    if (sound) this.sfx?.rackPush();
+    await animate(160, (k) => set(z0 + dist * (1 - k)), (t) => t * t);
+    this.gunJolt(-0.014); // 앞으로 "착" 잠김
   }
   /** 탄피 배출: 포물선을 그리며 테이블에 떨어져, 다음 장전 때까지 그대로 남는다.
    *  나 = 탄 막대 직사각형 왼쪽 언저리, 딜러 = 그 반대편(테이블 가운데를 기준으로 맞은편) */
@@ -1579,8 +1713,9 @@ export class Stage {
   async pumpClose() {
     const { pump } = this.gun.userData;
     const z1 = pump.position.z;
+    this.sfx?.rackPush();
+    await animate(150, (k) => (pump.position.z = z1 + (-0.22 - z1) * k), (t) => t * t);
     this.gunJolt(-0.009);
-    await animate(120, (k) => (pump.position.z = z1 + (-0.22 - z1) * k), ease.in);
   }
   async fire(live) {
     const { flashMesh, flashLight } = this.gun.userData;
@@ -2157,7 +2292,7 @@ export class Stage {
     // 총은 딜러와 같이 날아가지 않는다: 손에서 빠지며 철컥 탄피를 뱉고, 원래 테이블 자리로 툭 돌아간다
     const p0 = g.position.clone();
     const q0 = g.quaternion.clone();
-    this.pump({ eject, by: 'dealer' });
+    this.pump({ eject, by: 'dealer', hold: 90, sound: false });
     animate(
       520,
       (k) => {
@@ -2402,6 +2537,7 @@ export class Stage {
   /** 새 게임: 모든 연출 상태 초기화 */
   resetAll({ keepDealer = false } = {}) {
     for (const o of [...this.temps]) this.remove(o);
+    this.holdSways.clear();
     this.follow(null);
     this._kickT = this.kick = 0;
     this.hidePaddles(0);
