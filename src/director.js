@@ -662,7 +662,7 @@ export class Director {
     this.hud.caption(caption ?? (e.amount > 1 ? '💥 실탄! (피해 2)' : '💥 실탄!'), 'live');
     // 하얗게 날아간 채 잠깐 있다가 서서히 원래 밝기로 (GIF: 약 1초)
     await Promise.all([wait(350).then(() => st.exposure(1.1, 1000)), st.blur(0, 1300)]);
-    await wait(200);
+    await wait(550); // 패드가 가슴에 닿은 채 잠깐 (GIF: 약 1초 보인다)
     await st.hidePaddles(360);
     const home = st.view(this.home);
     if (st.camPos.distanceTo(home.pos) > 0.01 || st.camLook.distanceTo(home.look) > 0.01) await st.cameraTo(home, 700);
@@ -1079,12 +1079,13 @@ export class Director {
     const bez = (a, c, b, k) => a.clone().multiplyScalar((1 - k) * (1 - k)).addScaledVector(c, 2 * (1 - k) * k).addScaledVector(b, k * k);
     // 1) 가슴에서 올라와 → 멈추지 않고 오른쪽 위로 휙 치켜든다 (0.38초). 고개는 오른쪽 아래로 돌기 시작
     s.whoosh();
-    const h0 = m.position.clone().addScaledVector(dirAt(0.1), HAND);
+    const h0 = m.position.clone().addScaledVector(dirAt(0.75), HAND);
     m.scale.setScalar(S);
     const ctrl = hFront.clone().add(V(-0.03, 0.05, 0));
     await Promise.all([
-      animate(380, (k) => place(bez(h0, ctrl, hWind, k), 0.1 - 1.0 * ease.inOut(k)), ease.inOut),
-      st.cameraTo(swingView, 380, ease.inOut),
+      // 올라오는 동안 렌즈 면이 내 눈을 본다(동그랗게 크게 보임) → 끝에서 손목을 뒤로 젖혀 내려칠 준비
+      animate(320, (k) => place(bez(h0, ctrl, hWind, k), 0.75 - 0.75 * k * k * k), ease.inOut),
+      st.cameraTo(swingView, 340, ease.inOut),
     ]);
     // 2) 곧바로 내려친다 (0.15초)
     s.whoosh();
@@ -1092,7 +1093,7 @@ export class Director {
       animate(150, (k) => {
         const h = hWind.clone().lerp(hHit, k);
         h.y += Math.sin(k * Math.PI) * 0.03;
-        place(h, -0.9 + (TH_HIT + 0.9) * k);
+        place(h, TH_HIT * k);
       }, ease.in),
       st.cameraTo(hitView, 170, ease.in),
     ]);
@@ -1468,10 +1469,22 @@ export class Director {
       }
       // 3) 썰던 손을 멈추고 잠깐 그대로 → 오른쪽 아래로 툭 떨어뜨린다 (시점은 서서히 원래대로)
       st.zoomTo(1, 700);
-      await wait(550);
+      await wait(450);
       this.active = null;
+      if (st.followObj === m) st.follow(null);
       st.toss(m, V(0.35, -0.2, 0.25), 2.5, 1.0);
-      await wait(350);
+      // (GIF 6) 잘린 총구를 눈앞으로 들어 올려 본다: 잘린 끝(총열·탄창 관 두 구멍)이 화면 아래 가운데에서 나를 향한다 → 그대로 내려놓는다
+      const bv = st.view('base');
+      const bfw = bv.look.clone().sub(bv.pos).normalize();
+      const bright = new THREE.Vector3().crossVectors(bfw, UP).normalize();
+      const bup = new THREE.Vector3().crossVectors(bright, bfw).normalize();
+      const sdir = bfw.clone().multiplyScalar(-0.78).addScaledVector(bright, 0.14).addScaledVector(bup, 0.6).normalize(); // 총구가 내 쪽·살짝 위
+      const cutEnd = st.viewPointOf(bv, 0.155, 0.015, -0.034);
+      const showQ = st.tipPose(cutEnd, sdir, V(0.25, -1, 0)).quat;
+      const show = { pos: cutEnd.clone().sub(cutLocal.clone().applyQuaternion(showQ)), quat: showQ };
+      st.follow(st.gun, 0.8);
+      await st.gunPath([show], 520, ease.inOut);
+      await wait(750);
     } else {
       // 딜러 (GIF 7, 2026-11-13 다시 — "매우 중요"):
       // 톱을 쥔 손(내 기준 오른쪽)을 얼굴 옆으로 들어 철컥 펼치고 → 잠깐 보여 준 뒤 → 머리 위로 치켜들며 날을 아래로 →
@@ -1577,9 +1590,9 @@ export class Director {
     this.hud.caption(mine ? '🪚 총열을 잘라냈다 — 다음 실탄 피해 2' : '🪚 딜러가 총열을 잘라냈다', 'system');
     await wait(500);
     if (mine) {
-      await st.moveGun('rest', 450);
+      await Promise.all([this._gunToTable(600), this.goHome(500)]);
+      st.follow(null);
       this.sound.thud();
-      await this.goHome(450);
     } else await this.goHome(500);
   }
 
@@ -1598,46 +1611,58 @@ export class Director {
       await animate(160, (k) => setTab(1.15 * (1 - k) + 0.15 * k), ease.inOut);
     };
     if (e.side === 'player') {
-      // 캔을 세워 들고(구멍이 내 쪽) 칙 → 천천히 입에 가져다 대고 → 꿀꺽꿀꺽
-      const flat = st.fwd().setY(0).normalize();
+      // (GIF 3, 2026-11-13) 가슴에서 올라온 캔을 얼굴 앞에 세워 들고 칙 → 입으로 가져가며 고개를 천장이 보일 만큼 뒤로 젖혀 꿀꺽꿀꺽(약 1.3초) →
+      // 고개가 돌아오고 캔은 화면 아래로 내려 툭 버린다 → 총을 평소처럼 집어 든 자세에서 펌프를 당겨 탄을 뺀다
+      const v0 = st.view('base');
+      const flat = v0.look.clone().sub(v0.pos).setY(0).normalize();
       const right = new THREE.Vector3().crossVectors(flat, UP);
       const yaw = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), flat.clone().negate());
-      const hold = st.viewPoint(0.3, 0.0, -0.04);
-      await moveTo(m, { pos: hold, quat: yaw, scale: 1.15 }, 300);
-      await wait(120);
+      const hold = st.viewPointOf(v0, 0.27, 0.0, -0.035);
+      await moveTo(m, { pos: hold, quat: yaw, scale: 1.15 }, 260, ease.out);
       await openCan();
-      await wait(250);
-      const mouth = st.camPos.clone().addScaledVector(flat, 0.13).add(V(0, -0.1, 0));
-      const v0 = { pos: st.camPos.clone(), look: st.camLook.clone() };
-      await moveTo(m, { pos: mouth }, 750);
-      // 구멍이 입에 오도록 뒤로 젖힌다
-      const tilt = new THREE.Quaternion().setFromAxisAngle(right, 1.75).multiply(yaw);
-      await Promise.all([
-        moveTo(m, { pos: mouth.clone().add(V(0, 0.05, 0)), quat: tilt }, 600),
-        st.cameraTo({ pos: v0.pos, look: v0.look.clone().add(V(0, 0.18, 0)) }, 600),
-      ]);
-      for (let i = 0; i < 3; i++) {
+      await wait(220);
+      // 고개를 젖힌 시선: 수평보다 35도쯤 위 (천장이 보인다). 눈은 아주 조금 뒤로
+      const upPos = v0.pos.clone().add(V(0, 0.01, 0.03));
+      const ang = (35 * Math.PI) / 180;
+      const upView = { pos: upPos, look: upPos.clone().addScaledVector(flat, Math.cos(ang)).add(V(0, Math.sin(ang), 0)) };
+      // 캔은 입에 댄 채: 윗면(구멍)이 나를 보고, 화면 아래 가운데에 크게
+      const fwU = upView.look.clone().sub(upView.pos).normalize();
+      const upU = new THREE.Vector3().crossVectors(right, fwU).normalize();
+      const axis = fwU.clone().multiplyScalar(-0.8).addScaledVector(upU, 0.6).normalize(); // 캔 윗면이 향하는 쪽
+      const drinkQ = new THREE.Quaternion().setFromUnitVectors(UP, axis).multiply(yaw);
+      const drinkP = upView.pos.clone().addScaledVector(fwU, 0.2).addScaledVector(upU, -0.085);
+      await Promise.all([moveTo(m, { pos: drinkP, quat: drinkQ }, 420, ease.inOut), wait(80).then(() => st.cameraTo(upView, 380, ease.inOut))]);
+      for (let i = 0; i < 4; i++) {
         s.gulp();
-        await wait(330);
+        // 삼킬 때마다 캔과 고개가 살짝 끄덕인다
+        await Promise.all([
+          animate(310, (k) => m.position.copy(drinkP).addScaledVector(upU, Math.sin(k * Math.PI) * 0.006), ease.linear),
+          i % 2 === 0 ? st.cameraTo({ pos: upView.pos, look: upView.look.clone().add(V(0, 0.012, 0)) }, 155).then(() => st.cameraTo(upView, 155)) : null,
+        ]);
       }
-      await Promise.all([st.cameraTo(v0, 450), moveTo(m, { quat: yaw, pos: mouth }, 350)]);
-      this._toss(-1);
-      // (2026-11-13 사용자) 탄 빼기는 내가 딜러를 쏜 뒤 탄피를 뺄 때와 똑같이:
-      // 고개를 들어 딜러 쪽을 보는 시선에서, 총을 화면 왼쪽 아래로 비스듬히 들고 철컥
-      st.follow(st.gun, 0.6);
+      // 고개가 돌아오고 캔은 화면 아래로 내려 툭
+      await Promise.all([st.cameraTo(v0, 380, ease.inOut), moveTo(m, { quat: yaw, pos: st.viewPointOf(v0, 0.26, 0.02, -0.11) }, 330)]);
+      this.active = null;
+      if (st.followObj === m) st.follow(null);
+      s.whoosh();
+      st.toss(m, V(0.15, -0.5, 0.5), 5, 1.2);
+      await wait(180);
+      // 탄 빼기: 총을 집을 때와 똑같이 들어서(기본 시선, 든 자세) 펌프를 당긴다 — 딜러를 쏜 뒤 탄피를 뺄 때와 같은 손 모양
+      st.follow(st.gun, 1);
       const gTilt = this._gk('pickTilt');
-      const aft = this._gk('afterDealer');
-      const gmid = { pos: gTilt.pos.clone().lerp(aft.pos, 0.5).add(V(0, 0.05, 0)), quat: gTilt.quat.clone().slerp(aft.quat, 0.5) };
-      await Promise.all([st.gunPath([[gTilt, 0.6], [gmid, 1], [aft, 1.2]], 850, ease.inOut), wait(150).then(() => st.look('aimDealer', 650, ease.inOut))]);
+      const held = st.gunPose('held');
+      const gmid = { pos: gTilt.pos.clone().lerp(held.pos, 0.5).add(V(0, 0.05, 0)), quat: gTilt.quat.clone().slerp(held.quat, 0.5) };
+      s.whoosh();
+      await st.gunPath([[gTilt, 0.7], [gmid, 1], [held, 1.1]], 640, ease.inOut);
       await this._hold('eject');
-      await wait(200);
+      await wait(250);
       s.rack();
       await st.pump({ eject: e.shell });
       await wait(300);
       this.hud.caption(`🍺 빼낸 탄: ${SHELL[e.shell]}`, e.shell);
       if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 };
       await wait(600);
-      await Promise.all([this._gunToTable(620), wait(60).then(() => st.look('base', 600))]);
+      await this._gunToTable(600);
       st.follow(null);
       s.thud();
       await this.goHome(450);
@@ -2081,7 +2106,11 @@ export class Director {
     // 고개를 숙이고 뚜껑을 연다
     const downView = st.view('down');
     const hold = st.viewPointOf(downView, 0.3, 0, 0.02);
-    await Promise.all([st.look('down', 600), moveTo(m, { pos: hold, rot: [0, 0, 0], scale: 1 }, 600)]);
+    // 먼저 가슴 쪽 화면 밖으로 가져온 뒤, 고개를 숙이며 꺼낸다
+    s.whoosh();
+    await st.liftArc(m, this._chest(), 300, { scale: 1 });
+    await wait(120);
+    await Promise.all([st.look('down', 450), moveTo(m, { pos: hold, rot: [0, 0, 0], scale: 1 }, 450)]);
     const cap = m.userData.cap;
     s.capPop();
     await animate(250, (k) => (cap.position.y = -0.03 * k), ease.out);
@@ -2162,8 +2191,10 @@ export class Director {
     const m = st.takeSlotItem('player', slot, 'converter');
     this.hud.caption(itemLabel('converter'), 'mine');
     this.sound.whoosh();
-    await moveTo(m, { pos: this._front(0.3, 0.06, -0.08), scale: 1 }, 400);
+    await st.liftArc(m, this._chest(), 300, { scale: 1 }); // 먼저 가슴 쪽 화면 밖으로
+    await wait(120);
     m.rotation.set(0, 0, 0);
+    await moveTo(m, { pos: this._front(0.3, 0.06, -0.08), scale: 1 }, 260, ease.out);
     this.active = { side: 'player', item: 'converter', mesh: m, pre: true };
     await st.look('myItems', 550);
     // 시선이 바뀐 뒤 다시 시야 앞으로

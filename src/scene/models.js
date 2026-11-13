@@ -48,33 +48,70 @@ export function makeGun() {
   const wood = M(0x4e2c1b, { roughness: 0.7 }, 'wood');
   const dark = M(0x050505, { roughness: 0.9 });
 
-  g.add(mesh(new THREE.BoxGeometry(0.05, 0.075, 0.2), metal));
+  // ── 총 모양 (2026-11-13 디자인 개선: 치수·총열 축·펌프·잘리는 자리는 그대로, 생김새만 다듬음) ──
+  const steel = M(0x3a3a40, { metalness: 0.9, roughness: 0.3 });
+  const woodDark = M(0x341c11, { roughness: 0.75 }, 'wood');
+  const rubber = M(0x101010, { roughness: 0.95 }, 'rubber');
+  // 몸통(리시버): 각진 상자 위에 둥근 등 + 아래 방아쇠 뭉치
+  g.add(mesh(new THREE.BoxGeometry(0.05, 0.058, 0.2), metal, 0, -0.008, 0));
+  const topGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.2, 14, 1, false, Math.PI / 2, Math.PI);
+  topGeo.rotateX(Math.PI / 2); // 축을 총 길이 방향(z)으로, 둥근 면이 위로
+  g.add(mesh(topGeo, metal, 0, 0.021, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.03, 0.02, 0.1), metal, 0, -0.046, 0.04)); // 방아쇠 뭉치
+  g.add(mesh(new THREE.BoxGeometry(0.052, 0.006, 0.19), steel, 0, -0.012, 0)); // 옆구리 띠 (닳아 번들거림)
+  for (const z of [-0.085, 0.085]) {
+    const pin = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.053, 8), steel, 0, 0.004, z); // 몸통을 꿰는 핀
+    pin.rotation.z = Math.PI / 2;
+    g.add(pin);
+  }
+  const rear = mesh(new THREE.BoxGeometry(0.012, 0.007, 0.012), steel, 0, 0.049, 0.07); // 가늠자
+  g.add(rear);
   // 총열/탄창 관은 톱으로 잘리는 자리(CUT_Z, 펌프 바로 앞)에서 앞뒤 두 조각. 앞 조각은 복구 연출용으로 재질을 따로 둔다
   const CUT_Z = -0.36;
   const frontMat = barrelMat.clone();
   const frontTubeMat = metal.clone();
   const BACK = { z1: -0.1 };
-  const barrel = mesh(new THREE.CylinderGeometry(0.015, 0.015, BACK.z1 - CUT_Z, 16), barrelMat, 0, 0.02, (BACK.z1 + CUT_Z) / 2);
+  const barrel = mesh(new THREE.CylinderGeometry(0.015, 0.016, BACK.z1 - CUT_Z, 16), barrelMat, 0, 0.02, (BACK.z1 + CUT_Z) / 2);
   barrel.rotation.x = Math.PI / 2;
   const FRONT = { len: 0.6 + CUT_Z, z0: CUT_Z };
   const tip = mesh(new THREE.CylinderGeometry(0.015, 0.015, FRONT.len, 16), frontMat, 0, 0.02, FRONT.z0 - FRONT.len / 2);
   tip.rotation.x = Math.PI / 2;
+  // (tip 의 로컬: +y = 개머리판 쪽, -z = 위) 총구 테 + 가늠쇠 — 잘리면 같이 떨어져 나간다
+  tip.add(mesh(new THREE.CylinderGeometry(0.0175, 0.0175, 0.016, 16), frontMat, 0, -FRONT.len / 2 + 0.008, 0));
+  tip.add(mesh(new THREE.SphereGeometry(0.0038, 8, 6), frontMat, 0, -FRONT.len / 2 + 0.02, -0.017));
   const tube = mesh(new THREE.CylinderGeometry(0.012, 0.012, BACK.z1 - CUT_Z, 12), metal, 0, -0.014, (BACK.z1 + CUT_Z) / 2);
   tube.rotation.x = Math.PI / 2;
   const TUBE_FRONT = { len: 0.44 + CUT_Z, z0: CUT_Z };
   const tubeTip = mesh(new THREE.CylinderGeometry(0.012, 0.012, TUBE_FRONT.len, 12), frontTubeMat, 0, -0.014, TUBE_FRONT.z0 - TUBE_FRONT.len / 2);
   tubeTip.rotation.x = Math.PI / 2;
-  const pump = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 14), wood, 0, -0.014, -0.22);
+  tubeTip.add(mesh(new THREE.CylinderGeometry(0.0138, 0.0125, 0.014, 12), frontTubeMat, 0, -TUBE_FRONT.len / 2 + 0.005, 0)); // 탄창 관 마개
+  tubeTip.add(mesh(new THREE.BoxGeometry(0.012, 0.014, 0.034), frontTubeMat, 0, -TUBE_FRONT.len / 2 + 0.03, -0.017)); // 총열과 관을 묶는 띠
+  // 펌프(손잡이): 홈이 파인 나무 + 몸통까지 이어진 쇠막대 두 줄 (펌프와 함께 움직인다)
+  const pump = mesh(new THREE.CylinderGeometry(0.0235, 0.0235, 0.15, 16), wood, 0, -0.014, -0.22);
   pump.rotation.x = Math.PI / 2;
-  // 개머리판: 뒤로 갈수록 아래로 처진다 (어깨에 대는 쪽이 아래)
-  const stock = mesh(new THREE.BoxGeometry(0.045, 0.085, 0.3), wood, 0, -0.07, 0.25);
-  stock.rotation.x = 0.28;
-  const grip = mesh(new THREE.BoxGeometry(0.035, 0.07, 0.04), wood, 0, -0.07, 0.1);
-  grip.rotation.x = 0.35;
-  const guard = mesh(new THREE.TorusGeometry(0.02, 0.004, 6, 12, Math.PI), metal, 0, -0.045, 0.04);
+  for (let i = 0; i < 7; i++) pump.add(mesh(new THREE.CylinderGeometry(0.0245, 0.0245, 0.007, 16), woodDark, 0, -0.054 + i * 0.018, 0));
+  for (const sx of [-1, 1]) pump.add(mesh(new THREE.BoxGeometry(0.004, 0.09, 0.007), steel, sx * 0.016, 0.115, 0));
+  // 개머리판: 손잡이(반권총형)에서 뒤로 갈수록 아래로 처지는 한 덩어리 나무 + 끝의 고무 받침
+  const prof = new THREE.Shape();
+  const pts = [[0.1, 0.012], [0.19, -0.004], [0.415, -0.05], [0.415, -0.165], [0.33, -0.142], [0.215, -0.085], [0.17, -0.09], [0.135, -0.128], [0.098, -0.118], [0.112, -0.062], [0.1, -0.04]];
+  prof.moveTo(pts[0][0], pts[0][1]);
+  for (const [x, y] of pts.slice(1)) prof.lineTo(x, y);
+  prof.closePath();
+  const stockGeo = new THREE.ExtrudeGeometry(prof, { depth: 0.032, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2 });
+  stockGeo.translate(0, 0, -0.016);
+  const stock = mesh(stockGeo, wood);
+  stock.rotation.y = -Math.PI / 2; // 옆모습(로컬 x) → 총의 길이 방향(z)
+  const pad = mesh(new THREE.BoxGeometry(0.044, 0.122, 0.012), rubber, 0, -0.1075, 0.421);
+  const grip = mesh(new THREE.BoxGeometry(0.03, 0.004, 0.05), woodDark, 0, -0.1, 0.118); // 손잡이의 미끄럼 방지 홈
+  grip.rotation.x = 1.2;
+  const guard = mesh(new THREE.TorusGeometry(0.02, 0.0035, 6, 12, Math.PI), steel, 0, -0.056, 0.06);
   guard.rotation.set(0, Math.PI / 2, Math.PI);
+  const trigger = mesh(new THREE.BoxGeometry(0.005, 0.02, 0.006), steel, 0, -0.064, 0.065);
+  trigger.rotation.x = -0.35;
+  // 약실 창(배출구): 오른쪽 옆구리의 움푹한 검은 창 + 테두리
   const port = mesh(new THREE.BoxGeometry(0.003, 0.035, 0.075), dark, 0.026, 0.008, -0.03);
-  g.add(barrel, tip, tube, tubeTip, pump, stock, grip, guard, port);
+  g.add(mesh(new THREE.BoxGeometry(0.002, 0.041, 0.081), steel, 0.0252, 0.008, -0.03));
+  g.add(barrel, tip, tube, tubeTip, pump, stock, pad, grip, guard, trigger, port);
 
   // 약실 속 탄: 옆구리 창(port)으로 보인다. 돋보기 연출 때만 보임
   const chamber = makeShell('unknown');

@@ -1318,7 +1318,8 @@ export class Stage {
       }
       case 'dealerAim': {
         // 오른쪽 어깨(딜러 기준 오른쪽 = 내 왼쪽)에 견착하고 나를 겨눈다
-        const pos = V(-0.16, 1.04, -0.52);
+        // (GIF 2) 턱 아래 거의 가운데에서 나를 똑바로 겨눈다 — 총이 총구만 보일 만큼 일직선
+        const pos = V(-0.05, 0.965, -0.5);
         return { pos, quat: aimQuat(pos, this.camPos) };
       }
       case 'dealerSelf': {
@@ -1859,10 +1860,15 @@ export class Stage {
   }
   /** 준비 자세에서 쥐는 법: 오른손은 손잡이, 왼손은 펌프. 손등이 나를 보고 손가락이 총 위를 감싼다 */
   gripReady() {
-    const back = [V(-1, 0, 0), V(0, 0.6, 0.8), V(0, 0.8, -0.6)];
+    // (참고 사진 2026-11-13) 오른손은 손잡이를 주먹으로 감싸 쥐고(손가락이 총구 쪽), 왼손은 펌프를 위에서 덮어 손가락이 내 쪽 앞면을 타고 아래로 늘어진다
+    const mk = (y, z) => {
+      const Z = z.clone().normalize();
+      const Y = y.clone().addScaledVector(Z, -y.dot(Z)).normalize();
+      return [new THREE.Vector3().crossVectors(Y, Z), Y, Z];
+    };
     return this._grip('dealerReady', {
-      r: { p: V(0.022, -0.048, 0.085), basis: back },
-      l: { p: V(0.024, -0.02, -0.165), basis: back },
+      r: { p: V(0.03, -0.055, 0.095), basis: mk(V(0, 0.3, 0.95), V(1, -0.1, 0.3)) },
+      l: { p: V(0.036, 0.012, -0.165), basis: mk(V(0, 0.25, 0.97), V(0, -0.97, 0.25)) },
     });
   }
   /** 세상 좌표로 정한 손 자리(at)·손 방향(basis = [X, Y=손등, Z=손가락])을 그 자세(pose)의 총 기준으로 바꾼다 */
