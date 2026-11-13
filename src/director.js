@@ -525,7 +525,8 @@ export class Director {
         // 내가 맞았다 (참고 GIF 2026-11-13): "빵" 과 함께 화면 전체가 하얗게 한 순간(0.1초) → 검은 화면 + 완전한 무음
         this.fallen = true;
         s.shotCut(0.1);
-        st.fire(true);
+        // 반동 애니메이션은 끝날 때 총을 '쏘기 전 자리'로 되돌린다 → 다 끝난 뒤에 총을 테이블로 옮겨야 한다 (치명적 오류였음)
+        this._firing = st.fire(true);
         const fl = st.fx.flash;
         fl.style.background = '#ffffff';
         fl.style.opacity = '1';
@@ -600,6 +601,7 @@ export class Director {
     if (hitMe && e.shooter === 'player') {
       // 내가 나를 쐈다: 암전된 동안 알아서 탄피를 빼고 총은 테이블에 내려져 있다
       st.follow(null);
+      await this._firing; // 반동이 끝나야 (끝나면서 총을 들고 있던 자리로 되돌리므로)
       st.gunToRest();
       st.ejectShell(e.shell, 'player');
       countOut();

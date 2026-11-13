@@ -2,7 +2,7 @@
 // 플레이어는 손이 없다. 시선(카메라)만 움직이고, 물건이 시야 앞으로 떠 와서 쓰인다.
 import * as THREE from 'three';
 import { tick, animate, moveTo, aimQuat, ease, wait } from './anim.js';
-import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor, HAND_POSES } from './models.js';
+import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor, HAND_POSES, GUN_SX, GUN_SY } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { withGrit } from './grit.js';
@@ -1460,8 +1460,9 @@ export class Stage {
         // 준비 자세 (사용자 초안 그림): 얼굴 바로 아래 가슴 앞에 총을 가로로 든다. 옆면(약실 창 쪽)이 나를 보고,
         // 총구는 내 오른쪽(딜러의 왼쪽) 살짝 아래. 딜러 오른손은 손잡이, 왼손은 펌프
         // 2026-11-12: 총구가 (내 기준) 오른쪽 아래로 조금 더 처지고, 개머리판은 딜러 쪽·총열은 테이블(내) 쪽으로 비스듬히
-        const pos = V(-0.02, 0.955, -0.62);
-        return { pos, quat: gunBasis(V(1, -0.13, 0.35), V(0, -1, 0)) };
+        // 2026-11-13(2) 사용자: 총열이 조금 더 테이블(내) 쪽으로 나와 있게 (0.35 → 0.55)
+        const pos = V(-0.02, 0.955, -0.6);
+        return { pos, quat: gunBasis(V(1, -0.13, 0.55), V(0, -1, 0)) };
       }
       case 'dealerTurn': {
         // 자기를 겨누기 직전: 준비 자세에서 펌프 쥔 왼손(총구 쪽)을 살짝 올리고, 방아쇠 쥔 오른손은 아주 살짝 내린다
@@ -1797,6 +1798,7 @@ export class Stage {
     // 조각의 원점 = 잘린 자리 (총 기준 z = cp.z0)
     piece.position.copy(this.gun.localToWorld(V(0, 0, cp.z0)));
     piece.quaternion.copy(this.gun.quaternion);
+    piece.scale.set(GUN_SX, GUN_SY, 1); // 얇게 줄인 총과 같은 굵기
     this.add(piece);
     this.cutPiece = piece;
     this.setCut(true);
@@ -2043,14 +2045,14 @@ export class Stage {
     };
     const out = this._grip('dealerReady', {
       r: { p: V(0.03, -0.055, 0.095), basis: mk(V(0, 0.3, 0.95), V(1, -0.1, 0.3)), hand: 'fist' },
-      l: { p: V(0, 0, 0), basis: mk(V(0, 1, -0.35), V(0, -0.2, 1)), hand: 'drape' },
+      l: { p: V(0, 0, 0), basis: mk(V(0, -1, -0.3), V(0, 0.3, 1)), hand: 'cradle' },
     });
-    // (2026-11-13 사용자) 펌프 쥔 손: 손바닥을 펌프 위에 얹고 네 손가락은 내 쪽 앞면을 감아 내려와 보이고, 엄지는 펌프 뒤(딜러 쪽)에 가려진다.
-    // 손 자리는 펌프 가운데 바로 위 (손바닥 두께만큼), 딜러 쪽으로 살짝 → 총 기준으로 바꾼다
+    // (2026-11-13 사용자) 펌프 쥔 손: 아래에서 위로 감싸 쥔다 — 손바닥이 펌프 밑을 받치고, 네 손가락은 내 쪽 앞면을 타고 위로 감아 올라와 보이고,
+    // 엄지는 펌프 뒤(딜러 쪽)로 올라가 총 위로 끝이 살짝 보인다. 손 자리는 펌프 가운데 바로 아래 → 총 기준으로 바꾼다
     const pose = this.gunPose('dealerReady');
     const pumpL = this._pumpLocal();
     const pumpW = pumpL.clone().applyQuaternion(pose.quat).add(pose.pos);
-    const at = pumpW.add(V(0, 0.03, -0.012));
+    const at = pumpW.add(V(0, -0.032, -0.006));
     out.l.p = at.sub(pose.pos).applyQuaternion(pose.quat.clone().invert());
     return out;
   }
