@@ -4,7 +4,7 @@ import './style.css';
 import { Game } from './engine/game.js';
 import { decideDealerAction, runDealerAction } from './engine/dealerAi.js';
 import { Stage } from './scene/stage.js';
-import { SPEED, PAUSE, cancelAll, getEpoch } from './scene/anim.js';
+import { SPEED, PAUSE, cancelAll, getEpoch, animNow } from './scene/anim.js';
 import { Sound, TRACKS } from './audio/sound.js';
 import { SFX } from './audio/sfxVariants.js';
 import { Hud } from './ui/hud.js';
@@ -39,6 +39,7 @@ const hud = new Hud(document.getElementById('hud'), {
     hud.showTestPanel(testMode);
     hud.showSfxPanel(testMode, SFX, sound.sfxPick || {});
     if (testMode) tune.open();
+    sound.setAllRandom(testMode); // (24차) 테스트 모드: 모든 배경음을 무작위로 돌아가며
     await sound.init();
     startGame();
   },
@@ -465,6 +466,7 @@ if (import.meta.env.DEV)
     cancelAll,
     SPEED,
     PAUSE,
+    animNow, // 연출 시계 (ms, 자동 화면 확인용)
     tune: () => tune,
     get game() {
       return game;

@@ -1,7 +1,7 @@
 // 테스트 모드 [🛠 조정] 패널 (2026-11-14 사용자 요청): 정지한 채 딜러 머리·손·총·손에 든 아이템의 위치·각도,
 // 딜러 손가락 마디, 연출 값(돋보기 깨는 곳 등)을 바꿔 보고, 맞춘 값을 복사해 보내 주면 코드에 굳힌다.
 import * as THREE from 'three';
-import { HAND_POSES } from '../scene/models.js';
+import { HAND_POSES, HEAD_SHAPE } from '../scene/models.js';
 import { TUNE, TUNE_DEFS, setTune, resetTune } from '../tune.js';
 import { ITEMS } from '../engine/items.js';
 
@@ -12,7 +12,8 @@ const POSE_NAMES = {
   trigger: '총 손잡이 + 검지 방아쇠',
   grip: '막대 감싸 쥐기',
   fist: '주먹 (아이템 쥠)',
-  open: '편 손 (뻗을 때)',
+  open: '편 손',
+  reach: '집으러 가는 손 (텀블러 잡듯)',
   cradle: '펌프 아래에서 받침',
   drape: '위에서 덮어 쥠',
   pinch: '집기',
@@ -30,6 +31,7 @@ export class TuneCtl {
     this.pose = 'idle';
     this.poseShow = false;
     // 손 모양 처음 값 (복사·되돌리기용)
+    this.head0 = { ...HEAD_SHAPE };
     this.pose0 = {};
     for (const [k, v] of Object.entries(HAND_POSES)) this.pose0[k] = JSON.parse(JSON.stringify(v));
   }
@@ -98,6 +100,14 @@ export class TuneCtl {
       { id: 'obj:rx', label: '회전 X (도, 물건 자기 축)', value: (r.x * R2D).toFixed(1), step: 1 },
       { id: 'obj:ry', label: '회전 Y (도)', value: (r.y * R2D).toFixed(1), step: 1 },
       { id: 'obj:rz', label: '회전 Z (도)', value: (r.z * R2D).toFixed(1), step: 1 },
+      // (2026-11-14 사용자 24차) 딜러 머리만: 위아래·양옆·앞뒤로 늘리기
+      ...(this.objs[this.sel]?.obj === this.st.dealer.userData.head
+        ? [
+            { id: 'head:w', group: '머리 크기 (1 = 그대로)', label: '양옆으로 늘림', value: HEAD_SHAPE.w.toFixed(2), step: 0.02 },
+            { id: 'head:h', group: '머리 크기 (1 = 그대로)', label: '위아래로 늘림', value: HEAD_SHAPE.h.toFixed(2), step: 0.02 },
+            { id: 'head:d', group: '머리 크기 (1 = 그대로)', label: '앞뒤로 늘림', value: HEAD_SHAPE.d.toFixed(2), step: 0.02 },
+          ]
+        : []),
     ]);
     this._info();
   }
@@ -199,6 +209,9 @@ export class TuneCtl {
         P[arr] = row;
       } else if (key === 'ty' || key === 'tz') P[key] = v / R2D;
       else P[key] = v;
+    } else if (sec === 'head') {
+      if (v > 0.2 && v < 3) HEAD_SHAPE[key] = v;
+      this.st.applyHeadShape();
     } else if (sec === 'param') setTune(key, v);
   }
 
@@ -221,6 +234,9 @@ export class TuneCtl {
       const scene = this.dir.holdName ?? '';
       if (scene) L.push(`(장면: ${scene})`);
     }
+    if (HEAD_SHAPE.w !== this.head0.w || HEAD_SHAPE.h !== this.head0.h || HEAD_SHAPE.d !== this.head0.d) {
+      L.push(`[① 딜러 머리 크기] 양옆 ${HEAD_SHAPE.w.toFixed(2)} · 위아래 ${HEAD_SHAPE.h.toFixed(2)} · 앞뒤 ${HEAD_SHAPE.d.toFixed(2)}`);
+    }
     const poseLines = [];
     for (const [k, v] of Object.entries(HAND_POSES)) {
       if (JSON.stringify(v) !== JSON.stringify(this.pose0[k])) poseLines.push(`${k}: ${JSON.stringify(v, (_, x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x))}`);
@@ -233,6 +249,8 @@ export class TuneCtl {
   resetAll() {
     this.st.tuneOffsets.clear();
     for (const [k, v] of Object.entries(this.pose0)) HAND_POSES[k] = JSON.parse(JSON.stringify(v));
+    Object.assign(HEAD_SHAPE, this.head0);
+    this.st.applyHeadShape();
     resetTune();
     this.open();
   }

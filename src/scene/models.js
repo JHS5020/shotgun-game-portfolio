@@ -638,25 +638,52 @@ function makeInverter() {
 
 // 대포폰: 접힌 폴더폰. 세운 상태 기준 아래 반쪽(키패드) + 경첩 + 위 반쪽(화면).
 // hinge.rotation.x: CLOSED = 접힘, OPEN = 펼침. 화면은 위 반쪽의 안쪽 면.
-const PHONE_W = 0.046;
-const PHONE_HALF = 0.05;
+// (17차 사용자: 너무 투박함 → 다듬기, 더 세로로 길고 화면은 작게) 2026-11-14
+const PHONE_W = 0.044;
+const PHONE_HALF = 0.057;
 const PHONE_T = 0.011;
+/** 모서리가 둥근 납작한 판 (가로 w, 세로 h, 두께 t, 모서리 반지름 r) — 가운데가 원점 */
+function roundSlab(w, h, t, r) {
+  const sh = new THREE.Shape();
+  const x0 = -w / 2,
+    y0 = -h / 2;
+  sh.moveTo(x0 + r, y0);
+  sh.lineTo(x0 + w - r, y0);
+  sh.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + r);
+  sh.lineTo(x0 + w, y0 + h - r);
+  sh.quadraticCurveTo(x0 + w, y0 + h, x0 + w - r, y0 + h);
+  sh.lineTo(x0 + r, y0 + h);
+  sh.quadraticCurveTo(x0, y0 + h, x0, y0 + h - r);
+  sh.lineTo(x0, y0 + r);
+  sh.quadraticCurveTo(x0, y0, x0 + r, y0);
+  const b = Math.min(0.0018, t * 0.25);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: t - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 5 });
+  geo.translate(0, 0, -(t - b * 2) / 2);
+  return geo;
+}
 function makePhone() {
   const g = new THREE.Group();
-  const body = M(0x1d1f24, { roughness: 0.45, metalness: 0.3 });
-  const trim = M(0x5b5f68, { roughness: 0.35, metalness: 0.7 });
-  // 아래 반쪽 (키패드가 +z 면)
+  const body = M(0x1d1f24, { roughness: 0.42, metalness: 0.35 }, 'paint');
+  const trim = M(0x6a6e77, { roughness: 0.3, metalness: 0.8 }, 'metal');
+  const dark = M(0x0a0c10, { roughness: 0.2 });
+  // 아래 반쪽 (키패드가 +z 면) — 모서리가 둥근 판, 아래 끝은 살짝 더 둥글게
   const bottom = new THREE.Group();
-  bottom.add(mesh(new THREE.BoxGeometry(PHONE_W, PHONE_HALF, PHONE_T), body, 0, PHONE_HALF / 2, 0));
-  const keyMat = M(0x9ea3ab, { roughness: 0.5, emissive: 0x1a3a2a, emissiveIntensity: 0.6 });
+  bottom.add(mesh(roundSlab(PHONE_W, PHONE_HALF, PHONE_T, 0.007), body, 0, PHONE_HALF / 2, 0));
+  // 키패드 판(살짝 들어간 검은 판) + 작은 숫자 키 4x3 + 통화·종료 키
+  bottom.add(mesh(roundSlab(PHONE_W * 0.82, PHONE_HALF * 0.66, 0.0012, 0.003), dark, 0, PHONE_HALF * 0.36, PHONE_T / 2 + 0.0002));
+  const keyMat = M(0x5d626a, { roughness: 0.55, emissive: 0x0e2a1c, emissiveIntensity: 0.5 });
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 3; c++) {
-      bottom.add(mesh(new THREE.BoxGeometry(0.01, 0.006, 0.002), keyMat, -0.013 + c * 0.013, 0.01 + r * 0.008, PHONE_T / 2 + 0.001));
+      bottom.add(mesh(roundSlab(0.0095, 0.0055, 0.0018, 0.0018), keyMat, -0.0115 + c * 0.0115, 0.0085 + r * 0.0072, PHONE_T / 2 + 0.0012));
     }
   }
+  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0018, 0.0018), M(0x2f6b3c, { roughness: 0.5 }), -0.0135, 0.0395, PHONE_T / 2 + 0.0012));
+  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0018, 0.0018), M(0x7a2a24, { roughness: 0.5 }), 0.0135, 0.0395, PHONE_T / 2 + 0.0012));
   // 둥근 방향키
-  bottom.add(mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.002, 18), trim, 0, 0.0425, PHONE_T / 2 + 0.001).rotateX(Math.PI / 2));
-  bottom.add(mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.0026, 12), keyMat, 0, 0.0425, PHONE_T / 2 + 0.0012).rotateX(Math.PI / 2));
+  bottom.add(mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.002, 20), trim, 0, 0.047, PHONE_T / 2 + 0.001).rotateX(Math.PI / 2));
+  bottom.add(mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.0026, 12), keyMat, 0, 0.047, PHONE_T / 2 + 0.0012).rotateX(Math.PI / 2));
+  // 아래 끝 마이크 구멍
+  bottom.add(mesh(new THREE.BoxGeometry(0.006, 0.0012, 0.001), dark, 0, 0.0028, PHONE_T / 2 + 0.0004));
   g.add(bottom);
 
   // 화면 (알 수 없는 패턴이 지지직)
@@ -679,7 +706,7 @@ function makePhone() {
       }
       ctx.fillStyle = 'rgba(160,255,190,0.9)';
       ctx.font = 'bold 16px monospace';
-      const glyphs = '#%&@$?!/\\<>[]{}=+*01';
+      const glyphs = '#%&@$?!/<>[]{}=+*01';
       for (let r = 0; r < 4; r++) {
         let line = '';
         for (let c = 0; c < 6; c++) line += glyphs[Math.floor(Math.random() * glyphs.length)];
@@ -697,16 +724,18 @@ function makePhone() {
   const hinge = new THREE.Group();
   hinge.position.set(0, PHONE_HALF, PHONE_T / 2);
   const top = new THREE.Group();
-  top.add(mesh(new THREE.BoxGeometry(PHONE_W, PHONE_HALF, PHONE_T * 0.85), body, 0, PHONE_HALF / 2, -PHONE_T * 0.45));
-  const screen = new THREE.Mesh(
-    new THREE.PlaneGeometry(PHONE_W * 0.78, PHONE_HALF * 0.72),
-    new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }),
-  );
-  screen.position.set(0, PHONE_HALF * 0.55, -PHONE_T * 0.02);
+  top.add(mesh(roundSlab(PHONE_W, PHONE_HALF, PHONE_T * 0.85, 0.007), body, 0, PHONE_HALF / 2, -PHONE_T * 0.45));
+  // 화면 테두리(검은 판) + 작은 화면 + 위쪽 수화구 틈
+  top.add(mesh(roundSlab(PHONE_W * 0.8, PHONE_HALF * 0.66, 0.001, 0.003), dark, 0, PHONE_HALF * 0.52, -PHONE_T * 0.02 - 0.0006));
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(PHONE_W * 0.64, PHONE_HALF * 0.48), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  screen.position.set(0, PHONE_HALF * 0.5, -PHONE_T * 0.02);
   top.add(screen);
-  top.add(mesh(new THREE.CylinderGeometry(0.004, 0.004, PHONE_W * 0.9, 10), trim, 0, 0, -PHONE_T * 0.45).rotateZ(Math.PI / 2));
-  // 바깥쪽 작은 창
-  top.add(mesh(new THREE.BoxGeometry(0.018, 0.012, 0.001), M(0x0a0c10, { roughness: 0.2 }), 0, PHONE_HALF * 0.55, -PHONE_T * 0.88));
+  top.add(mesh(new THREE.BoxGeometry(0.01, 0.0014, 0.001), trim, 0, PHONE_HALF * 0.9, -PHONE_T * 0.02));
+  // 경첩 원통 (양쪽 끝 마디)
+  top.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, PHONE_W * 0.92, 14), trim, 0, 0, -PHONE_T * 0.45).rotateZ(Math.PI / 2));
+  // 바깥쪽 작은 창 + 안테나 꼭지
+  top.add(mesh(roundSlab(0.017, 0.011, 0.0012, 0.002), dark, 0, PHONE_HALF * 0.55, -PHONE_T * 0.88));
+  top.add(mesh(new THREE.CylinderGeometry(0.0026, 0.003, 0.012, 10), body, PHONE_W * 0.34, PHONE_HALF + 0.004, -PHONE_T * 0.6));
   hinge.add(top);
   g.add(hinge);
   const CLOSED = Math.PI * 0.985;
@@ -882,15 +911,24 @@ export function makeItem(id) {
 //   j = 손가락 마디별 굽는 비율 [뿌리, 가운데, 끝] (기본 [1.45, 1.7, 1.05] — curl 에 곱함)
 //   fj = 손가락마다 마디 각도를 직접 [[뿌리, 가운데, 끝] x 4] (라디안, 검지부터. null 이면 curl 로)
 //   thumb0 / thumb1 = 엄지 첫 마디(뿌리 쪽)·끝 마디 굽힘 (없으면 thumb 에서 계산)
+/** 딜러 머리 늘리기 (2026-11-14 사용자 24차, [🛠 조정] ① 딜러 머리): w = 양옆, h = 위아래, d = 앞뒤 (1 = 그대로) */
+export const HEAD_SHAPE = { w: 1, h: 1, d: 1 };
 export const HAND_POSES = {
   relax: { curl: [0.32, 0.36, 0.4, 0.44], thumb: 0.25, thumbIn: 0.2, spread: 0.04 },
   // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
   // (2026-11-14 사용자 2차) 사람 손처럼: 뿌리 마디는 조금, 끝으로 갈수록 더 굽음. 엄지는 첫 마디를 펴고 끝 마디를 살짝 굽힘
   // (2026-11-14 사용자가 [🛠 조정]으로 맞춤)
-  idle: { curl: [0.3, 0.34, 0.38, 0.44], j: [0.9, 1.45, 1.25], thumb: 0.3, thumb0: 0.1, thumb1: 0.9, thumbIn: -0.5, spread: 0.2 },
+  // (2026-11-14 사용자가 [🛠 조정]으로 다시 맞춤 — 24차)
+  idle: {
+    curl: [0.3, 0.34, 0.38, 0.44], j: [0.9, 1.45, 1.25], thumb: 0.3, thumb0: 0.32, thumb1: 1.12, thumbIn: -0.48, spread: 0.39,
+    ty: 0.489, tz: -0.908, fz: [0, 0.035, 0, 0.035], fy: [0.035, 0, 0, 0], fj: [[0.244, 0.435, 0.375], null, null, null],
+  },
   flat: { curl: [0.05, 0.05, 0.05, 0.05], thumb: 0.05, thumbIn: 0, spread: 0.02 },
   open: { curl: [0.02, 0.02, 0.02, 0.02], thumb: 0, thumbIn: -0.25, spread: 0.16 },
-  fist: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0 },
+  // (2026-11-14 사용자 24차) 세워진 텀블러를 잡으러 가는 손: 평소보다 적당히 더 펴고 엄지를 벌림
+  reach: { curl: [0.16, 0.18, 0.2, 0.24], j: [0.8, 1.3, 1.1], thumb: 0.15, thumb0: 0.05, thumb1: 0.3, thumbIn: -0.35, spread: 0.3 },
+  // (2026-11-14 사용자가 [🛠 조정]으로 맞춤 — 24차)
+  fist: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0, fy: [0, 0, 0, 0], ty: 1.292, tz: -0.105, thumb0: 0.66, thumb1: 1.59 },
   // 손잡이·펌프처럼 굵은 막대를 감싸 쥠 (주먹보다 덜 접힘)
   grip: { curl: [0.78, 0.8, 0.82, 0.84], thumb: 0.6, thumbIn: 0.75, spread: 0 },
   // 펌프를 위에서 덮어 손가락이 앞면을 타고 내려옴 (손가락 뿌리는 펴고 끝마디 위주로 굽힘)
@@ -1196,7 +1234,7 @@ export function makeDealer() {
   // (2026-11-14 GIF 맞춤) 딜러 시점에서 GIF 와 같은 크기·자리로 보이게 아주 살짝 낮춤
   // (2026-11-14 사용자가 [🛠 조정]으로 맞춤) 10cm 아래, 30cm 뒤로
   head.position.set(0, 1.075, -1.14);
-  head.scale.setScalar(0.87);
+  head.scale.set(0.87 * HEAD_SHAPE.w, 0.87 * HEAD_SHAPE.h, 0.87 * HEAD_SHAPE.d);
   root.add(head);
 
   // 바깥 그룹은 연출이 움직이고, 안쪽 그룹은 둥둥 떠다니는 흔들림용

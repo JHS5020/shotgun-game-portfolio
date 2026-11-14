@@ -27,8 +27,9 @@ export const TRACKS = [
 // ───────── 효과음 파일 (2026-11-14 사용자가 고른 공용 효과음, 다듬어서 public/audio/sfx 에) ─────────
 const SAMPLES = {
   shot: 'shot',
-  sawSlash: 'saw_slash',
-  bladeStab: 'blade_stab',
+  // (2026-11-14 사용자 24차) 딜러 톱 긋기·박기는 길이만 자르지 않고 음 높이 그대로 빠르게 압축한 파일 (ffmpeg atempo 2.0 / 1.6)
+  sawSlash: 'saw_slash_fast',
+  bladeStab: 'blade_stab_fast',
   bladeOpen: 'blade_open',
   glassBreak: 'glass_break',
   glassStab1: 'glass_stab1',
@@ -39,12 +40,8 @@ const SAMPLES = {
 };
 // 꿀꺽 파일 안의 꿀꺽 한 번씩 [시작, 끝(초), 크기] — 부를 때마다 다음 것을 낸다.
 // (2026-11-14) 맨 앞 꿀꺽은 아주 작아서(알약 먹을 때 안 들림) 빼고, 나머지는 크기를 맞춤
-const GULPS = [
-  [1.0, 1.32, 2.0],
-  [1.8, 2.12, 1.0],
-  [3.48, 3.86, 1.9],
-  [2.42, 2.95, 2.6],
-];
+// (2026-11-14 사용자 24차) 파일 맨 앞의 "꿀떡" 한 번만 쓴다 — 뒤쪽 3.48초부터는 "캬~" 라서 빼고, 다른 꿀꺽도 쓰지 않는다
+const GULPS = [[0.02, 0.32, 2.0]];
 // 총소리 방식 (0 = 기본). 효과음 고르기 패널에서 번호를 바꾸면 맞았을 때(shotCut)도 같은 방식
 export const SHOT_STYLES = [
   { name: '뭉개고 음 빠르게 떨어뜨림 (짧게)', crush: true, drop: true },
@@ -207,16 +204,32 @@ export class Sound {
   /** 라운드가 바뀜 → '라운드별 자동'이면 그 라운드 곡 중 하나로 */
   setRound(r) {
     if (r === this.round && this._autoPick) return;
+    if (this.allRandom && this._autoPick) {
+      this.round = r; // 테스트 모드: 라운드가 바뀌어도 듣던 곡은 끊지 않는다
+      return;
+    }
     this.round = r;
     this._autoPick = null;
     this._applyTrack();
   }
   _roundList() {
+    // (2026-11-14 사용자 24차) 테스트 모드: 모든 곡을 무작위로 돌아가며
+    if (this.allRandom) return TRACKS.filter((x) => x.url);
     return TRACKS.filter((x) => x.round === Math.min(3, Math.max(1, this.round)));
+  }
+  _auto() {
+    return this.allRandom || !!TRACKS[this.track]?.auto;
+  }
+  /** 테스트 모드면 고른 곡과 상관없이 모든 곡을 무작위로 이어 듣는다 */
+  setAllRandom(on) {
+    if (this.allRandom === !!on) return;
+    this.allRandom = !!on;
+    this._autoPick = null;
+    this._applyTrack();
   }
   _curTrack() {
     const tr = TRACKS[this.track] ?? TRACKS[0];
-    if (!tr.auto) return tr;
+    if (!this._auto()) return tr;
     if (!this._autoPick) {
       const list = this._roundList();
       this._autoPick = list[Math.floor(Math.random() * list.length)] ?? TRACKS[1];
@@ -225,7 +238,7 @@ export class Sound {
   }
   /** 자동 모드에서 곡이 끝남 → 같은 라운드 곡 중 방금 곡이 아닌 것을 무작위로 (곡이 하나면 처음부터 다시) */
   _nextAuto() {
-    if (!TRACKS[this.track]?.auto) return;
+    if (!this._auto()) return;
     const list = this._roundList();
     const others = list.filter((x) => x !== this._autoPick);
     if (!others.length) {
@@ -247,7 +260,7 @@ export class Sound {
     const fade = this.bgmFade.gain;
     fade.cancelScheduledValues(t);
     // 곡 하나만 고르면 그 곡을 계속 반복, 자동이면 끝날 때 다음 곡을 고른다 (_nextAuto)
-    this.bgmEl.loop = !(TRACKS[this.track]?.auto && this._roundList().length > 1);
+    this.bgmEl.loop = !(this._auto() && this._roundList().length > 1);
     const swap = () => {
       this.bgmEl.src = url;
       this.bgmEl.play().catch(() => {});
@@ -530,7 +543,8 @@ export class Sound {
   }
   clank() {
     // 수갑 철컥: (2026-11-14) 사용자가 고른 파일. 없으면 합성음
-    if (this._sample('cuffs', { gain: 1 })) return;
+    // (2026-11-14 사용자 24차) 파일 전체(0.6초 드르륵)를 내면 겹쳐 지저분하다 → 진짜 수갑처럼 짧게 "착" 한 번 (톱니 걸리는 첫 딸깍 두세 개만)
+    if (this._sample('cuffs', { gain: 1.1, offset: 0.118, dur: 0.065, fade: 0.025 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 2.5, gain: 0.45, attack: 0.001, decay: 0.05 });
       this._toneAt(t, { type: 'square', freq: 260, gain: 0.12, attack: 0.001, decay: 0.05 });

@@ -2,7 +2,7 @@
 // 플레이어는 손이 없다. 시선(카메라)만 움직이고, 물건이 시야 앞으로 떠 와서 쓰인다.
 import * as THREE from 'three';
 import { tick, animate, moveTo, aimQuat, ease, wait, PAUSE } from './anim.js';
-import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor, HAND_POSES, GUN_SX, GUN_SY } from './models.js';
+import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { withGrit } from './grit.js';
@@ -183,6 +183,9 @@ export class Stage {
     // 펌프를 당길 때 시선이 펌프 쪽으로 살짝 (0~1, 목표 → 실제는 조금 늦게 따라감)
     this._pumpLook = 0;
     this._pumpLookT = 0;
+    this._pumpLookV = 0;
+    this._pumpBody = 0; // (24차) 펌프질하는 동안 총 전체가 같이 움직이는 정도 (용수철처럼 따라감)
+    this._pumpBodyV = 0;
     this.sfx = null; // 소리 (director 가 넣어 준다: 펌프 철컥-착)
 
     this._buildRoom();
@@ -196,7 +199,7 @@ export class Stage {
     this.dealer = makeDealer();
     scene.add(this.dealer);
     this.headBase = this.dealer.userData.head.position.clone();
-    this.headScale = this.dealer.userData.head.scale.x;
+    this.headScale = this.dealer.userData.head.scale.x / HEAD_SHAPE.w;
     this.headDrop = 0;
     this.gazeTarget = SEAT.clone();
     this.gazeOn = true;
@@ -632,12 +635,20 @@ export class Stage {
     const j = this._jolt;
     this._gunBaseP.copy(g.position);
     this._gunBaseQ.copy(g.quaternion);
-    const back = this._swP.set(0, 0, 1).applyQuaternion(g.quaternion).multiplyScalar(j); // 개머리판 쪽으로 밀린다
+    // (24차) 펌프를 당기는 동안 총 전체가 같이 끌려와 기울고(총구가 살짝 들리고 옆으로 구름), 밀면 돌아가며 살짝 지나친다
+    if (dt > 0) {
+      const dd = Math.min(dt, 0.05);
+      this._pumpBodyV += ((this._pumpLookT - this._pumpBody) * 150 - this._pumpBodyV * 15) * dd;
+      this._pumpBody += this._pumpBodyV * dd;
+    }
+    const pb = this._pumpBody;
+    const back = this._swP.set(0, 0, 1).applyQuaternion(g.quaternion).multiplyScalar(j + pb * 0.014); // 개머리판 쪽으로 밀린다
     g.position.add(back);
+    g.position.y -= pb * 0.008;
     g.position.x += (n(1.3, 0) * 0.6 + n(2.9, 1.1) * 0.4) * 0.002;
     g.position.y += (n(1.7, 2) * 0.6 + n(3.3, 0.3) * 0.4) * 0.0024 - Math.abs(j) * 0.25;
     g.position.z += n(1.1, 1.5) * 0.0016;
-    this._swE.set(n(1.5, 0.7) * 0.006 + j * 2.6, n(1.2, 2.2) * 0.007 + j * 0.8, n(0.9, 0.4) * 0.004);
+    this._swE.set(n(1.5, 0.7) * 0.006 + j * 2.6 - pb * 0.06, n(1.2, 2.2) * 0.007 + j * 0.8 + pb * 0.035, n(0.9, 0.4) * 0.004 + pb * 0.09);
     // 긴장한 손 떨림 (nerve 0~1, 내가 총을 들고 고르거나 딜러를 겨눌 때): 빠르고 잘게 달달
     const nv = (this._nerveNow += ((this.nerve || 0) - this._nerveNow) * Math.min(1, dt * 4));
     if (nv > 0.002) {
@@ -774,6 +785,7 @@ export class Stage {
         q.update(Math.min(dt, 0.05));
         if (q.life <= 0) {
           this.scene.remove(q.mesh);
+          if (q.disposeMat) q.mesh.material.dispose();
           this.particles.splice(i, 1);
         }
         continue;
@@ -829,8 +841,8 @@ export class Stage {
     }
     const s = this.shakeAmt;
     // 시선 이동을 아주 짧게 늦게 따라간다 (연달아 움직일 때 뚝 멈췄다 출발하지 않게). 순간 이동(컷)은 바로
-    if (this._eyeP.distanceTo(this.camPos) > 0.3 || this._eyeL.distanceTo(this.camLook) > 0.45) this.snapCam();
-    const ke = 1 - Math.exp(-dt * 14);
+    if (!this.camDirect && (this._eyeP.distanceTo(this.camPos) > 0.3 || this._eyeL.distanceTo(this.camLook) > 0.45)) this.snapCam();
+    const ke = this.camDirect ? 1 : 1 - Math.exp(-dt * 14); // camDirect = 아주 빠른 시점 이동을 늦지 않게 그대로 따라감
     this._eyeP.lerp(this.camPos, ke);
     this._eyeL.lerp(this.camLook, ke);
     // 내가 쥔 물건 쪽으로 시선이 살짝 끌려가고, 물건이 움직이면 몸도 아주 살짝 따라 움직인다
@@ -862,11 +874,18 @@ export class Stage {
     this.camera.lookAt(tmp.copy(this._eyeL).add(this._follow));
     if (this.roll) this.camera.rotateZ(this.roll);
     if (this.kick > 0.0005) this.camera.rotateX(this.kick);
-    // 펌프 쪽으로 고개가 아주 살짝 (오른쪽 약 2도, 아래 약 1.4도) — 펌프보다 조금 늦게 따라간다
-    this._pumpLook += (this._pumpLookT - this._pumpLook) * (1 - Math.exp(-dt * 9));
-    if (this._pumpLook > 0.002) {
-      this.camera.rotateY(-0.035 * this._pumpLook);
-      this.camera.rotateX(-0.025 * this._pumpLook);
+    // 펌프 쪽으로 고개가 살짝 (오른쪽·아래) + 고개 기울임까지 — 펌프보다 조금 늦게, 용수철처럼 이어서 따라가고 돌아올 때 살짝 지나친다
+    // (2026-11-14 사용자 24차: 펌프만 움직이고 너무 미세하다 → 시선 이동·회전이 부드럽게 이어지게)
+    if (dt > 0) {
+      this._pumpLookV += ((this._pumpLookT - this._pumpLook) * 110 - this._pumpLookV * 16) * Math.min(dt, 0.05);
+      this._pumpLook += this._pumpLookV * Math.min(dt, 0.05);
+    }
+    if (Math.abs(this._pumpLook) > 0.002) {
+      const pl = this._pumpLook;
+      this.camera.rotateY(-0.06 * pl);
+      this.camera.rotateX(-0.04 * pl);
+      this.camera.rotateZ(-0.035 * pl);
+      this.camera.position.y -= 0.006 * pl;
     }
     // 가만히 있어도 사람 눈처럼 아주 미세하게 숨 쉬고 흔들린다 (0.2도 이하)
     if (this.idleSway) {
@@ -1270,6 +1289,15 @@ export class Stage {
         await animate(380, (k) => (sup.g.position.z = P.z + dir * IN * (1 - k)), ease.out);
         await animate(480, (k) => (sup.g.position.y = T + LOW * (1 - k)), ease.out);
         sup.g.position.y = T;
+        // (17차 사용자, GIF `아이템이나오는장면`) 내 상자가 열릴 즈음 시점이 더 낮게 내 아이템 칸 쪽으로 — 내 8칸이 거의 화면을 채우고
+        // 총은 위쪽 끝에 겨우 걸칠 만큼. 상자가 닫히고 바닥이 내려가면 원래 시점으로 돌아간다
+        let back = null;
+        if (side === 'player' && !this.portrait) {
+          back = { pos: this.camPos.clone(), look: this.camLook.clone() };
+          const eye = V(0, T + 0.495, 0.98);
+          const a = THREE.MathUtils.degToRad(50);
+          this.cameraTo({ pos: eye, look: eye.clone().add(V(0, -Math.sin(a), -Math.cos(a))) }, 650, ease.inOut);
+        }
         // ③ 상자가 열리고, 아이템이 하나씩 떠올라 보여 준 뒤 빈 칸으로
         await animate(300, (k) => (sup.lidPivot.rotation.x = sup.dir * -1.95 * k), ease.out);
         const origin = P.clone().add(V(0, sup.bh * 0.6, 0));
@@ -1319,6 +1347,7 @@ export class Stage {
         // ④ 상자가 닫히고, 올라온 길을 거꾸로 — 내려가서 바깥쪽 밑으로 사라진다
         await animate(260, (k) => (sup.lidPivot.rotation.x = sup.dir * -1.95 * (1 - k)), ease.in);
         await animate(420, (k) => (sup.g.position.y = T + LOW * k), ease.in);
+        if (back) this.cameraTo(back, 600, ease.inOut);
         await animate(340, (k) => (sup.g.position.z = P.z + dir * IN * k), ease.in);
         this.remove(sup.g);
         // ⑤ 원래 판이 가운데 쪽 밑에서 돌아와 올라온다
@@ -1445,7 +1474,7 @@ export class Stage {
       case 'aimSelf': {
         // 나를 겨눔 (사용자 GIF): 딜러를 보는 시선 그대로, 총은 거의 세워 대부분 화면 아래 밖에 있고
         // 총구만 화면 아래 가운데에 걸쳐 보인다. 총구는 아래에서 위로, 살짝 내 쪽으로 기울어 내 턱을 겨눈다 (총구 구멍이 보임)
-        return this.gunInView('aimSelf', [0.152, 0.0, -0.05], V(0, 0.9, 0.43), V(0, 0, -1)); // (GIF 14) 총구가 턱 바로 앞, 화면 아래 가운데를 크게 차지
+        return this.gunInView('aimSelf', [0.1, 0.0, -0.031], V(0, 0.9, 0.43), V(0, 0, -1)); // (2026-11-14 사용자 24차) 총구 구멍이 더 크게 — 조금 더 가까이. (GIF 14) 총구가 턱 바로 앞, 화면 아래 가운데를 크게 차지
       }
       case 'selfLow': {
         // 나를 겨누러/겨눔에서 돌아가는 중간: 총이 화면 왼쪽 아래 밖으로 내려가 돌아가는 중
@@ -1764,19 +1793,20 @@ export class Stage {
     sh.position.copy(p0);
     this.scene.add(sh);
     const j = () => (Math.random() - 0.5) * 0.05;
-    // (2026-11-13 사용자) 내가 뺀 탄은 멀리 크게 날아가지 않는다 — 배출구에서 오른쪽으로 툭 튀어나와 내 앞 테이블 가까이에 떨어진다
+    // (2026-11-14 사용자 24차) 내가 뺀 탄은 처음 라운드 시작 때 탄 개수를 보여 주는 탄 막대의 왼쪽 살짝 위(딜러 쪽)에 떨어진다.
+    // 철컥 하면 배출구에서 위로 튀어 올라 빙글빙글 돌며 잠깐 떠 있다가 중력으로 점점 빨라지며 툭 떨어진다 (진짜 포물선)
     const land =
       by === 'player'
-        ? V(Math.min(0.42, p0.x + 0.12) + j() * 0.6, T + 0.012, Math.min(0.72, p0.z - 0.12) + j() * 0.6)
+        ? V(STRIP.x - (STRIP.cell * STRIP.n) / 2 - 0.05 + j() * 0.5, T + 0.012, TZ + STRIP.z - 0.045 + j() * 0.5)
         : V(-0.13 + j(), T + 0.012, -0.04 + j());
-    // 2026-11-13: 너무 높이 튀지 않게 — 배출구에서 옆으로 툭 튀어나와 낮은 포물선으로, 빙글빙글(나선) 돌며 떨어진다
-    const fall = Math.sqrt(Math.max(0.02, p0.y - land.y) / 4.9); // 그냥 떨어지는 시간
-    const t = by === 'player' ? Math.max(0.2, Math.min(0.3, fall + 0.04)) : Math.max(0.3, Math.min(0.42, fall + 0.14)); // 날아가는 시간 (짧을수록 낮게)
-    const vel = land.clone().sub(p0).divideScalar(t);
-    vel.y += 0.5 * 9.8 * t;
-    const side = new THREE.Vector3().crossVectors(vel, UP).normalize();
-    sh.rotation.z = Math.PI / 2;
-    this.particles.push({ mesh: sh, vel, spin: 16, gravity: 1, life: Infinity, floorY: T + 0.012, settle: true, helix: { side, r: 0.012, w: 26, ph: 0 } });
+    const g = 9.8;
+    const vy0 = by === 'player' ? 1.55 + Math.random() * 0.25 : 1.1 + Math.random() * 0.2; // 위로 튀는 속도 (꼭대기 ≈ 12~16cm)
+    const dy = p0.y - land.y;
+    const t = (vy0 + Math.sqrt(vy0 * vy0 + 2 * g * Math.max(0, dy))) / g; // 날아가는 시간
+    const vel = land.clone().sub(p0).setY(0).divideScalar(t);
+    vel.y = vy0;
+    sh.rotation.set(Math.random() * 6, Math.random() * 6, Math.PI / 2);
+    this.particles.push({ mesh: sh, vel, spin: 13 + Math.random() * 5, gravity: 1, life: Infinity, floorY: T + 0.012, settle: true });
   }
   /** 테이블에 남은 탄피를 치운다. ms > 0 이면 그동안 스르륵 옅어지며 사라진다 */
   clearShells(ms = 0) {
@@ -1827,7 +1857,54 @@ export class Stage {
     });
     flashMesh.visible = false;
     flashMesh.scale.setScalar(1);
+    this.muzzleSmoke();
     await kick;
+  }
+  /** (17차 사용자, GIF 2) 실탄을 쏘면 섬광 뒤 총구에서 회색 연기가 뭉게뭉게 퍼지며 천천히 올라가 사라진다 */
+  muzzleSmoke() {
+    if (!this._smokeTex) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+      grd.addColorStop(0, 'rgba(255,255,255,0.9)');
+      grd.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 64, 64);
+      this._smokeTex = new THREE.CanvasTexture(c);
+    }
+    const m0 = this.muzzleWorld();
+    const dir = V(0, 0, -1).applyQuaternion(this.gun.quaternion).normalize();
+    for (let i = 0; i < 9; i++) {
+      const mat = new THREE.SpriteMaterial({ map: this._smokeTex, color: 0xa9a49c, transparent: true, opacity: 0, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      const p = m0.clone().addScaledVector(dir, 0.02 + Math.random() * 0.05);
+      sp.position.copy(p);
+      this.scene.add(sp);
+      const vel = dir.clone().multiplyScalar(0.25 + Math.random() * 0.35).add(V((Math.random() - 0.5) * 0.08, 0.04 + Math.random() * 0.05, (Math.random() - 0.5) * 0.08));
+      const life = 1.8 + Math.random() * 1.2;
+      const delay = i * 0.03;
+      let age = -delay;
+      const s0 = 0.04 + Math.random() * 0.03;
+      const s1 = 0.28 + Math.random() * 0.22;
+      this.particles.push({
+        mesh: sp,
+        disposeMat: true,
+        life: life + delay,
+        update: (dt) => {
+          age += dt;
+          if (age < 0) return;
+          const k = age / life;
+          vel.multiplyScalar(Math.exp(-dt * 2.2)); // 금방 느려지고
+          vel.y += dt * 0.05; // 아주 천천히 떠오름
+          sp.position.addScaledVector(vel, dt);
+          sp.scale.setScalar(s0 + (s1 - s0) * (1 - Math.pow(1 - Math.min(1, k), 2)));
+          mat.opacity = 0.32 * Math.min(1, k * 8) * (1 - k);
+          mat.rotation += dt * 0.3;
+        },
+      });
+    }
   }
   setCut(cut) {
     this.gun.userData.setCut(cut);
@@ -1941,26 +2018,35 @@ export class Stage {
     await wait(400);
   }
 
-  /** 총을 든 손이 부들부들 떨린다 (ms 동안, 끝나면 원래 자리) */
-  /** 총을 든 손이 달달달달 — 빠르고 잘게 떨린다 (ms 동안, 끝나면 원래 자리) */
+  /** 총을 든 손이 떨린다 (ms 동안, 끝나면 원래 자리).
+   *  (2026-11-14 사용자 24차) 부르르르 빠른 진동이 아니라 사람이 떨듯이: 초당 2~3번 크게 출렁이는 흔들림 +
+   *  초당 9~11번의 잔떨림(세졌다 약해졌다 함) + 가끔 힘이 풀렸다 다시 잡는 툭 */
   async trembleGun(ms, amp = 0.0022) {
     const g = this.gun;
     const p0 = g.position.clone();
     const q0 = g.quaternion.clone();
     const e = new THREE.Euler();
     const dq = new THREE.Quaternion();
+    const ph = Array.from({ length: 10 }, () => Math.random() * 6.28);
+    const jerkAt = 0.3 + Math.random() * 0.35;
     await animate(
       ms,
       (k, raw) => {
         const t = raw * ms * 0.001;
-        // 초당 20번 안팎의 빠른 떨림 (느린 출렁임 없이)
-        const n = (f, ph) => Math.sin(t * f + ph);
-        g.position.set(
-          p0.x + (n(128, 0) * 0.6 + n(171, 1.3) * 0.4) * amp,
-          p0.y + (n(141, 2.1) * 0.6 + n(197, 0.4) * 0.4) * amp,
-          p0.z + n(157, 0.9) * amp * 0.5,
-        );
-        e.set(n(133, 0.5) * amp * 1.6, n(149, 1.7) * amp * 1.6, 0);
+        const n = (f, i) => Math.sin(t * f + ph[i]);
+        // 큰 출렁임 (2~3Hz, 서로 어긋난 두 사인)
+        const sx = n(14.5, 0) * 0.6 + n(19.8, 1) * 0.4;
+        const sy = n(16.9, 2) * 0.6 + n(12.1, 3) * 0.4;
+        // 잔떨림 (9~11Hz), 세기가 천천히 변한다
+        const env = 0.55 + 0.45 * Math.sin(t * 4.3 + ph[4]);
+        const tx = n(61, 5) * env;
+        const ty = n(67, 6) * env;
+        // 힘이 한 번 풀렸다 다시 잡는 툭 (아래로 살짝 떨어졌다 돌아옴)
+        const dj = raw - jerkAt;
+        const jerk = dj > 0 && dj < 0.12 ? Math.sin((dj / 0.12) * Math.PI) : 0;
+        const A = amp * Math.min(1, raw * 6) * Math.min(1, (1 - raw) * 8 + 0.15);
+        g.position.set(p0.x + (sx * 1.1 + tx * 0.45) * A, p0.y + (sy * 1.0 + ty * 0.45) * A - jerk * A * 1.6, p0.z + n(9.7, 7) * A * 0.5);
+        e.set((n(15.6, 8) * 1.2 + ty * 0.5) * A * 1.4 + jerk * A * 2, (n(13.3, 9) * 1.2 + tx * 0.5) * A * 1.4, 0);
         g.quaternion.copy(q0).multiply(dq.setFromEuler(e));
       },
       ease.linear,
@@ -2059,7 +2145,21 @@ export class Stage {
     this.paddles = null;
     if (ms > 0) {
       const ps = g.children;
-      await animate(ms, (k) => ps.forEach((p) => p.position.copy(p.userData.home).add(V(p.userData.sx * 0.5 * k, 0, 0))), ease.in);
+      // (17차 사용자) 옆으로 쓱 치우지 않고, 바깥으로 반원을 그리며 돌아 나간다 (아래로 처졌다가 바깥 위로 크게 돌며 화면 밖)
+      const r0 = ps.map((p) => p.rotation.clone());
+      await animate(
+        ms * 1.5,
+        (k) =>
+          ps.forEach((p, i) => {
+            const sx = p.userData.sx;
+            const a = k * Math.PI; // 0 → 180도
+            const R = 0.26;
+            // 반원: 안쪽 아래에서 출발 → 바깥 아래로 크게 → 바깥 위로 돌며 빠짐 (카메라 기준 x-y 평면)
+            p.position.copy(p.userData.home).add(V(sx * R * (1 - Math.cos(a)) * 0.9, -Math.sin(a) * R * 0.55 + k * k * 0.12, 0.05 * Math.sin(a)));
+            p.rotation.set(r0[i].x, r0[i].y, r0[i].z + sx * a * 0.55);
+          }),
+        ease.inOut,
+      );
     }
     this.camera.remove(g);
     g.traverse((o) => o.geometry?.dispose());
@@ -2111,6 +2211,10 @@ export class Stage {
     return Promise.all(
       ['r', 'l'].map((k) => moveTo(gloves[k], { pos: gloveRest[k].pos, rot: [gloveRest[k].rot.x, gloveRest[k].rot.y, gloveRest[k].rot.z] }, ms)),
     );
+  }
+  /** 딜러 머리 크기 (HEAD_SHAPE 로 양옆·위아래·앞뒤를 따로 늘림) */
+  applyHeadShape() {
+    this.dealer.userData.head.scale.set(this.headScale * HEAD_SHAPE.w, this.headScale * HEAD_SHAPE.h, this.headScale * HEAD_SHAPE.d);
   }
   gloveWorld(k) {
     return this.dealer.userData.gloves[k].position.clone();
@@ -2203,14 +2307,25 @@ export class Stage {
       await moveTo(gl[k], { pos: t.pos }, ms * 0.25, ease.out);
     };
     if (atRest) {
-      // (2026-11-14 사용자) 테이블의 총은 오른손(방아쇠 쥔 손 모양)으로만 집어 든다.
-      // 예전엔 왼손이 펌프를 위에서 덮어 쥐었다가 준비 자세에서 아래로 받쳐 쥐느라 손이 확 뒤집혔다 →
-      // 왼손은 쥐지 않고 있다가, 준비 자세로 가져가는 동안(dealerMoveGun) 펌프 아래로 자연스럽게 따라와 받친다
-      await reach('r', 0);
-      this.gloveFollow = { r: grip.r, l: null };
-      await wait(80);
+      // (2026-11-14 사용자 24차) 오른손은 출발할 때부터 방아쇠 쥔 손 모양으로 손잡이로,
+      // 왼손은 펌프를 아래에서 받치는 손 모양(cradle)으로 출발해 펌프를 받쳐 쥘 자리로 곧장 간다 (테이블을 조금 뚫어도 됨).
+      // 두 손이 쥐면 그대로 들어 올려 준비 자세로 당겨 온다 (총의 움직임은 예전 그대로).
+      const ready = this.gripReady();
+      this.handPose.r = 'trigger';
+      this.handPose.l = 'cradle';
+      const reachL = async (delay) => {
+        await wait(delay);
+        const pos = this.gun.localToWorld(ready.l.p.clone());
+        const quat = this.gun.quaternion.clone().multiply(ready.l.q);
+        await moveTo(gl.l, { pos, quat }, ms * 0.95, ease.inOut);
+      };
+      await Promise.all([reach('r', 0), reachL(ms * 0.12)]);
+      this.gloveFollow = { r: grip.r, l: ready.l };
+      this.handPose.r = null;
+      this.handPose.l = null;
+      await wait(60);
       // 쥔 채로 살짝 들어 올린다 (테이블에서 바로 끌고 가지 않는다)
-      await this.dealerMoveGun([{ pos: GUN_REST.pos.clone().add(V(0, 0.06, -0.02)), quat: GUN_REST.quat.clone() }], 260, { r: grip.r, l: null }, ease.out, 0);
+      await this.dealerMoveGun([{ pos: GUN_REST.pos.clone().add(V(0, 0.06, -0.02)), quat: GUN_REST.quat.clone() }], 260, { r: grip.r, l: ready.l }, ease.out, 0);
       return;
     }
     await Promise.all([reach('r', 0), reach('l', ms * 0.25)]);
@@ -2629,7 +2744,7 @@ export class Stage {
   showDealerNow() {
     this.dealer.position.z = 0;
     const d = this.dealer.userData;
-    d.head.scale.setScalar(this.headScale);
+    this.applyHeadShape();
     d.setOpacity(1);
     this.resetDealerPose();
   }
@@ -2642,7 +2757,7 @@ export class Stage {
     this.headDrop = 0;
     d.head.position.copy(this.headBase);
     d.head.rotation.set(0, 0, 0);
-    d.head.scale.setScalar(this.headScale);
+    this.applyHeadShape();
     for (const e of d.eyes) e.material.emissiveIntensity = 3;
     this.glovesRest(0);
   }
@@ -2697,6 +2812,8 @@ export class Stage {
         const phase = raw * 8;
         this.bob.y = -Math.abs(Math.sin(phase * Math.PI)) * 0.035;
         this.bob.x = Math.sin(phase * Math.PI) * 0.012;
+        // (17차 사용자, GIF) 걸을 때 화면도 걸음마다 좌우로 살짝 기운다 (고개 흔들림)
+        this.roll = Math.sin(phase * Math.PI) * 0.022 * Math.min(1, raw * 6) * Math.min(1, (1 - raw) * 8);
         // 차는 순간: 몸이 앞으로 확 실렸다가 돌아온다
         const kk = (raw - KICK + 0.05) / 0.12;
         this.bob.z = kk > 0 && kk < 1 ? -Math.sin(kk * Math.PI) * 0.12 : 0;
@@ -2716,17 +2833,16 @@ export class Stage {
       ease.linear,
     );
     this.bob.set(0, 0, 0);
-    await wait(150);
-    // 앉는다 (조금 빠르게)
+    this.roll = 0;
+    await wait(100);
+    // 앉는다 (조금 빠르게) — (17차 사용자, GIF) 앉는 그때 딜러도 거의 같이 어둠에서 나온다 (손 먼저 → 얼굴)
     sound.creak();
     const sit = this.view('sit');
-    await this.cameraTo({ pos: sit.pos.clone().add(V(0, -0.05, 0)), look: sit.look }, 750, ease.inOut);
-    await this.cameraTo(sit, 250, ease.out);
-    await wait(600);
-    // 어둠 속에서 딜러가 스윽
+    const sitting = this.cameraTo({ pos: sit.pos.clone().add(V(0, -0.05, 0)), look: sit.look }, 750, ease.inOut).then(() => this.cameraTo(sit, 250, ease.out));
+    await wait(300);
     sound.drone();
     this.gazeAtPlayer();
-    await this.dealerReturn(2000, sound, { threat: false });
+    await Promise.all([sitting, this.dealerReturn(1900, sound, { threat: false })]);
     await wait(400);
   }
 
@@ -2734,7 +2850,8 @@ export class Stage {
   resetAll({ keepDealer = false } = {}) {
     for (const o of [...this.temps]) this.remove(o);
     this.holdSways.clear();
-    this._pumpLookT = this._pumpLook = 0;
+    this._pumpLookT = this._pumpLook = this._pumpLookV = 0;
+    this._pumpBody = this._pumpBodyV = 0;
     this.follow(null);
     this._kickT = this.kick = 0;
     this.hidePaddles(0);
@@ -2762,6 +2879,7 @@ export class Stage {
     this.camPos.copy(home.pos);
     this.camLook.copy(home.look);
     this.bob.set(0, 0, 0);
+    this.camDirect = false;
     this.roll = 0;
     this.zoom = 1;
     this._blur = 0;
