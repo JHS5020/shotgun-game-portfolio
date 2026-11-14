@@ -387,9 +387,15 @@ export const SFX = {
     demo: (s) => s.glassStab(),
     list: [
       {
-        name: '파일: 꽂기 2',
+        name: '파일: 꽂기 1만',
         fn() {
-          this._sample('glassStab2', { gain: 0.9 });
+          this._sample('glassStab1', { gain: 0.9, offset: 0.035 });
+        },
+      },
+      {
+        name: '파일: 꽂기 2만',
+        fn() {
+          this._sample('glassStab2', { gain: 0.9, offset: 0.052 });
         },
       },
       {
@@ -559,6 +565,12 @@ export function installSfxVariants(Sound) {
   Sound.prototype.loadSfxPick = function () {
     try {
       this.sfxPick = JSON.parse(localStorage.getItem('sfxPick2') || '{}') || {};
+      // (2026-11-14) 돋보기 꽂기 기본이 "두 파일 겹치기"로 바뀌어 예전에 고른 후보 번호는 한 번 지운다
+      if (!localStorage.getItem('stabBoth')) {
+        delete this.sfxPick.glassStab;
+        localStorage.setItem('stabBoth', '1');
+        localStorage.setItem('sfxPick2', JSON.stringify(this.sfxPick));
+      }
     } catch {
       this.sfxPick = {};
     }

@@ -113,6 +113,8 @@ export class Sound {
     this.bgmEl.preload = 'auto';
     this.bgmFade = ctx.createGain();
     ctx.createMediaElementSource(this.bgmEl).connect(this.bgmFade).connect(this.clubIn);
+    // '라운드별 자동': 한 곡이 끝나면 그 라운드 곡 중에서 다시 무작위로 (곡이 하나뿐이면 그 곡을 반복)
+    this.bgmEl.addEventListener('ended', () => this._nextAuto());
     this._visualBeat(124);
     this._applyTrack(true);
 
@@ -178,14 +180,30 @@ export class Sound {
     this._autoPick = null;
     this._applyTrack();
   }
+  _roundList() {
+    return TRACKS.filter((x) => x.round === Math.min(3, Math.max(1, this.round)));
+  }
   _curTrack() {
     const tr = TRACKS[this.track] ?? TRACKS[0];
     if (!tr.auto) return tr;
     if (!this._autoPick) {
-      const list = TRACKS.filter((x) => x.round === Math.min(3, Math.max(1, this.round)));
+      const list = this._roundList();
       this._autoPick = list[Math.floor(Math.random() * list.length)] ?? TRACKS[1];
     }
     return this._autoPick;
+  }
+  /** 자동 모드에서 곡이 끝남 → 같은 라운드 곡 중 방금 곡이 아닌 것을 무작위로 (곡이 하나면 처음부터 다시) */
+  _nextAuto() {
+    if (!TRACKS[this.track]?.auto) return;
+    const list = this._roundList();
+    const others = list.filter((x) => x !== this._autoPick);
+    if (!others.length) {
+      this.bgmEl.currentTime = 0;
+      this.bgmEl.play().catch(() => {});
+      return;
+    }
+    this._autoPick = others[Math.floor(Math.random() * others.length)];
+    this._applyTrack(true);
   }
   _applyTrack(first = false) {
     if (!this.bgmEl) return;
@@ -197,6 +215,8 @@ export class Sound {
     const vol = 10 ** ((tr.gain ?? 0) / 20);
     const fade = this.bgmFade.gain;
     fade.cancelScheduledValues(t);
+    // 곡 하나만 고르면 그 곡을 계속 반복, 자동이면 끝날 때 다음 곡을 고른다 (_nextAuto)
+    this.bgmEl.loop = !(TRACKS[this.track]?.auto && this._roundList().length > 1);
     const swap = () => {
       this.bgmEl.src = url;
       this.bgmEl.play().catch(() => {});
@@ -472,7 +492,10 @@ export class Sound {
   /** 깨진 돋보기를 테두리에 꽂는 소리 (2026-11-14 사용자): 찢어지는 나무가 아니라, 단단하게 가공된 나무에 마체테로 한 번 "턱!" 찍는 둔탁한 소리.
    *  짧은 날카로운 닿음 + 단단한 나무 몸통의 짧은 울림(낮은 두 음이 빠르게 죽음) + 아주 짧은 낮은 쿵 */
   glassStab() {
-    if (this._sample('glassStab1', { gain: 0.9 })) return;
+    // (2026-11-14 사용자) 꽂기 파일 두 개를 한 번에 겹쳐 낸다 — 둘 다 소리가 시작되는 곳부터 (앞 무음 건너뜀: 1번 0.035초, 2번 0.052초)
+    const a = this._sample('glassStab1', { gain: 0.8, offset: 0.035 });
+    const b = this._sample('glassStab2', { gain: 0.8, offset: 0.052 });
+    if (a || b) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 1.4, gain: 0.35, attack: 0.0005, decay: 0.012 }); // 날이 닿는 순간
       this._noiseAt(t, { type: 'lowpass', freq: 900, gain: 0.75, attack: 0.001, decay: 0.05 }); // 턱

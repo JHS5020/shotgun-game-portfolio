@@ -1,5 +1,6 @@
 // 자유 카메라 (테스트 모드 전용): 게임 연출과 상관없이 카메라를 직접 움직여 시점 각도를 찾는다.
 // W/A/S/D 이동, Space 위, C 아래, Shift 천천히, 마우스 드래그 = 시선 회전.
+// 휴대폰: 화면 왼쪽 아래 원(stick) = 이동, ▲▼ 버튼 = 위아래(vert), 🐢 = 천천히(slowLock), 화면을 손가락으로 끌기 = 시선 회전.
 // 켜져 있는 동안에도 게임은 그대로 돌아가고, 화면만 이 카메라로 본다.
 import * as THREE from 'three';
 
@@ -17,6 +18,9 @@ export class FreeCam {
     this.speed = 0.6; // 초당 m
     this.slow = 0.15; // Shift 누르고 있을 때
     this._ray = new THREE.Raycaster();
+    this.stick = { x: 0, y: 0 }; // 휴대폰 이동 원: x + 오른쪽, y + 아래(= 뒤로)
+    this.vert = 0; // 휴대폰 ▲(1) ▼(-1)
+    this.slowLock = false; // 휴대폰 🐢
 
     window.addEventListener('keydown', (e) => this._key(e, true));
     window.addEventListener('keyup', (e) => this._key(e, false));
@@ -32,12 +36,16 @@ export class FreeCam {
       const dy = e.clientY - this.drag.y;
       this.drag.x = e.clientX;
       this.drag.y = e.clientY;
-      const sens = 0.0035 * (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 0.3 : 1);
+      const sens = 0.0035 * (this._slow() ? 0.3 : 1);
       this.yaw -= dx * sens;
       this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.55, 1.55);
     });
-    window.addEventListener('pointerup', () => (this.drag = null));
-    window.addEventListener('pointercancel', () => (this.drag = null));
+    // 다른 손가락(이동 원 등)을 뗄 때 시선 끌기까지 끊기지 않게 같은 손가락만
+    const end = (e) => {
+      if (this.drag && e.pointerId === this.drag.id) this.drag = null;
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   }
 
   _key(e, down) {
@@ -65,6 +73,11 @@ export class FreeCam {
     this.active = false;
     this.keys.clear();
     this.drag = null;
+    this.stick = { x: 0, y: 0 };
+    this.vert = 0;
+  }
+  _slow() {
+    return this.slowLock || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
   }
 
   setDir(dir) {
@@ -84,7 +97,7 @@ export class FreeCam {
 
   update(dt) {
     const k = this.keys;
-    const sp = (k.has('ShiftLeft') || k.has('ShiftRight') ? this.slow : this.speed) * dt;
+    const sp = (this._slow() ? this.slow : this.speed) * dt;
     const fw = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); // 바닥과 나란한 앞
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     if (k.has('KeyW')) this.pos.addScaledVector(fw, sp);
@@ -93,6 +106,13 @@ export class FreeCam {
     if (k.has('KeyA')) this.pos.addScaledVector(right, -sp);
     if (k.has('Space')) this.pos.y += sp;
     if (k.has('KeyC')) this.pos.y -= sp;
+    // 휴대폰 이동 원 (가운데 조금은 무시) + ▲▼
+    const { x, y } = this.stick;
+    if (Math.hypot(x, y) > 0.12) {
+      this.pos.addScaledVector(fw, -y * sp);
+      this.pos.addScaledVector(right, x * sp);
+    }
+    if (this.vert) this.pos.y += this.vert * sp;
   }
 
   apply(camera) {

@@ -86,6 +86,10 @@ const hud = new Hud(document.getElementById('hud'), {
   onFreeCamGo: (name) => stage.freeCam.jumpTo(stage.view(name)),
   onFreeCamClear: (name) => freeCamClear(name),
   onFreeCamCopy: () => freeCamCopy(),
+  // 휴대폰 자유 카메라 조작
+  onFreeCamStick: (x, y) => (stage.freeCam.stick = { x, y }),
+  onFreeCamVert: (v) => (stage.freeCam.vert = v),
+  onFreeCamSlow: () => (stage.freeCam.slowLock = !stage.freeCam.slowLock),
 });
 // 음악 고르기 (시작 화면 오른쪽 위): 지난번 고른 곡을 기억한다. 기본은 1번
 {

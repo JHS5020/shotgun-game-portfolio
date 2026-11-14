@@ -10,7 +10,7 @@ const TEMPLATE = `
   </div>
   <div class="dev"></div>
   <div class="test-panel hidden">
-    <div class="test-head"><b>🧪 테스트 모드</b><button class="mini" data-act="test-reset" title="하던 연출을 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채운다">초기화</button></div>
+    <div class="test-head"><b>🧪 테스트</b><span class="test-head-btns"><button class="mini" data-act="test-fold">접기</button><button class="mini" data-act="test-reset" title="하던 연출을 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채운다">초기화</button></span></div>
     <div class="test-label">나 — 누르면 내가 바로 사용</div>
     <div class="test-items" data-side="player"></div>
     <div class="test-acts">
@@ -86,6 +86,15 @@ const TEMPLATE = `
   </div>
   </div>
   <div class="crosshair hidden"></div>
+  <div class="fc-pad">
+    <div class="fc-tip">왼쪽 원 = 이동 · 화면 끌기 = 둘러보기 · ▲▼ = 위아래 · 🐢 = 천천히</div>
+    <div class="fc-stick"><div class="fc-knob"></div></div>
+    <div class="fc-ud">
+      <button class="fc-hold" data-vert="1">▲</button>
+      <button class="fc-hold" data-vert="-1">▼</button>
+      <button data-act="fc-slow">🐢</button>
+    </div>
+  </div>
   <div class="title-card"></div>
   <div class="caption-wrap"><div class="caption"></div></div>
   <div class="say-wrap"><div class="say"></div></div>
@@ -108,6 +117,8 @@ const TEMPLATE = `
 `;
 
 const SPEEDS = [1, 1.5, 2];
+// 휴대폰 화면: 가로로 눕힌 휴대폰(높이가 낮음) 또는 세로 휴대폰(폭이 좁음). style.css 의 같은 조건과 맞춘다
+const PHONE_MQ = '(max-height: 520px), (max-width: 600px)';
 // 자유 카메라로 저장할 수 있는 시점 (이름은 stage.view() 의 이름)
 export const FREE_VIEWS = [
   ['base', '기본 시점'],
@@ -136,6 +147,76 @@ export class Hud {
     this.bannerCb = null;
     this.modalButtons = {};
     root.addEventListener('click', (ev) => this._onClick(ev));
+    this._wirePad();
+  }
+  /** 휴대폰 화면(가로로 눕혀도 높이가 낮음 / 세로로 좁음)인가 — 패널을 접어 두고 하나씩만 펼친다 */
+  get phone() {
+    return matchMedia(PHONE_MQ).matches;
+  }
+  /** 패널 접기/펼치기. which = 'test' | 'tune' | 'sfx'. 휴대폰에서는 하나를 펼치면 나머지는 접는다 */
+  fold(which, folded) {
+    const btn = this.$(`[data-act="${which}-fold"]`);
+    if (which === 'test') this.$('.test-panel').classList.toggle('folded', folded);
+    else this.$(`.${which}-body`).classList.toggle('hidden', folded);
+    if (btn) btn.textContent = folded ? '펼치기' : '접기';
+    if (!folded && this.phone) for (const w of ['test', 'tune', 'sfx']) if (w !== which) this.fold(w, true);
+  }
+  isFolded(which) {
+    return which === 'test' ? this.$('.test-panel').classList.contains('folded') : this.$(`.${which}-body`).classList.contains('hidden');
+  }
+  /** 자유 카메라 터치 조작 (휴대폰): 왼쪽 아래 원 = 이동, ▲▼ = 위아래 (누르고 있는 동안), 🐢 = 천천히 */
+  _wirePad() {
+    const base = this.$('.fc-stick');
+    const knob = this.$('.fc-knob');
+    let id = null;
+    let cx = 0;
+    let cy = 0;
+    const move = (e) => {
+      if (e.pointerId !== id) return;
+      const R = base.clientWidth * 0.38;
+      let dx = e.clientX - cx;
+      let dy = e.clientY - cy;
+      const d = Math.hypot(dx, dy);
+      if (d > R) {
+        dx *= R / d;
+        dy *= R / d;
+      }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      this.h.onFreeCamStick?.(dx / R, dy / R);
+    };
+    const end = (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      knob.style.transform = '';
+      this.h.onFreeCamStick?.(0, 0);
+    };
+    base.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      id = e.pointerId;
+      base.setPointerCapture?.(id);
+      const r = base.getBoundingClientRect();
+      cx = r.left + r.width / 2;
+      cy = r.top + r.height / 2;
+      move(e);
+    });
+    base.addEventListener('pointermove', move);
+    base.addEventListener('pointerup', end);
+    base.addEventListener('pointercancel', end);
+    for (const b of this.root.querySelectorAll('.fc-hold')) {
+      const v = Number(b.dataset.vert);
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        b.setPointerCapture?.(e.pointerId);
+        b.classList.add('on');
+        this.h.onFreeCamVert?.(v);
+      });
+      const up = () => {
+        b.classList.remove('on');
+        this.h.onFreeCamVert?.(0);
+      };
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointercancel', up);
+    }
   }
   /** 오른쪽 위 🎵 버튼 모양 (muted = 꺼짐) */
   setBgmIcon(muted) {
@@ -192,12 +273,16 @@ export class Hud {
       case 'sfx-play':
         this.h.onSfxPlay?.(el.dataset.key);
         break;
-      case 'sfx-fold': {
-        const b = this.$('.sfx-body');
-        b.classList.toggle('hidden');
-        el.textContent = b.classList.contains('hidden') ? '펼치기' : '접기';
+      case 'sfx-fold':
+      case 'tune-fold':
+      case 'test-fold': {
+        const w = el.dataset.act.split('-')[0];
+        this.fold(w, !this.isFolded(w));
         break;
       }
+      case 'fc-slow':
+        el.classList.toggle('on', !!this.h.onFreeCamSlow?.());
+        break;
       case 'sfx-copy': {
         const txt = this._sfxText();
         this.$('.sfx-out').textContent = txt;
@@ -218,12 +303,6 @@ export class Hud {
         const on = this.h.onPause?.();
         el.textContent = on ? '▶ 다시 움직이기' : '⏸ 정지 (모든 움직임 멈춤)';
         el.classList.toggle('on', !!on);
-        break;
-      }
-      case 'tune-fold': {
-        const b = this.$('.tune-body');
-        b.classList.toggle('hidden');
-        el.textContent = b.classList.contains('hidden') ? '펼치기' : '접기';
         break;
       }
       case 'tune-dec':
@@ -264,6 +343,14 @@ export class Hud {
         this.$('.fc-body').classList.toggle('hidden', !on);
         el.textContent = on ? '🎥 자유 카메라 끄기' : '🎥 자유 카메라 켜기';
         el.classList.toggle('on', on);
+        this.$('.test-panel').classList.toggle('fc-on', on);
+        this.$('.fc-pad').classList.toggle('on', on);
+        this.root.classList.toggle('fc-on', on);
+        // 휴대폰: 화면을 넓게 보도록 오른쪽 패널은 접는다
+        if (on && this.phone) {
+          this.fold('tune', true);
+          this.fold('sfx', true);
+        }
         this._crosshair();
         el.blur();
         this.h.onFreeCam?.(on);
@@ -331,6 +418,8 @@ export class Hud {
   showSfxPanel(on, defs, pick) {
     this.$('.right-col').classList.toggle('hidden', !on);
     if (!on) return;
+    // 휴대폰은 화면이 좁아서 🛠 조정은 접은 채로 시작 (필요할 때 펼치면 테스트 패널이 접힘)
+    if (this.phone) this.fold('tune', true);
     this.sfxDefs = defs;
     this.sfxPick = { ...pick };
     this._sfxRows();
