@@ -26,6 +26,17 @@ const TEMPLATE = `
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
+    <label class="wall-pick test-wall">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /></label>
+    <button class="mini fc-toggle" data-act="fc-toggle">🎥 자유 카메라 켜기</button>
+    <div class="fc-body hidden">
+      <div class="fc-help">W/A/S/D 이동 · Space 위 · C 아래<br />마우스 드래그 = 시선 · Shift = 천천히</div>
+      <label class="fc-check"><input type="checkbox" data-act="fc-cross" checked /> 십자선</label>
+      <div class="fc-now"></div>
+      <button class="mini fc-copy" data-act="fc-save">💾 지금 시점 저장</button>
+      <button class="mini fc-copy" data-act="fc-copy">📋 저장한 시점 복사</button>
+      <button class="mini fc-copy" data-act="fc-clear">🗑 저장한 시점 지우기</button>
+      <pre class="fc-saved"></pre>
+    </div>
     <div class="test-label">장면 고정 — 체크한 자세에서 멈춤</div>
     <div class="hold-list">
       <label><input type="checkbox" data-act="hold-toggle" data-hold="stab" /> 돋보기 꽂음</label>
@@ -42,16 +53,6 @@ const TEMPLATE = `
       <label><input type="checkbox" data-act="hold-toggle" data-hold="cuffMe" /> 내 수갑 시점</label>
     </div>
     <button class="mini" data-act="hold-release">▶ 계속</button>
-    <button class="mini fc-toggle" data-act="fc-toggle">🎥 자유 카메라 켜기</button>
-    <div class="fc-body hidden">
-      <div class="fc-help">W/A/S/D 이동 · Space 위 · C 아래<br />마우스 드래그 = 시선 · Shift = 천천히</div>
-      <label class="fc-check"><input type="checkbox" data-act="fc-cross" checked /> 십자선</label>
-      <div class="fc-now"></div>
-      <div class="fc-sub">지금 보는 각도를 저장 (💾) · 👁 = 그 시점으로 이동 · ↺ = 원래대로</div>
-      <div class="fc-views"></div>
-      <button class="mini fc-copy" data-act="fc-copy">📋 저장한 좌표 복사</button>
-      <pre class="fc-saved"></pre>
-    </div>
   </div>
   <div class="right-col hidden">
   <div class="tune-panel">
@@ -105,7 +106,10 @@ const TEMPLATE = `
   </div>
   <div class="layer modal-layer hidden"></div>
   <div class="layer start-layer hidden">
-    <label class="music-pick">🎵 음악 <select data-music></select></label>
+    <div class="music-pick">
+      <label>🎵 음악 <select data-music></select></label>
+      <label class="wall-pick" title="배경음악이 벽 너머에서 들리는 정도">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /></label>
+    </div>
     <div class="start-box">
       <h1>샷건 룰렛</h1>
       <p>지하 클럽 끝방. 테이블 하나, 총 한 자루.<br />살아서 나가려면 세 판을 버텨라.</p>
@@ -223,6 +227,17 @@ export class Hud {
     const b = this.$('.bgm-btn');
     b.classList.toggle('off', !!muted);
     b.textContent = muted ? '🔇' : '🎵';
+  }
+  /** 벽 너머 먹먹함 막대 (시작 화면·테스트 패널 두 곳, 같이 움직임). 바꾸면 onWall(0~100) */
+  setWall(v) {
+    const all = this.root.querySelectorAll('[data-wall]');
+    for (const el of all) {
+      el.value = String(v);
+      el.oninput = () => {
+        for (const o of all) if (o !== el) o.value = el.value;
+        this.h.onWall?.(Number(el.value));
+      };
+    }
   }
   /** 시작 화면의 음악 고르기: names = 곡 이름들, cur = 고른 번호. 바꾸면 onMusic(번호) */
   setMusicList(names, cur) {
@@ -352,6 +367,11 @@ export class Hud {
           this.fold('sfx', true);
         }
         this._crosshair();
+        // 켜면 자유 카메라 버튼·저장 버튼이 패널 위쪽에 보이게 스크롤
+        if (on) {
+          const p = this.$('.test-panel');
+          requestAnimationFrame(() => (p.scrollTop = el.offsetTop - 4));
+        }
         el.blur();
         this.h.onFreeCam?.(on);
         break;
@@ -360,15 +380,11 @@ export class Hud {
         this._crosshair();
         break;
       case 'fc-save':
-        this.h.onFreeCamSave?.(el.dataset.view);
-        el.blur();
-        break;
-      case 'fc-go':
-        this.h.onFreeCamGo?.(el.dataset.view);
+        this.h.onFreeCamSave?.();
         el.blur();
         break;
       case 'fc-clear':
-        this.h.onFreeCamClear?.(el.dataset.view);
+        this.h.onFreeCamClear?.();
         el.blur();
         break;
       case 'fc-copy':
@@ -491,16 +507,6 @@ export class Hud {
   _crosshair() {
     const on = !this.$('.fc-body').classList.contains('hidden') && this.$('[data-act="fc-cross"]').checked;
     this.$('.crosshair').classList.toggle('hidden', !on);
-  }
-  /** 시점 버튼 목록. saved = 저장해 둔 시점 이름들 */
-  freeCamViews(saved) {
-    this.$('.fc-views').innerHTML = FREE_VIEWS.map(
-      ([name, label]) => `<div class="fc-row ${saved.includes(name) ? 'saved' : ''}">
-        <button class="mini" data-act="fc-save" data-view="${name}">💾 ${label}</button>
-        <button class="mini" data-act="fc-go" data-view="${name}" title="이 시점으로 이동">👁</button>
-        <button class="mini" data-act="fc-clear" data-view="${name}" title="원래대로" ${saved.includes(name) ? '' : 'disabled'}>↺</button>
-      </div>`,
-    ).join('');
   }
   /** 지금 자유 카메라 위치 (계속 갱신) */
   freeCamNow(text) {

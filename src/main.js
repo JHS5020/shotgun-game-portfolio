@@ -7,7 +7,7 @@ import { Stage } from './scene/stage.js';
 import { SPEED, PAUSE, cancelAll, getEpoch } from './scene/anim.js';
 import { Sound, TRACKS } from './audio/sound.js';
 import { SFX } from './audio/sfxVariants.js';
-import { Hud, FREE_VIEWS } from './ui/hud.js';
+import { Hud } from './ui/hud.js';
 import { Director } from './director.js';
 import { ITEMS } from './engine/items.js';
 import { TuneCtl } from './ui/tuneCtl.js';
@@ -82,9 +82,9 @@ const hud = new Hud(document.getElementById('hud'), {
   onHold: (name, on) => director.setHold(name, on),
   onHoldRelease: () => director.releaseHold(),
   onFreeCam: (on) => freeCamToggle(on),
-  onFreeCamSave: (name) => freeCamSave(name),
-  onFreeCamGo: (name) => stage.freeCam.jumpTo(stage.view(name)),
-  onFreeCamClear: (name) => freeCamClear(name),
+  onFreeCamSave: () => freeCamSave(),
+  onFreeCamClear: () => freeCamClear(),
+  onWall: (v) => sound.setWall(v),
   onFreeCamCopy: () => freeCamCopy(),
   // 휴대폰 자유 카메라 조작
   onFreeCamStick: (x, y) => (stage.freeCam.stick = { x, y }),
@@ -103,6 +103,7 @@ const hud = new Hud(document.getElementById('hud'), {
 const director = new Director(stage, sound, hud);
 const tune = new TuneCtl(stage, hud, director);
 hud.setBgmIcon(sound.bgmMuted);
+hud.setWall(sound.wall);
 hud.showStart();
 
 function updateDev() {
@@ -410,6 +411,8 @@ const f3 = (n) => n.toFixed(3);
 const vec = (v) => `(${f3(v.x)}, ${f3(v.y)}, ${f3(v.z)})`;
 const viewText = (v) => `pos${vec(v.pos)} look${vec(v.look)}`;
 
+// (2026-11-14 사용자) 시점 이름별 저장·적용은 없앰 — 지금 보는 시점을 저장해 두고 복사해서 보내 주기만
+const fcSaved = [];
 function freeCamToggle(on) {
   const fc = stage.freeCam;
   clearInterval(fcTimer);
@@ -418,29 +421,22 @@ function freeCamToggle(on) {
     return;
   }
   fc.enable();
-  hud.freeCamViews(Object.keys(stage.viewOverrides));
   freeCamRefreshSaved();
-  fcTimer = setInterval(() => hud.freeCamNow(`지금\n${viewText(fc.currentView())}`), 120);
+  fcTimer = setInterval(() => hud.freeCamNow(`지금: ${viewText(fc.currentView())}`), 120);
 }
-function freeCamSave(name) {
-  stage.setViewOverride(name, stage.freeCam.currentView());
-  hud.freeCamViews(Object.keys(stage.viewOverrides));
+function freeCamSave() {
+  fcSaved.push(stage.freeCam.currentView());
   freeCamRefreshSaved();
-  const label = FREE_VIEWS.find(([n]) => n === name)?.[1] ?? name;
-  hud.caption(`🎥 [${label}] 시점 저장 — 게임에 바로 적용됨`, 'system');
+  hud.caption(`🎥 시점 ${fcSaved.length} 저장`, 'system');
 }
-function freeCamClear(name) {
-  stage.setViewOverride(name, null);
-  hud.freeCamViews(Object.keys(stage.viewOverrides));
+function freeCamClear() {
+  fcSaved.length = 0;
   freeCamRefreshSaved();
 }
 function freeCamSavedText() {
-  const names = FREE_VIEWS.filter(([n]) => stage.viewOverrides[n]);
-  if (!names.length) return '';
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const head = `[자유 카메라 시점] 화면 ${w}x${h} (${stage.portrait ? '세로' : '가로'})`;
-  return [head, ...names.map(([n, label]) => `${label} (${n}): ${viewText(stage.viewOverrides[n])}`)].join('\n');
+  if (!fcSaved.length) return '';
+  const head = `[자유 카메라 시점] 화면 ${window.innerWidth}x${window.innerHeight} (${stage.portrait ? '세로' : '가로'})`;
+  return [head, ...fcSaved.map((v, i) => `시점 ${i + 1}: ${viewText(v)}`)].join(String.fromCharCode(10));
 }
 function freeCamRefreshSaved() {
   hud.freeCamSaved(freeCamSavedText());

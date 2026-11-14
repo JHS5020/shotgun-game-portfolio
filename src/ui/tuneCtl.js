@@ -143,6 +143,11 @@ export class TuneCtl {
     ['뿌리 마디', '가운데 마디', '끝 마디'].forEach((n, i) =>
       rows.push({ id: `pose:fj${i}`, group: '검지만 따로 (도, 비우면 위 값대로)', label: n, value: fj ? (fj[i] * R2D).toFixed(0) : '', step: 2 }),
     );
+    // 손가락 뿌리 회전 (2026-11-14 사용자 요청)
+    F.forEach((n, i) => rows.push({ id: `pose:fy${i}`, group: '손가락 뿌리 옆으로 젖힘 (도, + 엄지 쪽)', label: n, value: ((P.fy?.[i] ?? 0) * R2D).toFixed(0), step: 2 }));
+    F.forEach((n, i) => rows.push({ id: `pose:fz${i}`, group: '손가락 뿌리 비틀기 (도)', label: n, value: ((P.fz?.[i] ?? 0) * R2D).toFixed(0), step: 2 }));
+    rows.push({ id: 'pose:ty', group: '엄지', label: '뿌리 옆으로 (도)', value: ((P.ty ?? 0) * R2D).toFixed(0), step: 2 });
+    rows.push({ id: 'pose:tz', group: '엄지', label: '뿌리 비틀기 (도)', value: ((P.tz ?? 0) * R2D).toFixed(0), step: 2 });
     rows.push({ id: 'pose:thumb0', group: '엄지', label: '첫 마디 굽힘 (뿌리 쪽)', value: (P.thumb0 ?? P.thumb * 0.5).toFixed(2), step: 0.02 });
     rows.push({ id: 'pose:thumb1', group: '엄지', label: '끝 마디 굽힘', value: (P.thumb1 ?? P.thumb * 0.9).toFixed(2), step: 0.02 });
     rows.push({ id: 'pose:thumbIn', group: '엄지', label: '손바닥 쪽으로 넘어옴', value: P.thumbIn.toFixed(2), step: 0.02 });
@@ -187,7 +192,13 @@ export class TuneCtl {
         const row = [...cur];
         row[i] = v / R2D;
         P.fj = [row, P.fj?.[1] ?? null, P.fj?.[2] ?? null, P.fj?.[3] ?? null];
-      } else P[key] = v;
+      } else if (key === 'fy0' || key === 'fy1' || key === 'fy2' || key === 'fy3' || key.startsWith('fz')) {
+        const arr = key.slice(0, 2);
+        const row = [...(P[arr] ?? [0, 0, 0, 0])];
+        row[Number(key[2])] = v / R2D;
+        P[arr] = row;
+      } else if (key === 'ty' || key === 'tz') P[key] = v / R2D;
+      else P[key] = v;
     } else if (sec === 'param') setTune(key, v);
   }
 

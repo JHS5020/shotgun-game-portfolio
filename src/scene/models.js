@@ -876,6 +876,8 @@ export function makeItem(id) {
 // 2026-11-13 사용자: 손가락·손바닥이 진짜로 접히는 손. 손 좌표: +Y = 손등, +Z = 손가락 방향, 손바닥은 -Y.
 // 손가락은 마디 3개(관절마다 +X 축으로 돌면 손바닥 쪽으로 굽음), 엄지는 마디 2개.
 // userData.setHand(이름 또는 {curl:[4], thumb, thumbIn, spread, ...}) / userData.hand = 지금 값
+//   fy / fz = 손가락마다 뿌리 회전 [검지, 중지, 약지, 새끼] (라디안) — fy 옆으로 젖힘(+ 엄지 쪽), fz 손가락 비틀기
+//   ty / tz = 엄지 뿌리 회전 (라디안) — ty 옆으로, tz 비틀기
 // 더 자세히 (2026-11-14, 테스트 [🛠 조정]에서 바꿀 수 있음):
 //   j = 손가락 마디별 굽는 비율 [뿌리, 가운데, 끝] (기본 [1.45, 1.7, 1.05] — curl 에 곱함)
 //   fj = 손가락마다 마디 각도를 직접 [[뿌리, 가운데, 끝] x 4] (라디안, 검지부터. null 이면 curl 로)
@@ -884,7 +886,8 @@ export const HAND_POSES = {
   relax: { curl: [0.32, 0.36, 0.4, 0.44], thumb: 0.25, thumbIn: 0.2, spread: 0.04 },
   // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
   // (2026-11-14 사용자 2차) 사람 손처럼: 뿌리 마디는 조금, 끝으로 갈수록 더 굽음. 엄지는 첫 마디를 펴고 끝 마디를 살짝 굽힘
-  idle: { curl: [0.3, 0.34, 0.38, 0.44], j: [0.9, 1.45, 1.25], thumb: 0.3, thumb0: 0.02, thumb1: 0.45, thumbIn: -0.05, spread: 0.2 },
+  // (2026-11-14 사용자가 [🛠 조정]으로 맞춤)
+  idle: { curl: [0.3, 0.34, 0.38, 0.44], j: [0.9, 1.45, 1.25], thumb: 0.3, thumb0: 0.1, thumb1: 0.9, thumbIn: -0.5, spread: 0.2 },
   flat: { curl: [0.05, 0.05, 0.05, 0.05], thumb: 0.05, thumbIn: 0, spread: 0.02 },
   open: { curl: [0.02, 0.02, 0.02, 0.02], thumb: 0, thumbIn: -0.25, spread: 0.16 },
   fist: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0 },
@@ -996,13 +999,13 @@ function makeGlove(thumbSide) {
       const fj = hand.fj?.[i];
       // 뿌리 마디는 덜, 가운데 마디가 가장 많이, 끝마디는 그 다음 (주먹이면 약 85·100·60도)
       for (let s = 0; s < 3; s++) f.joints[s].rotation.set(fj ? fj[s] : c * J[s], 0, 0);
-      f.base.rotation.y = f.side * hand.spread * (1 - c);
+      f.base.rotation.set(0, f.side * hand.spread * (1 - c) + thumbSide * (hand.fy?.[i] ?? 0), thumbSide * (hand.fz?.[i] ?? 0));
     });
     // 엄지: thumbIn 만큼 손바닥 쪽으로 넘어오고(안쪽으로 돎), thumb 만큼 마디가 굽음
     const ti = hand.thumbIn;
     const t0 = hand.thumb0 ?? hand.thumb * 0.5;
     const t1 = hand.thumb1 ?? hand.thumb * 0.9;
-    tBase.rotation.set(0.35 + ti * 0.55, thumbSide * (0.75 - ti * 0.95), thumbSide * -0.5 * ti);
+    tBase.rotation.set(0.35 + ti * 0.55, thumbSide * (0.75 - ti * 0.95 + (hand.ty ?? 0)), thumbSide * (-0.5 * ti + (hand.tz ?? 0)));
     tJoints[0].rotation.set(t0, -thumbSide * t0 * 0.7, 0);
     tJoints[1].rotation.set(t1, -thumbSide * t1 * 0.22, 0);
   };
@@ -1019,6 +1022,10 @@ function makeGlove(thumbSide) {
     hand.fj = src.fj;
     hand.thumb0 = src.thumb0;
     hand.thumb1 = src.thumb1;
+    hand.fy = src.fy;
+    hand.fz = src.fz;
+    hand.ty = src.ty;
+    hand.tz = src.tz;
     apply();
   };
   g.userData.applyHand = apply;
@@ -1187,7 +1194,8 @@ export function makeDealer() {
   // 2026-11-13: 참고 GIF 사진에 맞춤 — 얼굴 가운데는 테이블 면보다 약 37cm 위, 딜러 쪽 테이블 끝에서 약 20cm 뒤, 폭 약 39cm
   // 2026-11-14 사용자: 얼굴이 테이블에 너무 붙어 있다 → 조금 더 뒤로
   // (2026-11-14 GIF 맞춤) 딜러 시점에서 GIF 와 같은 크기·자리로 보이게 아주 살짝 낮춤
-  head.position.set(0, 1.175, -0.84);
+  // (2026-11-14 사용자가 [🛠 조정]으로 맞춤) 10cm 아래, 30cm 뒤로
+  head.position.set(0, 1.075, -1.14);
   head.scale.setScalar(0.87);
   root.add(head);
 
@@ -1212,9 +1220,16 @@ export function makeDealer() {
     const X = new THREE.Vector3().crossVectors(Yb, Z);
     return new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Yb, Z));
   };
+  // (2026-11-14 사용자가 [🛠 조정]으로 오른손을 맞춤: 손 자기 축으로 (5, -20, -30)도 더 돌림) → 왼손은 좌우 대칭으로 같이
+  const restTurn = (side) => {
+    const D = Math.PI / 180;
+    const q = new THREE.Quaternion().setFromEuler(restRot(side));
+    q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(5 * D, 20 * D * side, 30 * D * side)));
+    return new THREE.Euler().setFromQuaternion(q);
+  };
   const gloveRest = {
-    r: { pos: new THREE.Vector3(-0.165, 0.9, -0.83), rot: restRot(-1) },
-    l: { pos: new THREE.Vector3(0.165, 0.9, -0.83), rot: restRot(1) },
+    r: { pos: new THREE.Vector3(-0.165, 0.9, -0.83), rot: restTurn(-1) },
+    l: { pos: new THREE.Vector3(0.165, 0.9, -0.83), rot: restTurn(1) },
   };
 
   for (const k of ['r', 'l']) {

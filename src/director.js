@@ -181,7 +181,7 @@ export class Director {
     await Promise.all([st.look('strip', 650), wait(150).then(() => st.clearShells(400))]);
     await st.table.flipStrip(types, {
       onWhirr: () => this.sound.whirr(),
-      onClack: () => this.sound.mechClack(),
+      onClack: () => this.sound.clack(),
       // 1라운드에서만 딜러가 말로 설명한다 (참고 GIF). 그 뒤로는 탄 막대만 보고 판단
       hold: () => (this.round === 1 && known ? this.say(`실탄 ${e.live}발. 공포탄 ${e.blank}발.`, 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
     });
@@ -1656,7 +1656,7 @@ export class Director {
         const uf = Math.min(1, Math.max(0, (t - 0.35) / 0.3));
         if (uf > 0 && !clacked) {
           clacked = true;
-          s.mechClack();
+          s.bladeTick(); // (2026-11-14 사용자) 내 톱은 파일 말고 간단한 "틱"
         }
         blade.rotation.z = -Math.PI * (1 - ease.out(uf));
       }, ease.linear);
@@ -1780,7 +1780,9 @@ export class Director {
       // 시점 (2026-11-14 사용자 2차): 박기 전까지는 내 시점이 그대로. 박는 순간 총 위(펌프 뒤)에 낮게 붙는데,
       // 처음부터 긋는 길 전체(박는 곳 ~ 그어 지나가는 곳)가 한 화면에 담기게 — 긋는 동안 옆으로 따라가지 않는다
       const mid = -(LEN - SIDE) / 2 + SIDE / 2; // 긋는 길의 가운데 (side 방향)
-      const camA = { pos: C.clone().addScaledVector(gd, -0.24).addScaledVector(side, mid * 0.6).add(V(0, 0.1, 0)), look: C.clone().addScaledVector(gd, 0.16).addScaledVector(side, mid).add(V(0, 0.03, 0)) };
+      void mid;
+      // (2026-11-14 사용자 3차) 박는 순간의 시점 = 사용자가 자유 카메라로 맞춘 좌표 (화면 852x343 가로)
+      const camA = { pos: V(-0.14, 1.011, 0.085), look: V(0.037, 0.825, -0.162) };
 
       // 1) 박을 자리 위로 손을 옮기며 동시에 날을 펼친다 (한 곡선 0.7초). 손은 위로 볼록하게, 끝에서 감속.
       //    (2026-11-14 사용자 2차) 작용·반작용처럼 날 끝이 오른쪽으로 조금 더 갔다가 → 기다리는 동안 슬며시 되돌아와 조준
@@ -2187,16 +2189,19 @@ export class Director {
     if (mine) {
       // (2026-11-14 사용자 2차) 삼키면 → 딜러를 보는 시선으로 → 홱 꺾임(전보다 작게). 이때는 흔들림·내 움직임 모두 멈춤 →
       // 약 2초 그대로 → 성공이면 고개가 천천히 돌아오고 바로 라이프 +2 / 실패면 즉시 검은 화면 → 제세동기
-      await st.cameraTo(st.view('sit'), 450, ease.inOut);
+      // (2026-11-14 사용자 3차) 딜러 시선으로 더 빠르게 올라감 → 약 2초 그대로 → 그때 화면이 홱 (방향을 반대로: 왼쪽) → 기다림 → 결과.
+      //  성공이면 돌아오는 것도 조금 더 빠르게
+      st.follow(null);
+      await st.cameraTo(st.view('sit'), 260, ease.out);
       const sway0 = st.idleSway;
       st.idleSway = 0;
-      st.follow(null);
+      await wait(TUNE.pillPre);
       this.sound.neckCreak();
-      await st.rollTo(-THREE.MathUtils.degToRad(TUNE.pillTilt), 45);
+      await st.rollTo(THREE.MathUtils.degToRad(TUNE.pillTilt), 45);
       await wait(TUNE.pillWait);
       if (e.success) {
         this.hud.caption('💊 몸이 가벼워진다', 'heal');
-        await st.rollTo(0, 1100);
+        await st.rollTo(0, 850);
         st.idleSway = sway0;
       } else {
         // 실패: 꺾인 화면 그대로 즉시 음소거 + 검은 화면 → 제세동기로 깨어남 → 라이프 -1 (damage 에서)
@@ -2664,15 +2669,11 @@ export class Director {
   async dealerThink(game) {
     const st = this.stage;
     this.home = 'sit';
+    // (2026-11-14 사용자 3차) 예전엔 생각하는 척 총(0.65초) → 자기 아이템(0.5초) → 나 순서로 고개를 돌려서,
+    // 행동 직전에 딜러가 엉뚱한 곳을 잠깐 보는 것처럼 보였다 → 고개는 돌리지 않고 나를 본 채 잠깐 뜸만 들인다
+    void game;
     await st.look('sit', 500);
-    st.gazeAt(st.gun.position);
-    await wait(650);
-    const own = game.items.dealer.findIndex(Boolean);
-    if (own >= 0) {
-      st.gazeAt(slotPos('dealer', own));
-      await wait(500);
-    }
     st.gazeAtPlayer();
-    await wait(350);
+    await wait(1100);
   }
 }

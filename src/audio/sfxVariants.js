@@ -65,6 +65,17 @@ function bar(snd, t, F0, g, dec = 1) {
  * list = 후보들 [{ name, fn(...원래 인자) }] — fn 의 this 는 Sound
  */
 export const SFX = {
+  // 총소리: 0 = 파일을 뭉개고 음을 빠르게 떨어뜨려 짧게 (sound.js SHOT_STYLES 와 같은 순서). 맞았을 때 끊기는 소리도 같은 방식
+  shot: {
+    label: '🔫 총소리',
+    demo: (s) => s.shot(),
+    list: ['파일 그대로', '뭉개기만', '음 떨어뜨리기만 (짧게)'].map((name) => ({
+      name,
+      fn() {
+        this._shotFile(this._shotOpts?.() ?? {});
+      },
+    })),
+  },
   sawStroke: {
     label: '🪚 내 톱질',
     demo(s) {

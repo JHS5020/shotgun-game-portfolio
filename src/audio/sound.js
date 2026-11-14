@@ -5,8 +5,9 @@
 import { installSfxVariants } from './sfxVariants.js';
 
 const MOODS = {
-  normal: { freq: 1000, gain: 0.55, tc: 0.5 }, // (2026-11-14) 곡 파일로 바꾸며 벽 먹먹함을 조금 줄임 (750 → 1000)
-  tension: { freq: 220, gain: 0.22, tc: 0.4 },
+  // (2026-11-14 사용자 2차) "완전히 벽 바깥에서 들리는" 먹먹함 — normal 의 freq 는 설정(벽 너머 먹먹함, wallHz)으로 정한다
+  normal: { freq: 420, gain: 0.6, tc: 0.5, wall: true },
+  tension: { freq: 220, gain: 0.22, tc: 0.4, wall: 0.55 },
   adrenaline: { freq: 14000, gain: 0.95, tc: 0.12 },
   silent: { freq: 140, gain: 0.04, tc: 0.25 },
 };
@@ -36,14 +37,24 @@ const SAMPLES = {
   canOpen: 'can_open',
   gulp: 'gulp',
 };
-// 꿀꺽 파일 안의 꿀꺽 한 번씩 [시작, 끝](초) — 부를 때마다 다음 것을 낸다
+// 꿀꺽 파일 안의 꿀꺽 한 번씩 [시작, 끝(초), 크기] — 부를 때마다 다음 것을 낸다.
+// (2026-11-14) 맨 앞 꿀꺽은 아주 작아서(알약 먹을 때 안 들림) 빼고, 나머지는 크기를 맞춤
 const GULPS = [
-  [0.0, 0.36],
-  [1.0, 1.32],
-  [1.8, 2.12],
-  [2.42, 2.95],
-  [3.48, 3.86],
+  [1.0, 1.32, 2.0],
+  [1.8, 2.12, 1.0],
+  [3.48, 3.86, 1.9],
+  [2.42, 2.95, 2.6],
 ];
+// 총소리 방식 (0 = 기본). 효과음 고르기 패널에서 번호를 바꾸면 맞았을 때(shotCut)도 같은 방식
+export const SHOT_STYLES = [
+  { name: '뭉개고 음 빠르게 떨어뜨림 (짧게)', crush: true, drop: true },
+  { name: '파일 그대로', crush: false, drop: false },
+  { name: '뭉개기만', crush: true, drop: false },
+  { name: '음 떨어뜨리기만 (짧게)', crush: false, drop: true },
+];
+// 벽 너머 먹먹함 설정 0~100 → 벽이 통과시키는 높이(Hz). 100 = 아주 먹먹(200Hz), 0 = 거의 그대로(3000Hz)
+export const WALL_DEFAULT = 72;
+export const wallHz = (v) => 3000 * (200 / 3000) ** (Math.max(0, Math.min(100, v)) / 100);
 
 export class Sound {
   constructor() {
@@ -55,8 +66,11 @@ export class Sound {
     this.bgmMuted = false;
     this.samples = {};
     this.gulpI = 0;
+    this.wall = WALL_DEFAULT;
     try {
       this.bgmMuted = localStorage.getItem('bgmMuted') === '1';
+      const w = localStorage.getItem('bgmWall');
+      if (w != null && !Number.isNaN(Number(w))) this.wall = Number(w);
     } catch {}
     this.loadSfxPick(); // 효과음 후보 고른 번호 (sfxVariants.js)
   }
@@ -97,8 +111,13 @@ export class Sound {
     this.clubGain = ctx.createGain();
     this.bgmMute = ctx.createGain();
     this.bgmMute.gain.value = this.bgmMuted ? 0 : 1;
+    // 벽은 두 겹(같은 높이 lowpass 둘)이라 높은 소리가 더 가파르게 깎인다 — 벽 바깥에서 들리는 느낌
+    this.clubFilter2 = ctx.createBiquadFilter();
+    this.clubFilter2.type = 'lowpass';
+    this.clubFilter2.Q.value = 0.6;
     this.clubIn.connect(this.clubFilter);
-    this.clubFilter.connect(this.clubGain);
+    this.clubFilter.connect(this.clubFilter2);
+    this.clubFilter2.connect(this.clubGain);
     this.clubGain.connect(this.bgmMute);
     this.bgmMute.connect(this.master);
 
@@ -138,7 +157,7 @@ export class Sound {
   }
 
   /** 효과음 파일 재생. 파일이 아직 없으면 false (→ 합성음으로). offset/dur = 파일 안 구간(초), out = 연결할 곳 */
-  _sample(key, { gain = 1, offset = 0, dur, rate = 1, at = 0, out } = {}) {
+  _sample(key, { gain = 1, offset = 0, dur, rate = 1, at = 0, out, fade = 0.03 } = {}) {
     const b = this.samples[key];
     if (!b || !this.ctx) return false;
     const t = this.ctx.currentTime + at;
@@ -150,7 +169,7 @@ export class Sound {
     src.connect(g).connect(out ?? this.sfx);
     if (dur != null) {
       // 구간 끝에서 아주 짧게 줄여 "딱" 소리가 안 나게
-      g.gain.setValueAtTime(gain, t + Math.max(0, dur / rate - 0.03));
+      g.gain.setValueAtTime(gain, t + Math.max(0, dur / rate - fade));
       g.gain.linearRampToValueAtTime(0, t + dur / rate);
       src.start(t, offset, dur + 0.01);
     } else src.start(t, offset);
@@ -162,8 +181,20 @@ export class Sound {
     if (!this.ctx) return;
     const m = MOODS[mood];
     const t = this.ctx.currentTime;
-    this.clubFilter.frequency.setTargetAtTime(m.freq, t, m.tc);
+    const w = wallHz(this.wall);
+    const f = m.wall === true ? w : m.wall ? Math.min(m.freq, w * m.wall) : m.freq;
+    this.clubFilter.frequency.setTargetAtTime(f, t, m.tc);
+    this.clubFilter2.frequency.setTargetAtTime(Math.min(f * 1.15, 20000), t, m.tc);
     this.clubGain.gain.setTargetAtTime(m.gain, t, m.tc);
+  }
+
+  /** 벽 너머 먹먹함 (0~100) — 설정 막대 */
+  setWall(v) {
+    this.wall = Math.max(0, Math.min(100, Number(v) || 0));
+    try {
+      localStorage.setItem('bgmWall', String(this.wall));
+    } catch {}
+    if (this.ctx) this.setMood(this.mood);
   }
 
   // ───────── BGM ─────────
@@ -303,8 +334,53 @@ export class Sound {
   }
 
   // ───────── 효과음 ─────────
+  /** (2026-11-14 사용자) 총소리 파일을 그대로 틀지 않고 뭉개서: 살짝 찌그러뜨리고(포화) 높은 소리를 깎은 뒤,
+   *  재생 속도를 아주 빠르게 낮추며(음이 툭 떨어짐) 짧게 끝낸다. 파일이 없으면 false */
+  _shotFile({ out, crush = true, drop = true, gain = 1.1 } = {}) {
+    const b = this.samples.shot;
+    if (!b || !this.ctx) return false;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    if (drop) {
+      src.playbackRate.setValueAtTime(1, t);
+      src.playbackRate.exponentialRampToValueAtTime(0.42, t + 0.32);
+    }
+    let node = src;
+    if (crush) {
+      const ws = ctx.createWaveShaper();
+      const n = 1024;
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i / (n - 1)) * 2 - 1;
+        curve[i] = Math.tanh(x * 3.2) / Math.tanh(3.2);
+      }
+      ws.curve = curve;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3400, t);
+      lp.frequency.exponentialRampToValueAtTime(900, t + 0.4);
+      lp.Q.value = 0.5;
+      node.connect(ws).connect(lp);
+      node = lp;
+    }
+    const g = ctx.createGain();
+    const end = drop ? 0.55 : 1.0;
+    g.gain.setValueAtTime(gain * (crush ? 0.8 : 1), t);
+    g.gain.setValueAtTime(gain * (crush ? 0.8 : 1), t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.001, t + end);
+    node.connect(g).connect(out ?? this.sfx);
+    src.start(t);
+    src.stop(t + end + 0.05);
+    return true;
+  }
+  /** 총소리 방식 — 효과음 고르기 패널의 '총소리' 번호 (0 = 뭉개고 음 떨어뜨림) */
+  _shotOpts() {
+    return SHOT_STYLES[this.sfxPick?.shot ?? 0] ?? SHOT_STYLES[0];
+  }
   shot() {
-    if (this._sample('shot', { gain: 1.1 })) return;
+    if (this._shotFile(this._shotOpts())) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09 });
       this._noiseAt(t, { type: 'lowpass', freq: 4000, freqEnd: 200, gain: 1.4, attack: 0.002, decay: 0.7 });
@@ -363,7 +439,8 @@ export class Sound {
     });
   }
   glass() {
-    if (this._sample('glassBreak', { gain: 0.9 })) return;
+    // (2026-11-14 사용자) 테이블에 깨질 때 유리 소리를 짧게 — 0.42초에서 끝냄
+    if (this._sample('glassBreak', { gain: 0.9, dur: 0.42, fade: 0.16 })) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'highpass', freq: 3500, gain: 0.8, attack: 0.001, decay: 0.35 });
       for (let i = 0; i < 7; i++) {
@@ -402,7 +479,7 @@ export class Sound {
     cut.gain.setValueAtTime(1, t + sec);
     cut.gain.linearRampToValueAtTime(0, t + sec + 0.004);
     cut.connect(this.sfx);
-    if (this._sample('shot', { gain: 1.1, out: cut })) return;
+    if (this._shotFile({ ...this._shotOpts(), out: cut })) return;
     this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09, out: cut });
     this._noiseAt(t, { type: 'lowpass', freq: 4000, freqEnd: 200, gain: 1.4, attack: 0.002, decay: 0.7, out: cut });
     this._toneTo(cut, t, { freq: 90, freqEnd: 30, gain: 1, attack: 0.002, decay: 0.6 });
@@ -481,8 +558,8 @@ export class Sound {
   }
   gulp() {
     // 꿀꺽: 파일 안의 꿀꺽을 하나씩 돌아가며
-    const [a, b] = GULPS[this.gulpI++ % GULPS.length];
-    if (this._sample('gulp', { gain: 1, offset: a, dur: b - a })) return;
+    const [a, b, g] = GULPS[this.gulpI++ % GULPS.length];
+    if (this._sample('gulp', { gain: g, offset: a, dur: b - a })) return;
     this._play((t) => {
       this._toneAt(t, { freq: 220, freqEnd: 110, gain: 0.35, attack: 0.01, decay: 0.12 });
       this._toneAt(t + 0.25, { freq: 200, freqEnd: 100, gain: 0.3, attack: 0.01, decay: 0.12 });
@@ -493,8 +570,9 @@ export class Sound {
    *  짧은 날카로운 닿음 + 단단한 나무 몸통의 짧은 울림(낮은 두 음이 빠르게 죽음) + 아주 짧은 낮은 쿵 */
   glassStab() {
     // (2026-11-14 사용자) 꽂기 파일 두 개를 한 번에 겹쳐 낸다 — 둘 다 소리가 시작되는 곳부터 (앞 무음 건너뜀: 1번 0.035초, 2번 0.052초)
-    const a = this._sample('glassStab1', { gain: 0.8, offset: 0.035 });
-    const b = this._sample('glassStab2', { gain: 0.8, offset: 0.052 });
+    // (2차) 뒤에 이어지는 유리 파편 소리는 짧게 끊는다
+    const a = this._sample('glassStab1', { gain: 0.8, offset: 0.035, dur: 0.22, fade: 0.1 });
+    const b = this._sample('glassStab2', { gain: 0.8, offset: 0.052, dur: 0.26, fade: 0.12 });
     if (a || b) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 2600, q: 1.4, gain: 0.35, attack: 0.0005, decay: 0.012 }); // 날이 닿는 순간
@@ -560,47 +638,70 @@ export class Sound {
     });
   }
   mechClack() {
-    // 톱 날 펼침 (2026-11-14 사용자가 고른 파일)
+    // 딜러 톱 날 펼침 (2026-11-14 사용자가 고른 파일)
     if (this._sample('bladeOpen', { gain: 0.9 })) return;
+    this.clack();
+  }
+  /** 내 톱 날 펼침 (2026-11-14 사용자 2차): 파일 말고 간단하게 "틱" */
+  bladeTick() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 3600, q: 2.5, gain: 0.45, attack: 0.0005, decay: 0.014 });
+      this._toneAt(t, { type: 'triangle', freq: 2100, gain: 0.07, attack: 0.0005, decay: 0.018 });
+    });
+  }
+  /** 짧은 기계 딸깍 (탄 막대가 뒤집힐 때 등) */
+  clack() {
     this._play((t) => {
       this._noiseAt(t, { type: 'bandpass', freq: 1400, q: 3, gain: 0.5, attack: 0.001, decay: 0.06 });
       this._toneAt(t, { type: 'square', freq: 260, gain: 0.08, attack: 0.001, decay: 0.05 });
     });
   }
-  /** 톱질 한 번 — (2026-11-14 사용자) 원래 소리를 더 얇게, 지지직(톱니 걸림 떨림)은 빼고 담백하게 쇠 사각사각만.
-   *  매끈하게 커졌다 줄어드는 잡음이 높은 좁은 대역(쇠 긁힘)과 얇은 쇠 울림 두 개를 지난다 */
+  /** 톱질 한 번 — (2026-11-14 사용자 2차) 다시 "쇠파이프를 자르는" 느낌: 톱니가 쇠를 긁는 거친 잡음이
+   *  쇠파이프의 고유 울림(좁은 대역 1 : 2.76 : 5.4 : 8.93)을 때려 운다. 톱니 걸림은 부드러운 떨림(지지직 없이) */
   sawStroke(dur = 0.15, pull = false) {
     this._play((t) => {
       const ctx = this.ctx;
       const src = ctx.createBufferSource();
       src.buffer = this.noise;
+      // 톱니가 하나씩 걸리는 떨림 (사인파라 지지직거리지 않음)
+      const trem = ctx.createGain();
+      trem.gain.value = 0.6;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(pull ? 62 : 78, t);
+      lfo.frequency.linearRampToValueAtTime(pull ? 72 : 66, t + dur);
+      const lg = ctx.createGain();
+      lg.gain.value = 0.35;
+      lfo.connect(lg).connect(trem.gain);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(pull ? 0.8 : 1, t + dur * 0.3);
+      g.gain.linearRampToValueAtTime(pull ? 0.85 : 1, t + dur * 0.3);
       g.gain.linearRampToValueAtTime(0.0001, t + dur);
-      src.connect(g);
-      // ① 쇠 긁는 사각 (얇게: 높은 대역)
+      src.connect(trem).connect(g);
+      // ① 쇠를 긁는 거친 사각 (미는 쪽은 조금 높게)
       const scrape = ctx.createBiquadFilter();
       scrape.type = 'bandpass';
-      scrape.frequency.setValueAtTime(pull ? 4200 : 4800, t);
-      scrape.frequency.linearRampToValueAtTime(pull ? 4600 : 4300, t + dur);
-      scrape.Q.value = 2.2;
+      scrape.frequency.setValueAtTime(pull ? 2300 : 2900, t);
+      scrape.frequency.linearRampToValueAtTime(pull ? 2700 : 2400, t + dur);
+      scrape.Q.value = 1.4;
       const sg = ctx.createGain();
-      sg.gain.value = 0.3;
+      sg.gain.value = 0.26;
       g.connect(scrape).connect(sg).connect(this.sfx);
-      // ② 얇은 쇠 울림 (높은 두 음만, 약하게)
-      const F0 = 2400 * (0.99 + Math.random() * 0.02);
-      for (const [mul, a] of [[1, 0.5], [1.9, 0.3]]) {
+      // ② 쇠파이프 울림: 좁은 대역들이 긁힘에 맞아 운다 (손을 떼도 아주 잠깐 이어짐)
+      const F0 = 930 * (0.99 + Math.random() * 0.02);
+      for (const [mul, a] of [[1, 0.9], [2.76, 1.0], [5.4, 0.65], [8.93, 0.3]]) {
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
         bp.frequency.value = F0 * mul;
-        bp.Q.value = 30;
+        bp.Q.value = 34;
         const bg = ctx.createGain();
-        bg.gain.value = a;
+        bg.gain.value = a * 1.35;
         g.connect(bp).connect(bg).connect(this.sfx);
       }
       src.start(t, Math.random());
       src.stop(t + dur + 0.05);
+      lfo.start(t);
+      lfo.stop(t + dur + 0.05);
     });
   }
   /** 딜러가 톱으로 총열을 한 번에 그어 벨 때: 슥 + 챙 (쇠가 잘리는 날카로운 소리) */
