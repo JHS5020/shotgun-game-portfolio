@@ -136,9 +136,11 @@ export class Stage {
   constructor(container) {
     this.container = container;
     const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // (28차 휴대폰 성능) 터치 화면(휴대폰·태블릿)은 픽셀 밀도를 1.5배까지만, 그림자는 가벼운 방식으로
+    this.lowPower = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lowPower ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = this.lowPower ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
@@ -794,7 +796,7 @@ export class Stage {
     d.head.position.y = this.headBase.y + Math.sin(t * 1.9) * 0.01 + this.headDrop; // (2026-11-14 사용자) 둥둥 조금 더 빠르게
     for (const k of ['r', 'l']) {
       // 머리와 같은 박자로 (한 몸처럼). 테이블 테두리를 잡고 있는 동안은 둥둥 없이 (테두리를 뚫지 않게)
-      d.gloves[k].userData.inner.position.y = this.handPose[k] === 'relax' ? 0 : Math.sin(t * 1.9 - 0.35 + (k === 'r' ? 0 : 0.25)) * 0.007;
+      d.gloves[k].userData.inner.position.y = (this.handPose[k] === 'relax' || this.handPose[k] === 'edge') ? 0 : Math.sin(t * 1.9 - 0.35 + (k === 'r' ? 0 : 0.25)) * 0.007;
     }
     if (this.gazeOn) {
       this._dummy.position.copy(d.head.position);
@@ -2756,7 +2758,7 @@ export class Stage {
     d.setOpacity(0);
     const gl = d.gloves;
     // 1) 두 손이 어둠 속에서 동시에 나와 테이블 끝(딜러 쪽 테두리)을 잡는다.
-    // (2026-11-15 사용자 [🛠 조정]) 손 모양 'relax' + 쉬는 손을 자기 X 축으로 -86도 돌린 방향 → 손바닥이 테두리 바깥 옆면에 붙고 손가락이 테두리 위를 감싼다.
+    // (28차 사용자) 손 모양 'edge' — 손바닥이 테두리 윗면에 얹히고 손가락이 펠트 쪽으로 굽어 내려앉는다 (_edgeGrip).
     // 테두리를 잡은 동안은 이 손, 다 나타나 테이블에서 뗄 때는 평소 손(idle)으로 바뀌며 제자리로
     const edge = this._edgeGrip();
     const from = {
@@ -2769,7 +2771,7 @@ export class Stage {
       q0[s] = q1[s].clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 0.5));
       gl[s].position.copy(from[s]);
       gl[s].quaternion.copy(q0[s]);
-      this.handPose[s] = 'relax';
+      this.handPose[s] = 'edge';
     }
     // 테두리 위로 넘어와서(살짝 높게) 손가락을 걸치며 내려앉는다 — 테두리를 뚫지 않게 위에서 내려온다
     await animate(
@@ -2815,7 +2817,7 @@ export class Stage {
         this.headDrop = drop0 * (1 - k);
         d.setPartOpacity('head', Math.min(1, k * 1.3));
         // 몸을 끌어올리느라 손이 테이블을 살짝 누른다
-        for (const s of ['r', 'l']) gl[s].position.y = edge[s].pos.y - Math.sin(k * Math.PI) * 0.004;
+        for (const s of ['r', 'l']) gl[s].position.y = edge[s].pos.y - Math.sin(k * Math.PI) * 0.001;
       },
       ease.out,
     );
@@ -2869,36 +2871,62 @@ export class Stage {
       g.position.z = this._drawerHome.z - g.userData.OUT * g.userData.open;
     }, easing);
   }
-  /** 테이블 딜러 쪽 테두리를 잡은 두 손의 자리·방향 (손 모양 'relax' 일 때 손가락이 테두리 위에 걸치게 상자 크기로 맞춘다) */
+  /**
+   * 테이블 딜러 쪽 테두리를 잡은 두 손의 자리·방향.
+   * (28차 사용자) 테이블 윗부분을 잡는 느낌: 손등이 위, 손바닥은 테두리 윗면에 얹히고 손가락은 테두리 안쪽 끝을 넘어 펠트 쪽으로 굽어 내려앉는다.
+   * 손 모델의 모든 꼭짓점을 테이블 면(테두리 윗면·펠트)과 비교해, 어느 손가락도 테이블을 뚫지 않게 높이를 맞춘다
+   */
   _edgeGrip() {
     const d = this.dealer.userData;
-    const D = Math.PI / 180;
     const out = {};
+    const v = new THREE.Vector3();
+    const surf = (p) => {
+      if (Math.abs(p.x) > HALF_W + RIM_W) return null;
+      if (p.z >= FAR_Z) return TABLE_Y;
+      if (p.z >= FAR_Z - RIM_W) return RIM_TOP;
+      return null;
+    };
     for (const k of ['r', 'l']) {
       const g = d.gloves[k];
       const inner = g.userData.inner;
-      const rest = d.gloveRest[k];
-      const quat = new THREE.Quaternion().setFromEuler(rest.rot).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -86 * D));
-      // 잠깐 그 모양·방향으로 두고 크기 상자를 잰다
+      const sx = k === 'r' ? -1 : 1;
+      // 손가락 방향: 내 쪽(+z)으로, 조금 가운데로 모이며 살짝 아래로
+      const Zf = V(-sx * 0.2, -0.1, 1).normalize();
+      const Xa = new THREE.Vector3().crossVectors(UP, Zf).normalize();
+      const Ya = new THREE.Vector3().crossVectors(Zf, Xa).normalize();
+      const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(Xa, Ya, Zf));
+      // 잠깐 그 모양·방향으로 두고 잰다
       const p0 = g.position.clone();
       const q0 = g.quaternion.clone();
       const iy = inner.position.y;
       const h0 = inner.userData.hand;
-      inner.userData.setHand(HAND_POSES.relax);
+      inner.userData.setHand(HAND_POSES.edge);
       inner.position.y = 0;
-      g.position.set(0, 0, 0);
+      g.position.set(sx * 0.2, RIM_TOP + 0.1, 0);
       g.quaternion.copy(quat);
       g.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g);
-      const o = g.getWorldPosition(new THREE.Vector3());
+      // 손목 쪽 끝이 테이블 바깥 끝보다 3cm 뒤 → 손바닥이 테두리 위에 얹힘
+      g.position.z += FAR_Z - RIM_W - 0.03 - box.min.z;
+      g.updateMatrixWorld(true);
+      let need = -Infinity;
+      g.traverse((o) => {
+        if (!o.isMesh || !o.visible || !o.geometry?.attributes?.position) return;
+        const pa = o.geometry.attributes.position;
+        for (let i = 0; i < pa.count; i++) {
+          v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld);
+          const s = surf(v);
+          if (s !== null) need = Math.max(need, s - v.y);
+        }
+      });
+      const pos = g.position.clone();
+      if (Number.isFinite(need)) pos.y += need + 0.0012; // 가장 낮은 곳이 테이블에 닿을락 말락
       g.position.copy(p0);
       g.quaternion.copy(q0);
       inner.position.y = iy;
       if (h0) inner.userData.setHand(h0);
       g.updateMatrixWorld(true);
-      const sx = k === 'r' ? -1 : 1;
-      // 손가락 윗면이 테두리 윗면보다 손가락 굵기만큼 위, 손끝은 테두리 안쪽 끝(펠트 쪽) 바로 앞
-      out[k] = { pos: V(sx * 0.2, RIM_TOP + 0.017 - (box.max.y - o.y), FAR_Z - 0.004 - (box.max.z - o.z)), quat };
+      out[k] = { pos, quat };
     }
     return out;
   }

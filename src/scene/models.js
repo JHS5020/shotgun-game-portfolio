@@ -467,7 +467,8 @@ function makeSaw() {
   // 접힌 각: 곧은 날이 휜 손잡이의 현을 따라 들어간다 (끝은 갈고리 속)
   const closedAngle = Math.atan2(-0.036, -(HL - 0.02));
   blade.rotation.z = closedAngle; // 처음에는 접혀 있다
-  g.userData = { restRot: [-Math.PI / 2, 0, 0], restY: 0.009, slotScale: 0.7, length: L, blade, openAngle: 0, closedAngle };
+  g.userData = { restRot: [-Math.PI / 2, 0, 0], restY: 0.009, slotScale: 0.9, // (28차 사용자) 톱을 더 크게 (0.7 → 0.9)
+  length: L, blade, openAngle: 0, closedAngle };
   return g;
 }
 
@@ -991,6 +992,8 @@ export const HEAD_SHAPE = { w: 1, h: 1, d: 1 };
 export const HAND_POSES = {
   // (2026-11-15 사용자가 [🛠 조정]으로 맞춤) 딜러가 다시 나타날 때 테이블 테두리를 잡는 손
   relax: { curl: [0.7, 0.78, 0.74, 0.72], thumb: 0.25, thumbIn: 0.2, spread: 0.04, ty: 0.419, thumb0: 0.18, thumb1: 1.68 },
+  // (28차 사용자) 테이블 윗면을 잡는 손: 손바닥은 테두리 위, 손가락은 테두리 안쪽 끝을 넘어 펠트 쪽으로 살짝 굽어 내려앉음
+  edge: { curl: [0.36, 0.38, 0.4, 0.42], j: [0.9, 1.3, 1.0], thumb: 0.3, thumbIn: 0.15, spread: 0.07, thumb0: 0.25, thumb1: 0.7 },
   // (2026-11-15 사용자) 수갑에 묶인 두 손: 거의 주먹으로 접힘 (위에서 덮어 쥠·주먹 값을 바꿔도 이 손은 그대로)
   cuffed: { curl: [0.86, 0.88, 0.9, 0.92], thumb: 0.6, thumbIn: 0.8, spread: 0, ty: 0.6, thumb0: 0.45, thumb1: 1.2 },
   // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
