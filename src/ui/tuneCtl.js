@@ -94,18 +94,18 @@ export class TuneCtl {
     const p = o?.p ?? new THREE.Vector3();
     const r = o?.r ?? new THREE.Euler();
     this.hud.tuneRows('obj', [
-      { id: 'obj:px', label: '좌우 X (+ 내 기준 오른쪽)', value: f3(p.x), step: 0.002 },
-      { id: 'obj:py', label: '위아래 Y (+ 위)', value: f3(p.y), step: 0.002 },
-      { id: 'obj:pz', label: '앞뒤 Z (+ 내 쪽)', value: f3(p.z), step: 0.002 },
-      { id: 'obj:rx', label: '회전 X (도, 물건 자기 축)', value: (r.x * R2D).toFixed(1), step: 1 },
-      { id: 'obj:ry', label: '회전 Y (도)', value: (r.y * R2D).toFixed(1), step: 1 },
-      { id: 'obj:rz', label: '회전 Z (도)', value: (r.z * R2D).toFixed(1), step: 1 },
+      { id: 'obj:px', label: '좌우 X (+ 내 기준 오른쪽)', value: f3(p.x), step: 0.002, min: -0.3, max: 0.3 },
+      { id: 'obj:py', label: '위아래 Y (+ 위)', value: f3(p.y), step: 0.002, min: -0.3, max: 0.3 },
+      { id: 'obj:pz', label: '앞뒤 Z (+ 내 쪽)', value: f3(p.z), step: 0.002, min: -0.3, max: 0.3 },
+      { id: 'obj:rx', label: '회전 X (도, 물건 자기 축)', value: (r.x * R2D).toFixed(1), step: 1, min: -180, max: 180 },
+      { id: 'obj:ry', label: '회전 Y (도)', value: (r.y * R2D).toFixed(1), step: 1, min: -180, max: 180 },
+      { id: 'obj:rz', label: '회전 Z (도)', value: (r.z * R2D).toFixed(1), step: 1, min: -180, max: 180 },
       // (2026-11-14 사용자 24차) 딜러 머리만: 위아래·양옆·앞뒤로 늘리기
       ...(this.objs[this.sel]?.obj === this.st.dealer.userData.head
         ? [
-            { id: 'head:w', group: '머리 크기 (1 = 그대로)', label: '양옆으로 늘림', value: HEAD_SHAPE.w.toFixed(2), step: 0.02 },
-            { id: 'head:h', group: '머리 크기 (1 = 그대로)', label: '위아래로 늘림', value: HEAD_SHAPE.h.toFixed(2), step: 0.02 },
-            { id: 'head:d', group: '머리 크기 (1 = 그대로)', label: '앞뒤로 늘림', value: HEAD_SHAPE.d.toFixed(2), step: 0.02 },
+            { id: 'head:w', group: '머리 크기 (1 = 그대로)', label: '양옆으로 늘림', value: HEAD_SHAPE.w.toFixed(2), step: 0.02, min: 0.4, max: 2 },
+            { id: 'head:h', group: '머리 크기 (1 = 그대로)', label: '위아래로 늘림', value: HEAD_SHAPE.h.toFixed(2), step: 0.02, min: 0.4, max: 2 },
+            { id: 'head:d', group: '머리 크기 (1 = 그대로)', label: '앞뒤로 늘림', value: HEAD_SHAPE.d.toFixed(2), step: 0.02, min: 0.4, max: 2 },
           ]
         : []),
     ]);
@@ -148,20 +148,20 @@ export class TuneCtl {
     const fj = P.fj?.[0];
     const F = ['검지', '중지', '약지', '새끼'];
     const rows = [];
-    F.forEach((n, i) => rows.push({ id: `pose:curl${i}`, group: '손가락 굽힘 (0 = 폄, 1 = 다 접음)', label: n, value: P.curl[i].toFixed(2), step: 0.02 }));
-    ['뿌리 마디', '가운데 마디', '끝 마디'].forEach((n, i) => rows.push({ id: `pose:j${i}`, group: '마디별 굽는 비율 (네 손가락 공통)', label: n, value: J[i].toFixed(2), step: 0.05 }));
+    F.forEach((n, i) => rows.push({ id: `pose:curl${i}`, group: '손가락 굽힘 (0 = 폄, 1 = 다 접음)', label: n, value: P.curl[i].toFixed(2), step: 0.02, min: -0.5, max: 1.5 }));
+    ['뿌리 마디', '가운데 마디', '끝 마디'].forEach((n, i) => rows.push({ id: `pose:j${i}`, group: '마디별 굽는 비율 (네 손가락 공통)', label: n, value: J[i].toFixed(2), step: 0.05, min: 0, max: 3 }));
     ['뿌리 마디', '가운데 마디', '끝 마디'].forEach((n, i) =>
-      rows.push({ id: `pose:fj${i}`, group: '검지만 따로 (도, 비우면 위 값대로)', label: n, value: fj ? (fj[i] * R2D).toFixed(0) : '', step: 2 }),
+      rows.push({ id: `pose:fj${i}`, group: '검지만 따로 (도, 비우면 위 값대로)', label: n, value: fj ? (fj[i] * R2D).toFixed(0) : '', step: 2, min: -90, max: 150 }),
     );
     // 손가락 뿌리 회전 (2026-11-14 사용자 요청)
-    F.forEach((n, i) => rows.push({ id: `pose:fy${i}`, group: '손가락 뿌리 옆으로 젖힘 (도, + 엄지 쪽)', label: n, value: ((P.fy?.[i] ?? 0) * R2D).toFixed(0), step: 2 }));
-    F.forEach((n, i) => rows.push({ id: `pose:fz${i}`, group: '손가락 뿌리 비틀기 (도)', label: n, value: ((P.fz?.[i] ?? 0) * R2D).toFixed(0), step: 2 }));
-    rows.push({ id: 'pose:ty', group: '엄지', label: '뿌리 옆으로 (도)', value: ((P.ty ?? 0) * R2D).toFixed(0), step: 2 });
-    rows.push({ id: 'pose:tz', group: '엄지', label: '뿌리 비틀기 (도)', value: ((P.tz ?? 0) * R2D).toFixed(0), step: 2 });
-    rows.push({ id: 'pose:thumb0', group: '엄지', label: '첫 마디 굽힘 (뿌리 쪽)', value: (P.thumb0 ?? P.thumb * 0.5).toFixed(2), step: 0.02 });
-    rows.push({ id: 'pose:thumb1', group: '엄지', label: '끝 마디 굽힘', value: (P.thumb1 ?? P.thumb * 0.9).toFixed(2), step: 0.02 });
-    rows.push({ id: 'pose:thumbIn', group: '엄지', label: '손바닥 쪽으로 넘어옴', value: P.thumbIn.toFixed(2), step: 0.02 });
-    rows.push({ id: 'pose:spread', group: '손가락 사이 벌림', label: '벌림', value: (P.spread ?? 0).toFixed(2), step: 0.01 });
+    F.forEach((n, i) => rows.push({ id: `pose:fy${i}`, group: '손가락 뿌리 옆으로 젖힘 (도, + 엄지 쪽)', label: n, value: ((P.fy?.[i] ?? 0) * R2D).toFixed(0), step: 2, min: -90, max: 90 }));
+    F.forEach((n, i) => rows.push({ id: `pose:fz${i}`, group: '손가락 뿌리 비틀기 (도)', label: n, value: ((P.fz?.[i] ?? 0) * R2D).toFixed(0), step: 2, min: -90, max: 90 }));
+    rows.push({ id: 'pose:ty', group: '엄지', label: '뿌리 옆으로 (도)', value: ((P.ty ?? 0) * R2D).toFixed(0), step: 2, min: -120, max: 120 });
+    rows.push({ id: 'pose:tz', group: '엄지', label: '뿌리 비틀기 (도)', value: ((P.tz ?? 0) * R2D).toFixed(0), step: 2, min: -120, max: 120 });
+    rows.push({ id: 'pose:thumb0', group: '엄지', label: '첫 마디 굽힘 (뿌리 쪽)', value: (P.thumb0 ?? P.thumb * 0.5).toFixed(2), step: 0.02, min: -0.5, max: 2 });
+    rows.push({ id: 'pose:thumb1', group: '엄지', label: '끝 마디 굽힘', value: (P.thumb1 ?? P.thumb * 0.9).toFixed(2), step: 0.02, min: -0.5, max: 2 });
+    rows.push({ id: 'pose:thumbIn', group: '엄지', label: '손바닥 쪽으로 넘어옴', value: P.thumbIn.toFixed(2), step: 0.02, min: -1.5, max: 1.5 });
+    rows.push({ id: 'pose:spread', group: '손가락 사이 벌림', label: '벌림', value: (P.spread ?? 0).toFixed(2), step: 0.01, min: -0.5, max: 1 });
     this.hud.tuneRows('pose', rows);
   }
   showPose(on) {
@@ -174,7 +174,7 @@ export class TuneCtl {
   _paramUi() {
     this.hud.tuneRows(
       'param',
-      TUNE_DEFS.map(([k, g, label, , step]) => ({ id: `param:${k}`, group: g, label, value: TUNE[k], step })),
+      TUNE_DEFS.map(([k, g, label, , step, min, max]) => ({ id: `param:${k}`, group: g, label, value: TUNE[k], step, min, max })),
     );
   }
 

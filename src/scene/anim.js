@@ -22,6 +22,8 @@ export const ease = {
   linear: (t) => t,
   inOut: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
   out: (t) => 1 - Math.pow(1 - t, 3),
+  // 딜러 손: 출발은 빠르고 도착할 때쯤 느려짐
+  glove: (t) => 1 - Math.pow(1 - t, 2.2),
   in: (t) => t * t * t,
   back: (t) => {
     const c1 = 1.70158;
@@ -85,6 +87,8 @@ export function moveTo(obj, { pos, quat, rot, scale }, ms, easing = ease.inOut) 
   // 손목은 이동보다 조금 먼저 돌아간다 (사람 손처럼). 아주 짧은 움직임(펀치 등)은 그대로 직선
   const arc = obj.userData?.arc && pos && ms >= 150 ? Math.min(obj.userData.arc, p0.distanceTo(pos) * 0.3) : 0;
   const lead = obj.userData?.arc ? 1.25 : 1;
+  // (2026-11-15 사용자) 딜러 손은 출발할 때 빠르고 도착할 때쯤 느려진다
+  if (obj.userData?.isGlove && easing === ease.inOut) easing = ease.glove;
   return animate(
     ms,
     (k, t) => {

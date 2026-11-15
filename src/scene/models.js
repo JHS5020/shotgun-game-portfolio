@@ -379,62 +379,95 @@ if (uDis < 0.999) {
 }
 
 function makeSaw() {
-  // 접이식 톱 (사용자 사진 참고): 붉은 손잡이 + 검은 고무 그립, 끝이 갈고리처럼 살짝 휜다.
-  // 날 길이는 손잡이와 거의 같고(접으면 손잡이에 쏙 들어간다), 톱니는 펼쳤을 때 날의 아래쪽(-y) 가장자리.
-  // blade 는 경첩(원점)을 축으로 z 회전: 0 = 펼침, -PI = 접힘 (예전과 반대 방향으로 펼쳐진다)
+  // 접이식 톱 (2026-11-15 사용자 사진 `스샷모음/아이템/톱*` 참고): 반달처럼 휜 붉은 손잡이(아래쪽 절반은 검은 고무 그립·홈),
+  // 끝은 갈고리처럼 말리고 구멍이 뚫림. 경첩에 볼트·잠금 쇠. 날은 예전보다 길고, 끝으로 갈수록 좁아진다.
+  // 접으면 곧은 날이 휜 손잡이의 현(줄)을 따라 들어가서 날 끝은 갈고리 속에 숨고, 손잡이 안쪽(오목한 쪽)으로 날 가운데만 살짝 보인다.
+  // blade 는 경첩(원점)을 축으로 z 회전: 0 = 펼침, closedAngle = 접힘. 톱니는 펼쳤을 때 날의 아래쪽(-y) 가장자리
   const g = new THREE.Group();
-  const red = M(0xc8321e, { roughness: 0.5 });
-  const black = M(0x161618, { roughness: 0.75 });
-  const steel = M(0xc3c6cc, { metalness: 0.9, roughness: 0.28 });
-  // 손잡이: 경첩에서 -x 로 뻗고, 끝은 아래로 휘어 갈고리
+  const red = M(0xc42c1c, { roughness: 0.48 }, 'paint');
+  const black = M(0x151517, { roughness: 0.8 }, 'rubber');
+  const steel = M(0xc6c9cf, { metalness: 0.9, roughness: 0.26 }, 'metal');
+  const dark = M(0x2a2a2c, { metalness: 0.6, roughness: 0.4 }, 'metal');
+  // 손잡이 (경첩에서 -x 로, 위로 볼록하게 휘며 내려가 끝이 아래로 말린 갈고리)
+  const HL = 0.17; // 손잡이 길이
   const hs = new THREE.Shape();
-  hs.moveTo(0.014, 0.012);
-  hs.quadraticCurveTo(-0.06, 0.012, -0.112, 0.004);
-  hs.quadraticCurveTo(-0.128, 0.0, -0.134, -0.012);
-  hs.lineTo(-0.138, -0.026);
-  hs.quadraticCurveTo(-0.13, -0.032, -0.121, -0.022);
-  hs.quadraticCurveTo(-0.07, -0.016, 0.004, -0.014);
-  hs.quadraticCurveTo(0.016, -0.008, 0.014, 0.012);
+  hs.moveTo(0.015, 0.012);
+  hs.quadraticCurveTo(-0.085, 0.026, -HL + 0.012, -0.022); // 바깥(볼록한) 쪽
+  hs.quadraticCurveTo(-HL - 0.004, -0.032, -HL + 0.001, -0.05); // 끝이 둥글게
+  hs.quadraticCurveTo(-HL + 0.012, -0.061, -HL + 0.026, -0.052); // 갈고리 아래
+  hs.quadraticCurveTo(-HL + 0.03, -0.044, -HL + 0.024, -0.038); // 갈고리 안쪽으로 살짝 말림
+  hs.quadraticCurveTo(-0.08, -0.016, 0.004, -0.013); // 안쪽(오목한) 쪽
+  hs.quadraticCurveTo(0.018, -0.008, 0.015, 0.012);
+  // 끝 구멍
+  const hole = new THREE.Path();
+  hole.absellipse(-HL + 0.011, -0.04, 0.0045, 0.0065, 0, Math.PI * 2, true);
+  hs.holes.push(hole);
   const handle = mesh(
-    new THREE.ExtrudeGeometry(hs, { depth: 0.012, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 2, curveSegments: 10 }),
+    new THREE.ExtrudeGeometry(hs, { depth: 0.013, bevelEnabled: true, bevelSize: 0.0025, bevelThickness: 0.0025, bevelSegments: 3, curveSegments: 14 }),
     red,
     0,
     0,
-    -0.006,
+    -0.0065,
   );
   g.add(handle);
-  // 검은 고무 그립 (양쪽 면) + 미끄럼 방지 홈
+  // 검은 고무 그립: 손잡이 아래쪽 절반(갈고리 쪽)을 양쪽에서 감싼다
   const gs = new THREE.Shape();
-  gs.moveTo(-0.03, -0.001);
-  gs.quadraticCurveTo(-0.075, 0.0, -0.112, -0.004);
-  gs.lineTo(-0.124, -0.02);
-  gs.quadraticCurveTo(-0.08, -0.018, -0.03, -0.0165);
+  gs.moveTo(-0.05, 0.007);
+  gs.quadraticCurveTo(-0.1, 0.008, -HL + 0.014, -0.02);
+  gs.quadraticCurveTo(-HL + 0.0, -0.032, -HL + 0.004, -0.046);
+  gs.quadraticCurveTo(-HL + 0.014, -0.054, -HL + 0.024, -0.046);
+  gs.quadraticCurveTo(-0.1, -0.02, -0.05, -0.0145);
   gs.closePath();
-  g.add(mesh(new THREE.ExtrudeGeometry(gs, { depth: 0.0172, bevelEnabled: false, curveSegments: 8 }), black, 0, 0, -0.0086));
-  for (let i = 0; i < 6; i++) g.add(mesh(new THREE.BoxGeometry(0.0025, 0.011, 0.0178), red, -0.04 - i * 0.013, -0.0095, 0));
-  // 경첩 볼트
-  g.add(mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.02, 12), steel, 0, 0, 0).rotateX(Math.PI / 2));
-  // 날: 손잡이와 거의 같은 길이, 끝으로 갈수록 좁아지며 톱니 쪽으로 살짝 휜다
+  const gh = new THREE.Path();
+  gh.absellipse(-HL + 0.011, -0.04, 0.0058, 0.0078, 0, Math.PI * 2, true);
+  gs.holes.push(gh);
+  g.add(mesh(new THREE.ExtrudeGeometry(gs, { depth: 0.0186, bevelEnabled: true, bevelSize: 0.001, bevelThickness: 0.001, bevelSegments: 1, curveSegments: 10 }), black, 0, 0, -0.0093));
+  // 그립의 가로 홈
+  for (let i = 0; i < 7; i++) {
+    const x = -0.058 - i * 0.012;
+    const yc = 0.007 - 0.13 * ((x + 0.05) / -0.12) ** 2 * 0.2 - 0.008;
+    g.add(mesh(new THREE.BoxGeometry(0.0022, 0.016, 0.0196), M(0x29292b, { roughness: 0.9 }), x, yc - 0.004 - i * 0.0018, 0).rotateZ(0.12 + i * 0.03));
+  }
+  // 손잡이 위쪽 결 (홈 두 줄) — 경첩 쪽 붉은 부분
+  for (const s of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.04, 0.0012, 0.0008), M(0x8e1d12, { roughness: 0.6 }), -0.03, 0.004, s * 0.0091));
+  // 경첩 볼트 + 와셔
+  g.add(mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.0205, 14), steel, 0, 0, 0).rotateX(Math.PI / 2));
+  for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.0012, 6), dark, 0, 0, s * 0.0106).rotateX(Math.PI / 2));
+  // 잠금 쇠 (경첩 옆 위쪽에 튀어나온 얇은 쇠 고리)
+  const lk = new THREE.Shape();
+  lk.moveTo(-0.004, 0.011);
+  lk.lineTo(-0.032, 0.014);
+  lk.lineTo(-0.04, 0.02);
+  lk.lineTo(-0.036, 0.022);
+  lk.lineTo(-0.027, 0.017);
+  lk.lineTo(-0.002, 0.016);
+  lk.closePath();
+  g.add(mesh(new THREE.ExtrudeGeometry(lk, { depth: 0.0016, bevelEnabled: false }), steel, 0, 0, 0.0074));
+  // 날: 길어짐. 뿌리는 넓고 끝으로 좁아지며 톱니 쪽으로 살짝 휜다
   const blade = new THREE.Group();
-  const L = 0.122;
+  const L = 0.15;
   const shape = new THREE.Shape();
-  const teeth = 15;
-  // 2026-11-12: 톱니는 펼쳤을 때 아래쪽(-y, 손잡이 갈고리 쪽) 가장자리, 등은 위
-  const top = (x) => -(0.011 - (0.004 * x) / L + 0.006 * (x / L) ** 2); // 톱니 쪽 가장자리 (-y)
-  const bot = (x) => -(-0.011 + (0.009 * x) / L + 0.004 * (x / L) ** 2); // 등 (+y)
-  shape.moveTo(0, bot(0));
-  for (let i = 1; i <= 10; i++) shape.lineTo((L * i) / 10, bot((L * i) / 10));
-  shape.lineTo(L + 0.004, (top(L) + bot(L)) / 2 + 0.002);
+  const teeth = 19;
+  const edge = (x) => -(0.0115 - (0.004 * x) / L + 0.006 * (x / L) ** 2); // 톱니 쪽 가장자리 (-y)
+  const back = (x) => 0.0115 - (0.0095 * x) / L - 0.004 * (x / L) ** 2; // 등 (+y)
+  shape.moveTo(-0.004, back(0));
+  for (let i = 1; i <= 12; i++) shape.lineTo((L * i) / 12, back((L * i) / 12));
+  shape.lineTo(L + 0.004, (edge(L) + back(L)) / 2 + 0.002);
   for (let i = teeth; i >= 0; i--) {
     const x = (L * i) / teeth;
-    shape.lineTo(x, top(x));
-    if (i > 0) shape.lineTo(x - L / teeth / 2, top(x) - 0.0055);
+    shape.lineTo(x, edge(x));
+    if (i > 0) shape.lineTo(x - L / teeth / 2, edge(x) - 0.005);
   }
+  shape.lineTo(-0.004, edge(0));
   shape.closePath();
   blade.add(mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.0014, bevelEnabled: false }), steel, 0, 0, -0.0007));
+  // 날 등의 얇은 홈 줄 (반짝임)
+  blade.add(mesh(new THREE.BoxGeometry(L * 0.7, 0.0012, 0.0016), M(0x8f9399, { metalness: 0.9, roughness: 0.3 }), L * 0.42, 0.004, 0));
   g.add(blade);
-  blade.rotation.z = -Math.PI; // 처음에는 접혀 손잡이 속에 들어가 있다
-  g.userData = { restRot: [-Math.PI / 2, 0, 0], restY: 0.009, slotScale: 0.82, length: L, blade, openAngle: 0, closedAngle: -Math.PI };
+  // 접힌 각: 곧은 날이 휜 손잡이의 현을 따라 들어간다 (끝은 갈고리 속)
+  const closedAngle = Math.atan2(-0.036, -(HL - 0.02));
+  blade.rotation.z = closedAngle; // 처음에는 접혀 있다
+  g.userData = { restRot: [-Math.PI / 2, 0, 0], restY: 0.009, slotScale: 0.7, length: L, blade, openAngle: 0, closedAngle };
   return g;
 }
 
@@ -784,11 +817,12 @@ function makeAdrenaline() {
   // 아래: 구불구불한 가시가 잔뜩
   const spikes = new THREE.Group();
   const spikeMat = M(0xb0b0b8, { metalness: 0.95, roughness: 0.2 });
-  const N = 26;
+  // (2026-11-15 사용자) 핵심 가시 6개만 남김
+  const N = 6;
   for (let i = 0; i < N; i++) {
     const a = i * 2.39996; // 해바라기 배치로 고르게
     const r = 0.0105 * Math.sqrt((i + 0.5) / N);
-    const len = 0.026 + Math.random() * 0.02;
+    const len = 0.03 + Math.random() * 0.016;
     const w = 0.004 + Math.random() * 0.004;
     const pts = [];
     for (let j = 0; j <= 6; j++) {
@@ -796,7 +830,7 @@ function makeAdrenaline() {
       const ph = a + t * 5 + Math.random() * 0.3;
       pts.push(new THREE.Vector3(Math.cos(a) * r * (1 + t * 0.6) + Math.cos(ph) * w * t, -0.035 - len * t, Math.sin(a) * r * (1 + t * 0.6) + Math.sin(ph) * w * t));
     }
-    spikes.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.0008, 4), spikeMat));
+    spikes.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.001, 5), spikeMat));
   }
   g.add(spikes);
   // 뚜껑 (가시를 덮는다)
@@ -919,14 +953,16 @@ export const HAND_POSES = {
   // (2026-11-14 사용자 2차) 사람 손처럼: 뿌리 마디는 조금, 끝으로 갈수록 더 굽음. 엄지는 첫 마디를 펴고 끝 마디를 살짝 굽힘
   // (2026-11-14 사용자가 [🛠 조정]으로 맞춤)
   // (2026-11-14 사용자가 [🛠 조정]으로 다시 맞춤 — 24차)
+  // (2026-11-15 사용자가 [🛠 조정]으로 다시 맞춤 — 25차)
   idle: {
-    curl: [0.3, 0.34, 0.38, 0.44], j: [0.9, 1.45, 1.25], thumb: 0.3, thumb0: 0.32, thumb1: 1.12, thumbIn: -0.48, spread: 0.39,
-    ty: 0.489, tz: -0.908, fz: [0, 0.035, 0, 0.035], fy: [0.035, 0, 0, 0], fj: [[0.244, 0.435, 0.375], null, null, null],
+    curl: [0.34, 0.34, 0.38, 0.44], j: [1, 1.35, 1.25], thumb: 0.3, thumb0: 0.32, thumb1: 1.12, thumbIn: -0.48, spread: 0.43,
+    ty: 0.524, tz: -0.419, fz: [-0.419, 0.035, 0, 0.035], fy: [0.07, -0.105, -0.07, 0], fj: [[0.314, 0.435, 0.375], null, null, null],
   },
   flat: { curl: [0.05, 0.05, 0.05, 0.05], thumb: 0.05, thumbIn: 0, spread: 0.02 },
   open: { curl: [0.02, 0.02, 0.02, 0.02], thumb: 0, thumbIn: -0.25, spread: 0.16 },
   // (2026-11-14 사용자 24차) 세워진 텀블러를 잡으러 가는 손: 평소보다 적당히 더 펴고 엄지를 벌림
-  reach: { curl: [0.16, 0.18, 0.2, 0.24], j: [0.8, 1.3, 1.1], thumb: 0.15, thumb0: 0.05, thumb1: 0.3, thumbIn: -0.35, spread: 0.3 },
+  // (2026-11-15 사용자가 [🛠 조정]으로 맞춤)
+  reach: { curl: [0.16, 0.18, 0.2, 0.24], j: [0.8, 1.3, 1.1], thumb: 0.15, thumb0: 0.29, thumb1: 0.3, thumbIn: -0.35, spread: 0.14, ty: -0.175, tz: -0.524 },
   // (2026-11-14 사용자가 [🛠 조정]으로 맞춤 — 24차)
   fist: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0, fy: [0, 0, 0, 0], ty: 1.292, tz: -0.105, thumb0: 0.66, thumb1: 1.59 },
   // 손잡이·펌프처럼 굵은 막대를 감싸 쥠 (주먹보다 덜 접힘)
@@ -1263,15 +1299,20 @@ export function makeDealer() {
     const D = Math.PI / 180;
     const q = new THREE.Quaternion().setFromEuler(restRot(side));
     q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(5 * D, 20 * D * side, 30 * D * side)));
+    // (2026-11-15 사용자 [🛠 조정]) 왼손을 자기 축으로 (12, 14, 9)도 더 돌림 → 오른손은 왼손 기준 좌우 대칭
+    q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(12 * D, 14 * D * side, 9 * D * side)));
     return new THREE.Euler().setFromQuaternion(q);
   };
+  // (2026-11-15 사용자) 두 손 모두 11.6cm 뒤로
   const gloveRest = {
-    r: { pos: new THREE.Vector3(-0.165, 0.9, -0.83), rot: restTurn(-1) },
-    l: { pos: new THREE.Vector3(0.165, 0.9, -0.83), rot: restTurn(1) },
+    r: { pos: new THREE.Vector3(-0.165, 0.9, -0.946), rot: restTurn(-1) },
+    l: { pos: new THREE.Vector3(0.165, 0.9, -0.946), rot: restTurn(1) },
   };
 
   for (const k of ['r', 'l']) {
-    gloves[k].userData.arc = 0.05; // 손은 곡선으로 움직인다 (anim.moveTo)
+    // (2026-11-15 사용자) 손이 곡선을 그리지 않고 거의 직선으로, 출발은 빠르고 도착할 때 느려지게 (anim.moveTo)
+    gloves[k].userData.arc = 0.01;
+    gloves[k].userData.isGlove = true;
     gloves[k].position.copy(gloveRest[k].pos);
     gloves[k].rotation.copy(gloveRest[k].rot);
     root.add(gloves[k]);

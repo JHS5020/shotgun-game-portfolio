@@ -5,6 +5,44 @@
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+/**
+ * (2026-11-15 사용자) 합성 총소리 — 산탄총 한 발: 아주 짧은 탁(초고음 잡음) + 폭발 몸통(넓은 잡음이 빠르게 어두워짐)
+ * + 가슴을 치는 저음(사인, 높이 고정에 가깝게 짧게) + 방 울림 꼬리(어두운 잡음이 길게, 반사 몇 번).
+ * style 마다 비율·길이만 다르다. out = 보낼 곳(없으면 효과음 버스)
+ */
+const SHOT_SYNTH = {
+  heavy: { crack: 0.9, body: 1.5, bodyF: 3600, bodyEnd: 160, bodyDec: 0.45, thump: 1.25, thumpF: 68, thumpDec: 0.42, tail: 0.5, tailDec: 1.1, tailF: 700, refl: 3 },
+  crack: { crack: 1.6, body: 1.0, bodyF: 7000, bodyEnd: 500, bodyDec: 0.22, thump: 0.6, thumpF: 95, thumpDec: 0.2, tail: 0.3, tailDec: 0.6, tailF: 1500, refl: 2 },
+  room: { crack: 0.8, body: 1.3, bodyF: 4200, bodyEnd: 220, bodyDec: 0.35, thump: 1.0, thumpF: 75, thumpDec: 0.35, tail: 0.9, tailDec: 1.7, tailF: 900, refl: 6 },
+  muffled: { crack: 0.25, body: 1.5, bodyF: 1300, bodyEnd: 120, bodyDec: 0.5, thump: 1.4, thumpF: 60, thumpDec: 0.5, tail: 0.5, tailDec: 1.2, tailF: 380, refl: 3 },
+  boom: { crack: 0.7, body: 1.2, bodyF: 2600, bodyEnd: 90, bodyDec: 0.6, thump: 1.7, thumpF: 52, thumpDec: 0.7, tail: 0.4, tailDec: 1.4, tailF: 500, refl: 2 },
+};
+function synthShot(snd, t, style, out) {
+  const S = SHOT_SYNTH[style];
+  const o = out ?? snd.sfx;
+  snd._noiseAt(t, { type: 'highpass', freq: 3500, gain: S.crack, attack: 0.0005, decay: 0.018, out: o });
+  snd._noiseAt(t, { type: 'bandpass', freq: 2200, q: 0.8, gain: S.crack * 0.6, attack: 0.0008, decay: 0.05, out: o });
+  snd._noiseAt(t + 0.002, { type: 'lowpass', freq: S.bodyF, freqEnd: S.bodyEnd, gain: S.body, attack: 0.002, decay: S.bodyDec, out: o });
+  snd._toneTo(o, t + 0.002, { freq: S.thumpF * 1.35, freqEnd: S.thumpF, gain: S.thump, attack: 0.002, decay: S.thumpDec });
+  snd._toneTo(o, t + 0.004, { type: 'triangle', freq: S.thumpF * 2.1, freqEnd: S.thumpF * 1.6, gain: S.thump * 0.25, attack: 0.002, decay: S.thumpDec * 0.5 });
+  snd._noiseAt(t + 0.03, { type: 'lowpass', freq: S.tailF, gain: S.tail, attack: 0.03, decay: S.tailDec, out: o });
+  // 벽에 맞고 돌아오는 짧은 반사들 (점점 작고 어둡게)
+  for (let i = 1; i <= S.refl; i++) {
+    const d = 0.045 * i + Math.random() * 0.02;
+    snd._noiseAt(t + d, { type: 'lowpass', freq: S.bodyF * 0.45 / i, gain: (S.body * 0.28) / i, attack: 0.002, decay: 0.12, out: o });
+  }
+}
+/** 효과음 버스로 보내되 sec 초 뒤 뚝 끊기는 출구 (맞았을 때 암전 직전) */
+function cutOut(snd, sec) {
+  const t = snd.ctx.currentTime;
+  const cut = snd.ctx.createGain();
+  cut.gain.setValueAtTime(1, t);
+  cut.gain.setValueAtTime(1, t + sec);
+  cut.gain.linearRampToValueAtTime(0, t + sec + 0.004);
+  cut.connect(snd.sfx);
+  return cut;
+}
+
 /** 잡음을 떨림(톱니 걸림)으로 잘게 끊어 여러 대역으로 보낸다 — 톱질 계열 공용 */
 function scrape(snd, t, dur, { bands = [[2600, 1.6, 0.25]], lfo = 80, depth = 0.45, pipes = [], pipeQ = 38, peak = 1 } = {}) {
   const ctx = snd.ctx;
@@ -65,16 +103,43 @@ function bar(snd, t, F0, g, dec = 1) {
  * list = 후보들 [{ name, fn(...원래 인자) }] — fn 의 this 는 Sound
  */
 export const SFX = {
-  // 총소리: 0 = 파일을 뭉개고 음을 빠르게 떨어뜨려 짧게 (sound.js SHOT_STYLES 와 같은 순서). 맞았을 때 끊기는 소리도 같은 방식
+  // 총소리: 0 = 보내 준 파일을 뭉개고 음을 빠르게 떨어뜨려 짧게. 1~3 = 파일 다르게, 4~ = 합성 (2026-11-15 사용자: 여러 후보 비교)
   shot: {
     label: '🔫 총소리',
     demo: (s) => s.shot(),
-    list: ['파일 그대로', '뭉개기만', '음 떨어뜨리기만 (짧게)'].map((name) => ({
-      name,
-      fn() {
-        this._shotFile(this._shotOpts?.() ?? {});
+    list: [
+      { name: '파일 그대로 (보내 준 mp3)', fn(out) { this._shotFile({ crush: false, drop: false, out }); } },
+      { name: '파일 뭉개기만', fn(out) { this._shotFile({ crush: true, drop: false, out }); } },
+      { name: '파일 음 떨어뜨리기만 (짧게)', fn(out) { this._shotFile({ crush: false, drop: true, out }); } },
+      { name: '합성: 묵직한 산탄총', fn(out) { this._play((t) => synthShot(this, t, 'heavy', out)); } },
+      { name: '합성: 날카로운 크랙', fn(out) { this._play((t) => synthShot(this, t, 'crack', out)); } },
+      { name: '합성: 지하실 울림 길게', fn(out) { this._play((t) => synthShot(this, t, 'room', out)); } },
+      { name: '합성: 벽 너머처럼 먹먹', fn(out) { this._play((t) => synthShot(this, t, 'muffled', out)); } },
+      { name: '합성: 쿵 하는 대포 저음', fn(out) { this._play((t) => synthShot(this, t, 'boom', out)); } },
+      {
+        name: '파일 그대로 + 합성 저음 보강',
+        fn(out) {
+          this._shotFile({ crush: false, drop: false, out, gain: 0.9 });
+          this._play((t) => {
+            const o = out ?? this.sfx;
+            this._toneTo(o, t + 0.002, { freq: 80, freqEnd: 55, gain: 1.2, attack: 0.002, decay: 0.45 });
+          });
+        },
       },
-    })),
+    ],
+  },
+  // 내가 맞았을 때 "빵"이 아주 잠깐 들리고 뚝 끊기는 소리 (0 = 지금: 고른 총소리를 그대로 짧게 자름)
+  shotCut: {
+    label: '💥 맞을 때 잠깐 들리는 총소리',
+    demo: (s) => s.shotCut(0.1),
+    list: [
+      { name: '파일 그대로 짧게 (보내 준 mp3)', fn(sec = 0.16) { this._shotFile({ crush: false, drop: false, out: cutOut(this, sec) }); } },
+      { name: '합성: 묵직한 산탄총 짧게', fn(sec = 0.16) { const o = cutOut(this, sec); this._play((t) => synthShot(this, t, 'heavy', o)); } },
+      { name: '합성: 날카로운 크랙 짧게', fn(sec = 0.16) { const o = cutOut(this, sec); this._play((t) => synthShot(this, t, 'crack', o)); } },
+      { name: '합성: 쿵 저음만 짧게', fn(sec = 0.16) { const o = cutOut(this, sec); this._play((t) => synthShot(this, t, 'boom', o)); } },
+      { name: '합성: 묵직하게 조금 더 길게 (0.25초)', fn() { const o = cutOut(this, 0.25); this._play((t) => synthShot(this, t, 'heavy', o)); } },
+      { name: '총소리 없이 바로 암전', fn() {} },
+    ],
   },
   sawStroke: {
     label: '🪚 내 톱질',

@@ -79,6 +79,13 @@ const hud = new Hud(document.getElementById('hud'), {
   onTestItem: (side, id) => (side === 'player' ? testPlayerItem(id) : testDealerItem(id)),
   onTestShoot: (side, target) => testShoot(side, target),
   onTestReload: () => testReload(),
+  // (2026-11-15 사용자) 탄 배출 버튼: 펌프만 당겨 탄피가 떨어지는 자리를 본다
+  onTestEject: async (side) => {
+    if (!testReady()) return;
+    mode = 'busy';
+    await stage.pump({ eject: Math.random() < 0.5 ? 'live' : 'blank', by: side });
+    mode = 'idle';
+  },
   onRetro: () => (stage.retro = !stage.retro),
   onHold: (name, on) => director.setHold(name, on),
   onHoldRelease: () => director.releaseHold(),

@@ -24,6 +24,10 @@ const TEMPLATE = `
       <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
     </div>
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
+    <div class="test-acts" title="펌프만 당겨 탄피가 튀어 떨어지는 자리를 확인 (게임 진행과 상관없음)">
+      <button class="mini" data-act="test-eject" data-side="player">⏏ 탄 배출 (나)</button>
+      <button class="mini" data-act="test-eject" data-side="dealer">⏏ 탄 배출 (딜러)</button>
+    </div>
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
     <label class="wall-pick test-wall">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /></label>
@@ -120,7 +124,7 @@ const TEMPLATE = `
   </div>
 `;
 
-const SPEEDS = [1, 1.5, 2];
+const SPEEDS = [1, 1.5, 2, 0.5]; // (2026-11-15 사용자) 0.5배 추가
 // 휴대폰 화면: 가로로 눕힌 휴대폰(높이가 낮음) 또는 세로 휴대폰(폭이 좁음). style.css 의 같은 조건과 맞춘다
 const PHONE_MQ = '(max-height: 520px), (max-width: 600px)';
 // 자유 카메라로 저장할 수 있는 시점 (이름은 stage.view() 의 이름)
@@ -268,6 +272,9 @@ export class Hud {
       case 'test-reload':
         this.h.onTestReload?.();
         break;
+      case 'test-eject':
+        this.h.onTestEject?.(el.dataset.side);
+        break;
       case 'retro': {
         const on = this.h.onRetro?.();
         el.textContent = on ? '🎨 색감 끄기' : '🎨 색감 켜기';
@@ -326,6 +333,7 @@ export class Hud {
         const st = Number(inp.step) * (ev.shiftKey ? 10 : 1);
         const v = Math.round((Number(inp.value) + (el.dataset.act === 'tune-inc' ? st : -st)) * 10000) / 10000;
         inp.value = String(v);
+        this._syncRange(inp);
         this.h.onTune?.(inp.dataset.tuneId, v);
         break;
       }
@@ -464,25 +472,52 @@ export class Hud {
         grp = r.group;
         html += `<div class="tune-grp">${grp}</div>`;
       }
+      // (2026-11-15 사용자) 숫자·화살표에 더해 슬라이더로도 조정
+      const v0 = r.value === '' ? 0 : Number(r.value);
+      const mn = r.min ?? v0 - r.step * 60;
+      const mx = r.max ?? v0 + r.step * 60;
       html += `<div class="tune-row"><span class="tune-lab" title="${r.label}">${r.label}</span>
         <button class="mini" data-act="tune-dec">−</button><input type="number" data-tune-id="${r.id}" step="${r.step}" value="${r.value}" />
-        <button class="mini" data-act="tune-inc">+</button></div>`;
+        <button class="mini" data-act="tune-inc">+</button>
+        <input type="range" class="tune-range" data-tune-range="${r.id}" min="${mn}" max="${mx}" step="${r.step}" value="${v0}" /></div>`;
     }
     box.innerHTML = html;
     if (!box._wired) {
       box._wired = true;
       box.addEventListener('input', (ev) => {
+        const rg = ev.target.closest('input[data-tune-range]');
+        if (rg) {
+          const num = rg.parentElement.querySelector('input[data-tune-id]');
+          num.value = rg.value;
+          this.h.onTune?.(num.dataset.tuneId, Number(rg.value));
+          return;
+        }
         const inp = ev.target.closest('input[data-tune-id]');
-        if (inp && inp.value !== '' && !Number.isNaN(Number(inp.value))) this.h.onTune?.(inp.dataset.tuneId, Number(inp.value));
+        if (inp && inp.value !== '' && !Number.isNaN(Number(inp.value))) {
+          this._syncRange(inp);
+          this.h.onTune?.(inp.dataset.tuneId, Number(inp.value));
+        }
       });
       // 숫자 칸에 쓰는 동안 자유 카메라(W/A/S/D) 등으로 키가 새지 않게
       box.addEventListener('keydown', (ev) => ev.stopPropagation());
     }
   }
+  /** 숫자 칸 값에 슬라이더를 맞춘다 (범위를 넘으면 범위를 넓힘) */
+  _syncRange(inp) {
+    const rg = inp.parentElement.querySelector('input[data-tune-range]');
+    if (!rg) return;
+    const v = Number(inp.value);
+    if (v < Number(rg.min)) rg.min = String(v);
+    if (v > Number(rg.max)) rg.max = String(v);
+    rg.value = String(v);
+  }
   /** 숫자 칸 값만 바꾼다 (다시 그리지 않음) */
   tuneSet(id, v) {
     const inp = this.$(`input[data-tune-id="${id}"]`);
-    if (inp && document.activeElement !== inp) inp.value = String(v);
+    if (inp && document.activeElement !== inp) {
+      inp.value = String(v);
+      this._syncRange(inp);
+    }
   }
   tuneInfo(text) {
     this.$('.tune-info').textContent = text;

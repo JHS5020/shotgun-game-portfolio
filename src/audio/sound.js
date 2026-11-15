@@ -2,7 +2,7 @@
 // - BGM: 사용자가 고른 곡 파일(public/audio/bgm)을 반복 재생. 벽 너머에서 들리는 듯 lowpass 를 거친다.
 // - 분위기(mood): normal / tension / adrenaline / silent
 
-import { installSfxVariants } from './sfxVariants.js';
+import { installSfxVariants, SFX } from './sfxVariants.js';
 
 const MOODS = {
   // (2026-11-14 사용자 2차) "완전히 벽 바깥에서 들리는" 먹먹함 — normal 의 freq 는 설정(벽 너머 먹먹함, wallHz)으로 정한다
@@ -390,7 +390,7 @@ export class Sound {
   }
   /** 총소리 방식 — 효과음 고르기 패널의 '총소리' 번호 (0 = 뭉개고 음 떨어뜨림) */
   _shotOpts() {
-    return SHOT_STYLES[this.sfxPick?.shot ?? 0] ?? SHOT_STYLES[0];
+    return SHOT_STYLES[0];
   }
   shot() {
     if (this._shotFile(this._shotOpts())) return;
@@ -492,7 +492,10 @@ export class Sound {
     cut.gain.setValueAtTime(1, t + sec);
     cut.gain.linearRampToValueAtTime(0, t + sec + 0.004);
     cut.connect(this.sfx);
-    if (this._shotFile({ ...this._shotOpts(), out: cut })) return;
+    // 총소리 후보를 고른 게 있으면 그 소리를 그대로 짧게 자른다
+    const i = this.sfxPick?.shot ?? 0;
+    if (i > 0 && SFX.shot.list[i - 1]) return SFX.shot.list[i - 1].fn.call(this, cut);
+    if (this._shotFile({ ...SHOT_STYLES[0], out: cut })) return;
     this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09, out: cut });
     this._noiseAt(t, { type: 'lowpass', freq: 4000, freqEnd: 200, gain: 1.4, attack: 0.002, decay: 0.7, out: cut });
     this._toneTo(cut, t, { freq: 90, freqEnd: 30, gain: 1, attack: 0.002, decay: 0.6 });
