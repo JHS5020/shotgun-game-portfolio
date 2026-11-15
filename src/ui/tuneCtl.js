@@ -17,7 +17,8 @@ const POSE_NAMES = {
   cradle: '펌프 아래에서 받침',
   drape: '위에서 덮어 쥠',
   pinch: '집기',
-  relax: '살짝 굽힌 손',
+  relax: '테이블 테두리 잡기 (다시 나타날 때)',
+  cuffed: '수갑 찬 손',
   flat: '쫙 편 손',
 };
 

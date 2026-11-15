@@ -9,7 +9,9 @@ import { withGrit } from './grit.js';
 import { TUNE } from '../tune.js';
 
 // 딜러 장갑(바깥 묶음) 기준 주먹 속 자리: 손바닥 쪽(-Y)·손가락 쪽(+Z) (안쪽 손 크기 1.08 포함)
-export const GRIP_FIST = new THREE.Vector3(0, -0.035, 0.048);
+// (2026-11-15) 주먹 속 = 손가락 뿌리 마디 안쪽 (손바닥 아래 3cm, 손가락 뿌리보다 1.5cm 손목 쪽). 예전 (0,-0.035,0.048)은 손가락 앞이라
+// 쥔 손잡이가 손가락 바깥으로 보였다
+export const GRIP_FIST = new THREE.Vector3(0, -0.031, 0.023);
 const T = TABLE_Y;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -28,7 +30,8 @@ const FIXED = {
   gunHeld: { pos: BASE_EYE, look: pitchLook(BASE_EYE, 41.7, 0.8) },
   // 나를 겨눌 때 (사용자 GIF): 고개를 들어 딜러를 본다 (딜러를 쏠 때 시선과 같음)
   aimSelf: { pos: SEAT, look: pitchLook(SEAT, 12.6) },
-  stripRel: { pos: V(-0.119, 0.153, 0.157), look: V(-0.059, 0, 0.005) }, // 탄 확인 (탄 막대 가운데 기준)
+  // (2026-11-15 사용자 자유 카메라 좌표 pos(0.145,0.977,0.319) look(0.285,0.827,0.171) → 탄 막대 가운데 기준)
+  stripRel: { pos: V(-0.168, 0.152, 0.154), look: V(-0.028, 0.002, 0.006) }, // 탄 확인 (탄 막대 가운데 기준)
   boardRel: { pos: V(-0.11, 0.11, 0.103), look: V(-0.027, 0.064, 0.027) }, // 라이프 확인 (전광판 바닥 가운데 기준)
 };
 const rel = (origin, r) => ({ pos: origin.clone().add(r.pos), look: origin.clone().add(r.look) });
@@ -56,11 +59,19 @@ const VANISH_HAND_TILT = 0.6;
 const DEALER_SELF_DIR = V(0, 0.2, -0.95).normalize();
 // 수갑 찬 딜러의 두 손: 테이블 끝에 모아 둔다 (사용자 좌표로 보는 자리)
 // (2026-11-15 사용자) 수갑에 묶인 손을 좀 더 뒤로 (8cm)
+// (2026-11-15 사용자) 거의 주먹으로 접은 두 손이 서로 마주 본다 (손등은 바깥, 손가락은 내 쪽·살짝 위)
+const cuffHandRot = (sx) => {
+  const Z = V(0.12 * sx, 0.45, 1).normalize(); // 손가락 (sx: -1 = 내 기준 왼쪽 손)
+  const Y = V(sx, 0.15, 0).addScaledVector(Z, -V(sx, 0.15, 0).dot(Z)).normalize(); // 손등 = 바깥
+  const X = new THREE.Vector3().crossVectors(Y, Z);
+  return new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+};
 const CUFF_HANDS = {
-  r: { pos: V(-0.068, 0.88, -0.74), rot: new THREE.Euler(0.1, 0.12, 0.25) },
-  l: { pos: V(0.068, 0.88, -0.74), rot: new THREE.Euler(0.1, -0.12, -0.25) },
+  r: { pos: V(-0.058, 0.875, -0.76), rot: cuffHandRot(-1) },
+  l: { pos: V(0.058, 0.875, -0.76), rot: cuffHandRot(1) },
 };
 export const CUFF_POINT = V(0, 0.88, -0.796); // 수갑이 걸리는 손목 사이
+const PADDLE_SWING = 2.0; // 제세동기 패드가 몸 옆에서 돌아 들어오는 각 (라디안)
 // 수갑에 묶인 딜러가 평소 바라보는 곳: 수갑이 아니라 앞쪽 조금 아래 (죄지은 듯 시선을 피한다)
 export const CUFF_IDLE_GAZE = V(0, 1.0, 0.0);
 // 딜러가 나에게 수갑을 채울 때/채워진 채 쉴 때 보여 주는 시선 (사용자 좌표): 내 왼쪽 아래
@@ -196,6 +207,7 @@ export class Stage {
 
     this._buildRoom();
     this.table = buildTable(scene);
+    this.drawer = this._makeDrawer(scene);
 
     this.gun = makeGun();
     scene.add(this.gun);
@@ -766,7 +778,8 @@ export class Stage {
     // 딜러: 둥둥 + 시선
     d.head.position.y = this.headBase.y + Math.sin(t * 1.9) * 0.01 + this.headDrop; // (2026-11-14 사용자) 둥둥 조금 더 빠르게
     for (const k of ['r', 'l']) {
-      d.gloves[k].userData.inner.position.y = Math.sin(t * 1.9 - 0.35 + (k === 'r' ? 0 : 0.25)) * 0.007; // 머리와 같은 박자로 (한 몸처럼)
+      // 머리와 같은 박자로 (한 몸처럼). 테이블 테두리를 잡고 있는 동안은 둥둥 없이 (테두리를 뚫지 않게)
+      d.gloves[k].userData.inner.position.y = this.handPose[k] === 'relax' ? 0 : Math.sin(t * 1.9 - 0.35 + (k === 'r' ? 0 : 0.25)) * 0.007;
     }
     if (this.gazeOn) {
       this._dummy.position.copy(d.head.position);
@@ -802,7 +815,7 @@ export class Stage {
       for (const h of this.holdSways.values()) if (h.glove === k && h.amp > 0) held = true;
       let gripPose = null;
       for (const g of this.grips.values()) if (g.k === k) gripPose = g.pose ?? 'fist';
-      const name = this.handPose[k] ?? (f ? (f.hand ?? 'grip') : gripPose ?? (held ? 'fist' : 'idle'));
+      const name = this.handPose[k] ?? (f ? (f.hand ?? 'grip') : gripPose ?? (held ? 'fist' : this.dealerCuffed ? 'cuffed' : 'idle'));
       const tgt = typeof name === 'string' ? HAND_POSES[name] : name;
       if (tgt) inner.setHand(tgt); // 테스트 [조정]에서 손 모양 값을 바꾸면 바로 보이도록 매 프레임 적용
     }
@@ -2172,7 +2185,8 @@ export class Stage {
       p.rotation.set(0.15, sx * 0.95, sx * -0.1);
       p.userData.home = new THREE.Vector3(sx * 0.19, -0.13, -0.3);
       p.userData.sx = sx;
-      p.position.copy(p.userData.home).add(V(sx * 0.45, 0, 0)); // 화면 밖 옆에서 시작
+      p.userData.rot0 = p.rotation.clone();
+      this._paddleSwing(p, p.userData.rot0, PADDLE_SWING); // 화면 밖 옆(몸 옆 조금 뒤)에서 시작
       group.add(p);
     }
     this.camera.add(group);
@@ -2183,19 +2197,23 @@ export class Stage {
   async joltPaddles() {
     if (!this.paddles) return;
     const ps = this.paddles.children;
-    // 들어올 때도 옆에서 돌아 들어온다 (치울 때와 반대로)
-    const ry = ps.map((p) => p.rotation.y);
-    await animate(
-      110,
-      (k) =>
-        ps.forEach((p, i) => {
-          p.position.copy(p.userData.home).add(V(p.userData.sx * 0.45 * (1 - k), 0, 0));
-          p.rotation.y = ry[i] + p.userData.sx * 1.0 * (1 - k);
-        }),
-      ease.out,
-    );
+    // (2026-11-15 사용자) 옆의 안 보이는 곳에 있다가 내 몸을 감싸듯 돌아 들어와 가슴을 누른다 (_paddleSwing)
+    const r0 = ps.map((p) => p.rotation.clone());
+    await animate(170, (k) => ps.forEach((p, i) => this._paddleSwing(p, r0[i], PADDLE_SWING * (1 - k))), ease.out);
     await animate(80, (k) => ps.forEach((p) => p.position.copy(p.userData.home).add(V(-p.userData.sx * 0.02 * k, 0, 0.03 * k))), ease.out);
     await animate(240, (k) => ps.forEach((p) => p.position.copy(p.userData.home).add(V(-p.userData.sx * 0.02 * (1 - k), 0, 0.03 * (1 - k)))), ease.inOut);
+  }
+  /** 패드 하나를 내 옆(카메라 기준 sx*0.32, 몸 옆)을 축으로 phi 만큼 바깥·뒤로 돌린 자리에 둔다 (0 = 가슴에 댄 자리) */
+  _paddleSwing(p, rot0, phi) {
+    const sx = p.userData.sx;
+    p.userData.rot0 ??= rot0.clone();
+    const pivot = V(sx * 0.32, p.userData.home.y, 0.05);
+    const rel = p.userData.home.clone().sub(pivot);
+    const th = -sx * phi;
+    const c = Math.cos(th);
+    const s2 = Math.sin(th);
+    p.position.set(pivot.x + rel.x * c + rel.z * s2, pivot.y, pivot.z - rel.x * s2 + rel.z * c);
+    p.rotation.set(rot0.x, rot0.y + th, rot0.z);
   }
   /** 패드를 양옆으로 (가로로) 빼서 치운다 */
   async hidePaddles(ms = 380) {
@@ -2205,18 +2223,9 @@ export class Stage {
     if (ms > 0) {
       const ps = g.children;
       // (2026-11-15 사용자) 아래로 처지지 않고 옆으로: 각자 바깥쪽으로 돌아(손목을 틀 듯) 회전하면서 옆으로 치워진다
-      const r0 = ps.map((p) => p.rotation.clone());
-      await animate(
-        ms * 1.3,
-        (k) =>
-          ps.forEach((p, i) => {
-            const sx = p.userData.sx;
-            const mv = k * k * (3 - 2 * k);
-            p.position.copy(p.userData.home).add(V(sx * 0.5 * mv, 0.02 * Math.sin(k * Math.PI), -0.06 * mv));
-            p.rotation.set(r0[i].x, r0[i].y + sx * 1.3 * mv, r0[i].z - sx * 0.25 * mv);
-          }),
-        ease.linear,
-      );
+      const r0 = ps.map((p) => p.userData.rot0 ?? p.rotation.clone());
+      // 들어올 때의 길을 거꾸로: 내 몸 옆을 감싸 돌아 안 보이는 옆 뒤로 빠진다
+      await animate(ms * 1.3, (k) => ps.forEach((p, i) => this._paddleSwing(p, r0[i], PADDLE_SWING * k)), ease.inOut);
     }
     this.camera.remove(g);
     g.traverse((o) => o.geometry?.dispose());
@@ -2731,29 +2740,29 @@ export class Stage {
     this.dealer.position.z = 0;
     d.setOpacity(0);
     const gl = d.gloves;
-    // 1) 두 손이 어둠 속에서 동시에 나와 테이블 끝(딜러 쪽 테두리)을 꽉 잡는다
-    const edge = {
-      r: { pos: V(-0.2, RIM_TOP + 0.016, FAR_Z - RIM_W + 0.012), rot: [0.75, 0.12, 0.05] },
-      l: { pos: V(0.2, RIM_TOP + 0.016, FAR_Z - RIM_W + 0.012), rot: [0.75, -0.12, -0.05] },
-    };
+    // 1) 두 손이 어둠 속에서 동시에 나와 테이블 끝(딜러 쪽 테두리)을 잡는다.
+    // (2026-11-15 사용자 [🛠 조정]) 손 모양 'relax' + 쉬는 손을 자기 X 축으로 -86도 돌린 방향 → 손바닥이 테두리 바깥 옆면에 붙고 손가락이 테두리 위를 감싼다.
+    // 테두리를 잡은 동안은 이 손, 다 나타나 테이블에서 뗄 때는 평소 손(idle)으로 바뀌며 제자리로
+    const edge = this._edgeGrip();
     const from = {
-      r: edge.r.pos.clone().add(V(-0.05, 0.12, -0.55)),
-      l: edge.l.pos.clone().add(V(0.05, 0.12, -0.55)),
+      r: edge.r.pos.clone().add(V(-0.04, 0.1, -0.5)),
+      l: edge.l.pos.clone().add(V(0.04, 0.1, -0.5)),
     };
     const q0 = {};
-    const q1 = {};
+    const q1 = { r: edge.r.quat, l: edge.l.quat };
     for (const s of ['r', 'l']) {
-      q1[s] = new THREE.Quaternion().setFromEuler(new THREE.Euler(...edge[s].rot));
-      q0[s] = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, s === 'r' ? 0.2 : -0.2, 0));
+      q0[s] = q1[s].clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 0.5));
       gl[s].position.copy(from[s]);
       gl[s].quaternion.copy(q0[s]);
+      this.handPose[s] = 'relax';
     }
+    // 테두리 위로 넘어와서(살짝 높게) 손가락을 걸치며 내려앉는다 — 테두리를 뚫지 않게 위에서 내려온다
     await animate(
       ms * 0.55,
       (k) => {
         for (const s of ['r', 'l']) {
           gl[s].position.lerpVectors(from[s], edge[s].pos, k);
-          gl[s].position.y += Math.sin(k * Math.PI) * 0.05;
+          gl[s].position.y += Math.sin(k * Math.PI * 0.5 + Math.PI * 0.5) * 0.04 * (1 - k) + Math.sin(k * Math.PI) * 0.03;
           gl[s].quaternion.slerpQuaternions(q0[s], q1[s], k);
           d.setPartOpacity(s, Math.min(1, k * 1.5));
         }
@@ -2791,7 +2800,7 @@ export class Stage {
         this.headDrop = drop0 * (1 - k);
         d.setPartOpacity('head', Math.min(1, k * 1.3));
         // 몸을 끌어올리느라 손이 테이블을 살짝 누른다
-        for (const s of ['r', 'l']) gl[s].position.y = edge[s].pos.y - Math.sin(k * Math.PI) * 0.006;
+        for (const s of ['r', 'l']) gl[s].position.y = edge[s].pos.y - Math.sin(k * Math.PI) * 0.004;
       },
       ease.out,
     );
@@ -2799,8 +2808,84 @@ export class Stage {
     this.headDrop = 0;
     d.setOpacity(1);
     await wait(lookUp ? 650 : 300); // 고개가 천장에서 나를 보도록 내려오는 동안
-    // 3) 손을 제자리로
+    // 3) 테이블에서 손을 떼며 평소 손 모양으로 (한 프레임에) → 제자리로
+    this.handPose.r = null;
+    this.handPose.l = null;
     await this.glovesRest(ms * 0.35);
+  }
+  /**
+   * (2026-11-15 사용자) 딜러 왼손 쪽 테이블 밑 서랍 (딜러가 대포폰을 넣는다). 닫혀 있으면 앞판이 테이블 옆판과 같은 면.
+   * drawerTo(k, ms): k = 0 닫힘 ~ 1 열림 (딜러 쪽으로 빠져나온다)
+   */
+  _makeDrawer(scene) {
+    const wood = new THREE.MeshStandardMaterial(withGrit({ color: 0x1d1813, roughness: 0.8 }, 'wood'));
+    const inside = new THREE.MeshStandardMaterial({ color: 0x0d0b09, roughness: 0.95 });
+    const brass = new THREE.MeshStandardMaterial(withGrit({ color: 0x8a7348, metalness: 0.8, roughness: 0.4 }, 'metal'));
+    const g = new THREE.Group();
+    const W = 0.24;
+    const H = 0.07;
+    const Dp = 0.24;
+    const box = (w, h, d, x, y, z, m) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      b.position.set(x, y, z);
+      g.add(b);
+    };
+    // 앞판(딜러 쪽, 조금 크게) + 양옆 + 뒤 + 바닥 — 원점은 앞판 바깥면 가운데
+    box(W + 0.012, H + 0.01, 0.016, 0, 0, 0.008, wood);
+    box(0.01, H - 0.008, Dp, -W / 2 + 0.005, -0.004, Dp / 2 + 0.008, wood);
+    box(0.01, H - 0.008, Dp, W / 2 - 0.005, -0.004, Dp / 2 + 0.008, wood);
+    box(W, H - 0.008, 0.01, 0, -0.004, Dp + 0.011, wood);
+    box(W - 0.02, 0.008, Dp, 0, -H / 2 + 0.004, Dp / 2 + 0.008, inside);
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 12), brass);
+    knob.rotation.x = Math.PI / 2;
+    knob.position.set(0, 0.004, -0.007);
+    g.add(knob);
+    this._drawerHome = V(0.22, TABLE_Y - 0.072, FAR_Z - RIM_W - 0.001);
+    g.position.copy(this._drawerHome);
+    g.userData = { open: 0, OUT: 0.18, knob: () => knob.getWorldPosition(new THREE.Vector3()), floorY: TABLE_Y - 0.072 - H / 2 + 0.008 };
+    scene.add(g);
+    return g;
+  }
+  drawerTo(k, ms = 450, easing = ease.inOut) {
+    const g = this.drawer;
+    const k0 = g.userData.open;
+    return animate(ms, (t) => {
+      g.userData.open = k0 + (k - k0) * t;
+      g.position.z = this._drawerHome.z - g.userData.OUT * g.userData.open;
+    }, easing);
+  }
+  /** 테이블 딜러 쪽 테두리를 잡은 두 손의 자리·방향 (손 모양 'relax' 일 때 손가락이 테두리 위에 걸치게 상자 크기로 맞춘다) */
+  _edgeGrip() {
+    const d = this.dealer.userData;
+    const D = Math.PI / 180;
+    const out = {};
+    for (const k of ['r', 'l']) {
+      const g = d.gloves[k];
+      const inner = g.userData.inner;
+      const rest = d.gloveRest[k];
+      const quat = new THREE.Quaternion().setFromEuler(rest.rot).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -86 * D));
+      // 잠깐 그 모양·방향으로 두고 크기 상자를 잰다
+      const p0 = g.position.clone();
+      const q0 = g.quaternion.clone();
+      const iy = inner.position.y;
+      const h0 = inner.userData.hand;
+      inner.userData.setHand(HAND_POSES.relax);
+      inner.position.y = 0;
+      g.position.set(0, 0, 0);
+      g.quaternion.copy(quat);
+      g.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(g);
+      const o = g.getWorldPosition(new THREE.Vector3());
+      g.position.copy(p0);
+      g.quaternion.copy(q0);
+      inner.position.y = iy;
+      if (h0) inner.userData.setHand(h0);
+      g.updateMatrixWorld(true);
+      const sx = k === 'r' ? -1 : 1;
+      // 손가락 윗면이 테두리 윗면보다 손가락 굵기만큼 위, 손끝은 테두리 안쪽 끝(펠트 쪽) 바로 앞
+      out[k] = { pos: V(sx * 0.2, RIM_TOP + 0.017 - (box.max.y - o.y), FAR_Z - 0.004 - (box.max.z - o.z)), quat };
+    }
+    return out;
   }
   /** 테스트 [초기화]: 딜러를 바로 제자리에 보이게 */
   showDealerNow() {
@@ -2921,6 +3006,9 @@ export class Stage {
     this.hidePaddles(0);
     this.renderer.toneMappingExposure = 1.1;
     this.headTilt = 0;
+    this.drawer.userData.open = 0;
+    this.drawer.position.copy(this._drawerHome);
+    for (const c of [...this.drawer.children]) if (c.userData.itemId) this.drawer.remove(c);
     for (const r of Object.values(this.table.rects)) {
       r.lid.position.copy(r.home);
       r.lid.visible = true;

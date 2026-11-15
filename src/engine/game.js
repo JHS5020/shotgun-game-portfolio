@@ -237,6 +237,19 @@ export class Game {
     this.debugFullHp();
     return this._flush();
   }
+  /** 지금 약실의 탄 종류를 정한다 (테스트 패널 [딜러 쏘기(실탄)] 등) */
+  debugSetCurrent(type) {
+    const cur = this.shells[0];
+    if (!cur || cur.type === type) return;
+    // 남은 탄 개수는 그대로 두고, 다른 종류의 탄과 자리를 바꿀 수 있으면 바꾼다
+    const j = this.shells.findIndex((s, i) => i > 0 && s.type === type);
+    if (j > 0) [this.shells[0], this.shells[j]] = [this.shells[j], this.shells[0]];
+    else {
+      cur.type = type;
+      cur.original = type;
+      cur.flipped = false;
+    }
+  }
   /** 지금 바로 다시 장전 */
   debugReload() {
     this._reload();

@@ -2,7 +2,7 @@
 // - BGM: 사용자가 고른 곡 파일(public/audio/bgm)을 반복 재생. 벽 너머에서 들리는 듯 lowpass 를 거친다.
 // - 분위기(mood): normal / tension / adrenaline / silent
 
-import { installSfxVariants, SFX } from './sfxVariants.js';
+import { installSfxVariants, SFX, synthShot } from './sfxVariants.js';
 
 const MOODS = {
   // (2026-11-14 사용자 2차) "완전히 벽 바깥에서 들리는" 먹먹함 — normal 의 freq 는 설정(벽 너머 먹먹함, wallHz)으로 정한다
@@ -486,6 +486,18 @@ export class Sound {
   /** 총에 맞는 순간: "빵!" 이 sec 초(0.1~0.2초) 동안 그대로 들리다가 뚝 끊긴다. 그 뒤로는 모든 소리가 끊긴다 */
   shotCut(sec = 0.16) {
     if (!this.ctx) return;
+    // (2026-11-15 사용자) 기본 = 합성 묵직한 산탄총을 짧게
+    const t = this.ctx.currentTime;
+    const cut = this.ctx.createGain();
+    cut.gain.setValueAtTime(1, t);
+    cut.gain.setValueAtTime(1, t + sec);
+    cut.gain.linearRampToValueAtTime(0, t + sec + 0.004);
+    cut.connect(this.sfx);
+    this._play((tt) => synthShot(this, tt, 'heavy', cut));
+  }
+  /** 예전 맞을 때 소리: 고른 총소리를 그대로 짧게 자른다 */
+  _shotCutOld(sec = 0.16) {
+    if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const cut = this.ctx.createGain();
     cut.gain.setValueAtTime(1, t);
@@ -839,6 +851,79 @@ export class Sound {
       this._noiseAt(t, { type: 'highpass', freq: 2500, gain: 0.7, attack: 0.001, decay: 0.06 });
       this._noiseAt(t + 0.02, { type: 'bandpass', freq: 900, q: 2, gain: 0.5, attack: 0.001, decay: 0.1 });
       this._toneAt(t, { type: 'square', freq: 400, freqEnd: 120, gain: 0.1, attack: 0.001, decay: 0.08 });
+    });
+  }
+
+  /** 폰 버튼 한 번 꾹 (작은 플라스틱 딸깍) */
+  phoneKey() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 4200, q: 4, gain: 0.25, attack: 0.001, decay: 0.012 });
+      this._toneAt(t + 0.004, { type: 'triangle', freq: 1800, gain: 0.05, attack: 0.001, decay: 0.02 });
+    });
+  }
+  /** 부러지기 전 플라스틱이 버티며 삐걱 (sec 동안 점점 세게) */
+  phoneStrain(sec = 0.8) {
+    this._play((t) => {
+      const n = Math.round(sec * 30);
+      for (let i = 0; i < n; i++) {
+        const k = i / n;
+        this._noiseAt(t + (i / n) * sec + Math.random() * 0.01, { type: 'bandpass', freq: 1400 + k * 1600 + Math.random() * 500, q: 6, gain: 0.03 + 0.12 * k * k, attack: 0.001, decay: 0.018 });
+      }
+    });
+  }
+  /** 가운데 연결 부품이 떨어져 테이블 아래 바닥에 툭 */
+  smallPartDrop(delay = 0.5) {
+    this._play((t) => {
+      this._noiseAt(t + delay, { type: 'bandpass', freq: 2600, q: 3, gain: 0.18, attack: 0.001, decay: 0.03 });
+      this._toneAt(t + delay, { type: 'triangle', freq: 1300, gain: 0.04, attack: 0.001, decay: 0.05 });
+      this._noiseAt(t + delay + 0.09, { type: 'bandpass', freq: 2300, q: 3, gain: 0.07, attack: 0.001, decay: 0.025 });
+    });
+  }
+  /** 테이블 밑 나무 서랍이 드르륵 (sec 동안). 닫힐 땐 끝에 탁 */
+  drawer(sec = 0.45, close = false) {
+    this._play((t) => {
+      const n = Math.round(sec * 38);
+      for (let i = 0; i < n; i++) {
+        const dt = (i / n) * sec + Math.random() * 0.008;
+        this._noiseAt(t + dt, { type: 'bandpass', freq: 380 + Math.random() * 260, q: 2.5, gain: 0.16 + Math.random() * 0.1, attack: 0.001, decay: 0.022 });
+      }
+      this._noiseAt(t, { type: 'lowpass', freq: 600, gain: 0.12, attack: 0.03, decay: sec });
+      if (close) {
+        this._noiseAt(t + sec, { type: 'lowpass', freq: 900, gain: 0.5, attack: 0.001, decay: 0.07 });
+        this._toneAt(t + sec, { freq: 140, freqEnd: 90, gain: 0.25, attack: 0.001, decay: 0.08 });
+      }
+    });
+  }
+  /** 서랍 속에 폰이 떨어짐 (나무 바닥에 툭) */
+  thunkInDrawer() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'lowpass', freq: 1400, gain: 0.35, attack: 0.001, decay: 0.05 });
+      this._toneAt(t, { freq: 210, freqEnd: 150, gain: 0.18, attack: 0.001, decay: 0.06 });
+    });
+  }
+
+  // ───────── 지포 라이터 ─────────
+  /** 뚜껑을 젖혀 여는 "팅~" (쇠 뚜껑이 맑게 울림) */
+  zippoOpen() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'highpass', freq: 3000, gain: 0.25, attack: 0.001, decay: 0.015 });
+      this._toneAt(t + 0.003, { freq: 2840, gain: 0.13, attack: 0.001, decay: 0.38 });
+      this._toneAt(t + 0.003, { freq: 4410, gain: 0.05, attack: 0.001, decay: 0.22 });
+      this._toneAt(t + 0.003, { freq: 6260, gain: 0.025, attack: 0.001, decay: 0.12 });
+    });
+  }
+  /** 부싯돌 바퀴를 굴려 불을 켬 (치익) */
+  zippoStrike() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 5200, q: 1.2, gain: 0.3, attack: 0.002, decay: 0.07 });
+      this._noiseAt(t + 0.05, { type: 'lowpass', freq: 900, gain: 0.2, attack: 0.02, decay: 0.25 });
+    });
+  }
+  /** 뚜껑을 닫는 "철컥" */
+  zippoClose() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 2400, q: 2, gain: 0.35, attack: 0.001, decay: 0.03 });
+      this._toneAt(t, { freq: 1900, gain: 0.05, attack: 0.001, decay: 0.08 });
     });
   }
 

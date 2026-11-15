@@ -77,13 +77,16 @@ const hud = new Hud(document.getElementById('hud'), {
   onTuneResetAll: () => tune.resetAll(),
   onTestReset: () => testReset(),
   onTestItem: (side, id) => (side === 'player' ? testPlayerItem(id) : testDealerItem(id)),
-  onTestShoot: (side, target) => testShoot(side, target),
+  onTestShoot: (side, target, shell) => testShoot(side, target, shell),
   onTestReload: () => testReload(),
-  // (2026-11-15 사용자) 탄 배출 버튼: 펌프만 당겨 탄피가 떨어지는 자리를 본다
-  onTestEject: async (side) => {
+  // (2026-11-15 사용자) 딜러 재등장: 어둠 속으로 사라졌다가 테이블 테두리를 잡고 다시 나타나는 장면
+  onTestDealerReturn: async () => {
     if (!testReady()) return;
     mode = 'busy';
-    await stage.pump({ eject: Math.random() < 0.5 ? 'live' : 'blank', by: side });
+    await stage.dealerVanish();
+    await new Promise((r) => setTimeout(r, 500));
+    await stage.dealerReturn(1600, sound);
+    stage.gazeAtPlayer();
     mode = 'idle';
   },
   onRetro: () => (stage.retro = !stage.retro),
@@ -381,9 +384,14 @@ async function testDealerItem(id) {
   await playBatch(game.useItem('dealer', slot, { targetIndex }));
 }
 /** 쏘기 버튼 */
-async function testShoot(side, target) {
+async function testShoot(side, target, shell) {
   if (!testReady()) return;
   mode = 'busy';
+  // (2026-11-15 사용자) [딜러 쏘기(실탄)] 등: 약실의 탄을 정해 놓고 쏜다
+  if (shell) {
+    game.debugSetCurrent(shell);
+    updateDev();
+  }
   if (side === 'player') {
     await director.playerPickGun();
     await playBatch(game.shoot('player', target));
@@ -482,5 +490,5 @@ if (import.meta.env.DEV)
       return mode;
     },
     // 테스트 패널 버튼과 같은 동작 (자동 화면 확인용)
-    test: { reset: testReset, playerItem: testPlayerItem, dealerItem: testDealerItem, shoot: testShoot, reload: testReload },
+    test: { reset: testReset, playerItem: testPlayerItem, dealerItem: testDealerItem, shoot: testShoot, reload: testReload, dealerReturn: () => hud.h.onTestDealerReturn() },
   };

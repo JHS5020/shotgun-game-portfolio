@@ -17,17 +17,23 @@ const TEMPLATE = `
       <button class="mini" data-act="test-shoot" data-side="player" data-target="opponent">🔫 딜러 쏘기</button>
       <button class="mini" data-act="test-shoot" data-side="player" data-target="self">🔫 나 쏘기</button>
     </div>
+    <div class="test-acts" title="약실의 탄을 정해 놓고 쏜다">
+      <button class="mini" data-act="test-shoot" data-side="player" data-target="opponent" data-shell="blank">딜러 쏘기(공포탄)</button>
+      <button class="mini" data-act="test-shoot" data-side="player" data-target="self" data-shell="blank">나 쏘기(공포탄)</button>
+    </div>
+    <div class="test-acts">
+      <button class="mini" data-act="test-shoot" data-side="player" data-target="opponent" data-shell="live">딜러 쏘기(실탄)</button>
+      <button class="mini" data-act="test-shoot" data-side="player" data-target="self" data-shell="live">나 쏘기(실탄)</button>
+    </div>
     <div class="test-label">딜러 — 누르면 딜러가 사용</div>
     <div class="test-items" data-side="dealer"></div>
     <div class="test-acts">
       <button class="mini" data-act="test-shoot" data-side="dealer" data-target="opponent">🔫 나를 쏨</button>
       <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
     </div>
+    <button class="mini test-wide" data-act="test-dealer-return" title="딜러가 어둠 속으로 사라졌다가 다시 나타나는 장면">👤 딜러 재등장</button>
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
-    <div class="test-acts" title="펌프만 당겨 탄피가 튀어 떨어지는 자리를 확인 (게임 진행과 상관없음)">
-      <button class="mini" data-act="test-eject" data-side="player">⏏ 탄 배출 (나)</button>
-      <button class="mini" data-act="test-eject" data-side="dealer">⏏ 탄 배출 (딜러)</button>
-    </div>
+
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
     <label class="wall-pick test-wall">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /></label>
@@ -267,13 +273,13 @@ export class Hud {
         this.h.onTestItem?.(el.dataset.side, el.dataset.id);
         break;
       case 'test-shoot':
-        this.h.onTestShoot?.(el.dataset.side, el.dataset.target);
+        this.h.onTestShoot?.(el.dataset.side, el.dataset.target, el.dataset.shell);
         break;
       case 'test-reload':
         this.h.onTestReload?.();
         break;
-      case 'test-eject':
-        this.h.onTestEject?.(el.dataset.side);
+      case 'test-dealer-return':
+        this.h.onTestDealerReturn?.();
         break;
       case 'retro': {
         const on = this.h.onRetro?.();

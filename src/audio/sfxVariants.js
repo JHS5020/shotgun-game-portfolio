@@ -17,7 +17,7 @@ const SHOT_SYNTH = {
   muffled: { crack: 0.25, body: 1.5, bodyF: 1300, bodyEnd: 120, bodyDec: 0.5, thump: 1.4, thumpF: 60, thumpDec: 0.5, tail: 0.5, tailDec: 1.2, tailF: 380, refl: 3 },
   boom: { crack: 0.7, body: 1.2, bodyF: 2600, bodyEnd: 90, bodyDec: 0.6, thump: 1.7, thumpF: 52, thumpDec: 0.7, tail: 0.4, tailDec: 1.4, tailF: 500, refl: 2 },
 };
-function synthShot(snd, t, style, out) {
+export function synthShot(snd, t, style, out) {
   const S = SHOT_SYNTH[style];
   const o = out ?? snd.sfx;
   snd._noiseAt(t, { type: 'highpass', freq: 3500, gain: S.crack, attack: 0.0005, decay: 0.018, out: o });
@@ -128,13 +128,13 @@ export const SFX = {
       },
     ],
   },
-  // 내가 맞았을 때 "빵"이 아주 잠깐 들리고 뚝 끊기는 소리 (0 = 지금: 고른 총소리를 그대로 짧게 자름)
+  // 내가 맞았을 때 "빵"이 아주 잠깐 들리고 뚝 끊기는 소리 (0 = 지금: 합성 묵직한 산탄총 짧게 — 2026-11-15 사용자 선택)
   shotCut: {
     label: '💥 맞을 때 잠깐 들리는 총소리',
     demo: (s) => s.shotCut(0.1),
     list: [
       { name: '파일 그대로 짧게 (보내 준 mp3)', fn(sec = 0.16) { this._shotFile({ crush: false, drop: false, out: cutOut(this, sec) }); } },
-      { name: '합성: 묵직한 산탄총 짧게', fn(sec = 0.16) { const o = cutOut(this, sec); this._play((t) => synthShot(this, t, 'heavy', o)); } },
+      { name: '예전: 고른 총소리를 그대로 짧게', fn(sec = 0.16) { this._shotCutOld(sec); } },
       { name: '합성: 날카로운 크랙 짧게', fn(sec = 0.16) { const o = cutOut(this, sec); this._play((t) => synthShot(this, t, 'crack', o)); } },
       { name: '합성: 쿵 저음만 짧게', fn(sec = 0.16) { const o = cutOut(this, sec); this._play((t) => synthShot(this, t, 'boom', o)); } },
       { name: '합성: 묵직하게 조금 더 길게 (0.25초)', fn() { const o = cutOut(this, 0.25); this._play((t) => synthShot(this, t, 'heavy', o)); } },
@@ -645,6 +645,12 @@ export function installSfxVariants(Sound) {
       if (!localStorage.getItem('stabBoth')) {
         delete this.sfxPick.glassStab;
         localStorage.setItem('stabBoth', '1');
+        localStorage.setItem('sfxPick2', JSON.stringify(this.sfxPick));
+      }
+      // (2026-11-15) 맞을 때 총소리 기본이 "합성 묵직 짧게"로 바뀌어 예전 번호는 한 번 지운다
+      if (!localStorage.getItem('shotCut25')) {
+        delete this.sfxPick.shotCut;
+        localStorage.setItem('shotCut25', '1');
         localStorage.setItem('sfxPick2', JSON.stringify(this.sfxPick));
       }
     } catch {

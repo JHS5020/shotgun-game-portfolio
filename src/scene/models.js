@@ -471,7 +471,54 @@ function makeSaw() {
   return g;
 }
 
-// 담배: 담배 갑(뚜껑을 위로 열고 닫는다, 안에 담배 10개비가 꽉) + 따로 떨어진 라이터.
+/**
+ * 지포 라이터 (2026-11-15 사용자): 은색 네모 몸통 + 옆 경첩으로 젖혀 여는 뚜껑("팅~") + 구멍 뚫린 바람막이·심지·부싯돌 바퀴 + 불꽃.
+ * 세운 상태, 원점 = 바닥 가운데. userData.lid(경첩 그룹).rotation.z: 0 닫힘 → OPEN 활짝 (오른쪽으로 젖혀짐)
+ */
+function makeZippo() {
+  const z = new THREE.Group();
+  const chrome = M(0xb9bbc2, { metalness: 0.92, roughness: 0.22 }, 'metal');
+  const steel = M(0x8d9097, { metalness: 0.85, roughness: 0.35 }, 'metal');
+  const dark = M(0x1a1a1c, { roughness: 0.8 });
+  const ZW = 0.024;
+  const ZD = 0.012;
+  const BH = 0.035;
+  const LH = 0.0145;
+  z.add(mesh(roundSlab(ZW, BH, ZD, 0.003), chrome, 0, BH / 2, 0));
+  // 몸통과 뚜껑 사이 가는 선
+  z.add(mesh(new THREE.BoxGeometry(ZW * 1.002, 0.0008, ZD * 1.002), steel, 0, BH - 0.0004, 0));
+  // 바람막이(구멍 뚫린 쇠 통) + 구멍
+  const CH = 0.0125;
+  z.add(mesh(new THREE.BoxGeometry(ZW * 0.78, CH, ZD * 0.74), steel, -ZW * 0.06, BH + CH / 2, 0));
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 4; c++) {
+      for (const sz of [-1, 1]) {
+        z.add(mesh(new THREE.CylinderGeometry(0.0011, 0.0011, 0.0006, 6), dark, -ZW * 0.06 - 0.0066 + c * 0.0044, BH + 0.004 + r * 0.0045, sz * (ZD * 0.37 + 0.0002)).rotateX(Math.PI / 2));
+      }
+    }
+  }
+  // 심지
+  z.add(mesh(new THREE.CylinderGeometry(0.0016, 0.0018, 0.004, 8), M(0x3a3026, { roughness: 1 }), -ZW * 0.06, BH + CH + 0.0015, 0));
+  // 부싯돌 바퀴 (오른쪽, 엄지로 굴림)
+  const wheel = mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.0055, 12), steel, ZW * 0.34, BH + CH * 0.75, 0);
+  wheel.rotation.x = Math.PI / 2;
+  z.add(wheel);
+  // 뚜껑: 오른쪽 경첩
+  const lid = new THREE.Group();
+  lid.position.set(ZW / 2, BH, 0);
+  lid.add(mesh(roundSlab(ZW, LH, ZD, 0.003), chrome, -ZW / 2, LH / 2, 0));
+  lid.add(mesh(new THREE.CylinderGeometry(0.0013, 0.0013, ZD * 0.5, 8), steel, 0, 0.001, 0).rotateX(Math.PI / 2));
+  z.add(lid);
+  // 불꽃: 심지 위
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.0055, 0.022, 8), new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.95 }));
+  flame.position.set(-ZW * 0.06, BH + CH + 0.0035 + 0.011, 0);
+  flame.visible = false;
+  z.add(flame);
+  z.userData = { lid, flame, wheel, OPEN: -2.55, height: BH + LH };
+  return z;
+}
+
+// 담배: 담배 갑(뚜껑을 위로 열고 닫는다, 안에 담배 10개비가 꽉). 라이터(지포)는 쓸 때 꺼낸다.
 // 연출에서 갑은 한 손, 라이터는 다른 손이 따로 든다. 세운 상태: 갑의 위(뚜껑)가 +y
 function makeCigarette() {
   const g = new THREE.Group();
@@ -531,18 +578,9 @@ function makeCigarette() {
   lidPivot.add(lid);
   pack.add(lidPivot);
   g.add(pack);
-  // 라이터 (은색 몸통 + 뚜껑 + 불꽃) — 갑과 떨어져 따로 누워 있다
-  const lighter = new THREE.Group();
-  lighter.add(mesh(new THREE.BoxGeometry(0.022, 0.044, 0.011), M(0xb7b9c0, { metalness: 0.9, roughness: 0.28 }), 0, 0.022, 0));
-  const lighterLid = mesh(new THREE.BoxGeometry(0.022, 0.013, 0.011), M(0x8a8c93, { metalness: 0.9, roughness: 0.3 }), 0, 0.0505, 0);
-  lighter.add(lighterLid);
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.0055, 0.022, 8), new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.95 }));
-  flame.position.set(0, 0.068, 0);
-  flame.visible = false;
-  lighter.add(flame);
-  lighter.position.set(0.05, 0.006, -0.012);
-  lighter.rotation.set(0, 0, 0.15);
-  g.add(lighter);
+  // (2026-11-15 사용자) 라이터는 테이블에 없다 — 쓸 때 꺼내 쓰는 지포 라이터 (갑에 붙어 있지 않은 따로 된 물건)
+  const lighter = makeZippo();
+  const { flame, lid: lighterLid } = lighter.userData;
   g.userData = { restRot: [-Math.PI / 2, 0, 0.25], restY: PD / 2, pack, cig, cigLen: CIG_L, ember, lighter, flame, lid: lighterLid, lidPivot, packH: PH };
   return g;
 }
@@ -764,8 +802,10 @@ function makePhone() {
   screen.position.set(0, PHONE_HALF * 0.5, -PHONE_T * 0.02);
   top.add(screen);
   top.add(mesh(new THREE.BoxGeometry(0.01, 0.0014, 0.001), trim, 0, PHONE_HALF * 0.9, -PHONE_T * 0.02));
-  // 경첩 원통 (양쪽 끝 마디)
-  top.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, PHONE_W * 0.92, 14), trim, 0, 0, -PHONE_T * 0.45).rotateZ(Math.PI / 2));
+  // 경첩 원통 (양쪽 끝 마디) — 따로 된 부품: 부러뜨리면 빠져서 떨어진다 (2026-11-15 사용자)
+  const hingePart = new THREE.Group();
+  hingePart.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, PHONE_W * 0.92, 14), trim, 0, 0, -PHONE_T * 0.45).rotateZ(Math.PI / 2));
+  hinge.add(hingePart);
   // 바깥쪽 작은 창 + 안테나 꼭지
   top.add(mesh(roundSlab(0.017, 0.011, 0.0012, 0.002), dark, 0, PHONE_HALF * 0.55, -PHONE_T * 0.88));
   top.add(mesh(new THREE.CylinderGeometry(0.0026, 0.003, 0.012, 10), body, PHONE_W * 0.34, PHONE_HALF + 0.004, -PHONE_T * 0.6));
@@ -782,6 +822,7 @@ function makePhone() {
     hinge,
     top,
     bottom,
+    hingePart,
     CLOSED,
     OPEN,
     drawScreen,
@@ -948,7 +989,10 @@ export function makeItem(id) {
 /** 딜러 머리 늘리기 (2026-11-14 사용자 24차, [🛠 조정] ① 딜러 머리): w = 양옆, h = 위아래, d = 앞뒤 (1 = 그대로) */
 export const HEAD_SHAPE = { w: 1, h: 1, d: 1 };
 export const HAND_POSES = {
-  relax: { curl: [0.32, 0.36, 0.4, 0.44], thumb: 0.25, thumbIn: 0.2, spread: 0.04 },
+  // (2026-11-15 사용자가 [🛠 조정]으로 맞춤) 딜러가 다시 나타날 때 테이블 테두리를 잡는 손
+  relax: { curl: [0.7, 0.78, 0.74, 0.72], thumb: 0.25, thumbIn: 0.2, spread: 0.04, ty: 0.419, thumb0: 0.18, thumb1: 1.68 },
+  // (2026-11-15 사용자) 수갑에 묶인 두 손: 거의 주먹으로 접힘 (위에서 덮어 쥠·주먹 값을 바꿔도 이 손은 그대로)
+  cuffed: { curl: [0.86, 0.88, 0.9, 0.92], thumb: 0.6, thumbIn: 0.8, spread: 0, ty: 0.6, thumb0: 0.45, thumb1: 1.2 },
   // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
   // (2026-11-14 사용자 2차) 사람 손처럼: 뿌리 마디는 조금, 끝으로 갈수록 더 굽음. 엄지는 첫 마디를 펴고 끝 마디를 살짝 굽힘
   // (2026-11-14 사용자가 [🛠 조정]으로 맞춤)
