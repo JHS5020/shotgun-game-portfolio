@@ -2,7 +2,7 @@
 // 플레이어는 손이 없다 — 물건이 시야 앞으로 떠 와서 쓰이고 버려진다.
 // 딜러는 큰 얼굴(시선)과 흰 장갑 두 개로만 움직인다.
 import * as THREE from 'three';
-import { animate, moveTo, wait, ease } from './scene/anim.js';
+import { animate, moveTo, wait, ease, SPEED } from './scene/anim.js';
 import { TABLE_Y, makeShell } from './scene/models.js';
 import { slotPos, RIM_TOP, HALF_W, RIM_W, NEAR_Z, TZ } from './scene/table.js';
 import { CUFF_POINT, CUFF_VIEW, SAW_VIEW, GRIP_FIST } from './scene/stage.js';
@@ -197,7 +197,8 @@ export class Director {
     // (보여 주는 순서는 실제 장전 순서와 무관)
     const types = known ? shuffled([...Array(e.live).fill('live'), ...Array(e.blank).fill('blank')]) : Array(e.total).fill('unknown');
     // 탄 확인으로 확대되는 동안 지난 장전의 탄피를 치운다
-    await Promise.all([st.look('strip', 850, ease.inOut), wait(150).then(() => st.clearShells(400))]);
+    // (2026-11-15 사용자 27차) 탄 확인하러 가는 시선을 더 빠르게 (0.85 → 0.6초)
+    await Promise.all([st.look('strip', 600, ease.inOut), wait(120).then(() => st.clearShells(380))]);
     await st.table.flipStrip(types, {
       onWhirr: () => this.sound.whirr(),
       onClack: () => this.sound.clack(),
@@ -228,9 +229,9 @@ export class Director {
       const tq = new THREE.Quaternion();
       for (let i = 0; i < n; i++) {
         this.sound.shellLoad();
-        // (2026-11-15 사용자) 탄 넣는 속도 조금 더 빠르게 (200+90 → 160+60ms)
+        // (2026-11-15 사용자) 탄 넣는 속도 조금 더 빠르게 (200+90 → 160+60ms) → (27차) 20% 더 빠르게 (128+48ms)
         await animate(
-          160,
+          128,
           (k) => {
             const a = Math.sin(k * Math.PI);
             tq.setFromAxisAngle(ax, -a * 0.32);
@@ -239,13 +240,13 @@ export class Director {
           ease.inOut,
         );
         st.gunJolt(0.004);
-        if (i < n - 1) await wait(60);
+        if (i < n - 1) await wait(48);
       }
       st.gloveFollow = held;
     } else {
       for (let i = 0; i < n; i++) {
         this.sound.shellLoad();
-        await wait(260);
+        await wait(208);
       }
     }
     // 마지막 탄을 넣으면 곧바로 총을 내려놓는다 (on_reload)
@@ -624,12 +625,15 @@ export class Director {
           await wait(400);
         } else {
           // (사용자 GIF) 쏜 뒤: 딜러를 보는 시선 그대로 총이 왼쪽 아래로 내려가며 가로로 눕고 → 철컥 펌프
+          // (2026-11-15 사용자 27차) 총이 좌표에 고정된 듯 가만히 있지 않게: 내리고 펌프질하는 내내 사람 손처럼 느리게 떠돌며 흔들린다(handDrift)
+          st.handDrift = 1;
           await st.gunPath([this._gk('afterDealer')], 750, ease.inOut);
           await wait(250);
           await st.pump({ eject: e.shell });
           countOut();
           await wait(400);
         }
+        st.handDrift = 0; // 내려놓는 동안 서서히 (테이블에 가까울수록 저절로 0)
         await Promise.all([this._gunToTable(620), wait(60).then(() => st.look('base', 600))]);
         st.follow(null);
         s.thud();
@@ -977,7 +981,7 @@ export class Director {
     mesh.quaternion.copy(itemQ);
     mesh.position.copy(grab).add(rel);
     st.grip(mesh, k, g);
-    this.sound.insert();
+    // (2026-11-15 사용자 27차) 집는 순간의 "틱" 소리 없음
     st.holdSway(mesh, { glove: k, amp: 0.8 });
     // 톱: 가져온 뒤로는 계속 나를 본다
     wait(200).then(() => (item === 'saw' ? st.gazeAtPlayer() : st.gazeAt(H.pos)));
@@ -988,6 +992,70 @@ export class Director {
     await moveTo(mesh, { pos: H.pos, quat: H.quat, scale }, 650, ease.glove);
     st.holdSway(mesh, { glove: k, amp: 1 });
     return k;
+  }
+  /**
+   * (2026-11-15 사용자 27차) 딜러가 쥔 물건을 가볍게 "뿌리듯" 버린다 — 힘주어 던지거나 각지게 꺾지 않는다.
+   * 손은 keys(물건 기준 지점들)를 지나는 한 곡선으로 멈춤 없이 움직이고, 도중(rel)에 물건이 그 순간 손의 속도 그대로 손을 떠난다.
+   * 손은 그 뒤에도 멈추지 않고 같은 흐름으로 감속하며 제자리(쉬는 자세)로 돌아간다.
+   */
+  async _fling(mesh, k, keys, ms, { rel = 0.55, spin = 4, lift = 0.2, life = 1.4, gain = 1 } = {}) {
+    const st = this.stage;
+    const gl = st.dealer.userData.gloves[k];
+    const pose0 = st.handPose[k] ?? st.grips.get(mesh)?.pose ?? 'fist';
+    st.unholdSway(mesh, true);
+    st.release(mesh);
+    st.handPose[k] = pose0; // 놓기 전까지는 쥔 손 모양 그대로
+    // 손과 물건의 상대 관계 (지금 쥔 모양 그대로)
+    const invQ = mesh.quaternion.clone().invert();
+    const offP = gl.position.clone().sub(mesh.position).applyQuaternion(invQ);
+    const offQ = invQ.clone().multiply(gl.quaternion);
+    const P = [mesh.position.clone(), ...keys.map((x) => x.pos.clone())];
+    const Q = [mesh.quaternion.clone()];
+    for (const x of keys) Q.push(x.quat ? x.quat.clone() : Q[Q.length - 1].clone());
+    const n = P.length - 1;
+    const curve = new THREE.CatmullRomCurve3(P, false, 'centripetal');
+    const sm = (u) => u * u * (3 - 2 * u);
+    // 손의 진행: 천천히 출발 → 놓는 즈음 가장 빠름 → 감속 (한 번의 손목 털기)
+    const pose = (u) => {
+      const s = sm(Math.min(1, Math.max(0, u)));
+      const x = s * n;
+      const i = Math.min(n - 1, Math.floor(x));
+      const q = new THREE.Quaternion().slerpQuaternions(Q[i], Q[i + 1], sm(x - i) * 0.5 + (x - i) * 0.5);
+      return [curve.getPoint(s), q];
+    };
+    const rest = st.gloveRestPose()[k];
+    const restQ = new THREE.Quaternion().setFromEuler(rest.rot);
+    let flung = false;
+    await animate(
+      ms,
+      (_, u) => {
+        const [p, q] = pose(u);
+        const gp = offP.clone().applyQuaternion(q).add(p);
+        const gq = q.clone().multiply(offQ);
+        if (!flung) {
+          mesh.position.copy(p);
+          mesh.quaternion.copy(q);
+          if (u >= rel) {
+            flung = true;
+            // 그 순간의 손 속도 그대로 놓는다 (파티클은 실제 시간으로 움직이므로 속도 배율을 곱한다)
+            const du = 0.02;
+            const [p2] = pose(u + du);
+            const v = p2.sub(p).divideScalar((du * ms) / 1000).multiplyScalar(SPEED.value * gain).add(V(0, lift, 0));
+            st.toss(mesh, v, spin, life);
+            st.handPose[k] = 'open'; // 놓으면서 손가락이 풀린다
+          }
+        }
+        if (flung) {
+          const w = sm((u - rel) / (1 - rel));
+          gp.lerp(rest.pos, w);
+          gq.slerp(restQ, w);
+        }
+        gl.position.copy(gp);
+        gl.quaternion.copy(gq);
+      },
+      ease.linear,
+    );
+    st.handPose[k] = null;
   }
   /** 다 쓴 아이템: 그 자리에서 사라지지 않고 시야 밖으로 던져 버린다 (테이블을 뚫지 않게 높이 던짐) */
   _dispose() {
@@ -1157,38 +1225,43 @@ export class Director {
     //  - 들어 올릴 때부터 자연스럽게: 손목을 뒤로 젖히며(렌즈가 딜러 쪽으로 넘어감) 대각선으로 비스듬히 기울어 올라간다 (일자로 서서 올라가지 않음)
     //  - 손목 자체는 높이 솟구치지 않는다 (높이는 손목을 젖혀 렌즈가 넘어가는 것으로)
     //  - 테두리에 부딪힌 뒤 거기서 멈추지 않고 손이 테이블 끝 너머 아래로 살짝 더 내려간다
-    const ROLL_W = -0.42; // 치켜들 때 대각선 기울기 (렌즈 면 축으로)
+    //  - (2026-11-15 사용자 27차, GIF 딜러가돋보기쓰기) 더 크게: 손이 얼굴(이마) 높이까지, 내 기준 오른쪽(얼굴 쪽)으로 치켜들고
+    //    렌즈는 오른쪽 위로 대각선 → 거기서 바깥 아래(내 기준 왼쪽 테두리)로 크게 대각선을 그리며 내려친다
+    const ROLL_W = 0.8; // 치켜들 때 대각선 기울기 (렌즈 면 축으로, + = 렌즈가 내 기준 오른쪽 위)
     const ROLL_H = -0.15; // 내려칠 때
-    const TH_BACK = -0.55; // 치켜든 꼭대기에서 렌즈가 뒤(딜러 쪽)로 넘어간 각
+    const TH_BACK = -0.72; // 치켜든 꼭대기에서 렌즈가 뒤(딜러 쪽)로 넘어간 각
     const rollQ = (r) => new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), r);
     const qAt = (th, r) => orient(th).multiply(rollQ(r));
     const lensDir = (q) => V(0, 1, 0).applyQuaternion(q);
     const qHitD = qAt(TH_HIT, ROLL_H);
     const oHitD = R.clone().addScaledVector(lensDir(qHitD), -TIP).add(V(0, 0.003, 0));
     const hHitD = oHitD.clone().addScaledVector(lensDir(qHitD), HAND);
-    const hWindD = R.clone().add(V(0.02, 0.17, -0.05));
+    const hWindD = R.clone().add(V(0.085, 0.35, -0.15)); // 손은 얼굴 왼쪽 가장자리(GIF), 렌즈가 얼굴 쪽으로 기운다
+    // 내려치는 길은 바깥(내 기준 왼쪽)으로 살짝 볼록한 큰 대각선
+    const hBulge = hWindD.clone().lerp(hHitD, 0.5).add(V(-0.06, 0.03, 0.03));
     {
       const h0 = m.position.clone().addScaledVector(lensDir(m.quaternion), HAND);
-      const curve = new THREE.CatmullRomCurve3([h0, h0.clone().lerp(hWindD, 0.6).add(V(0, 0.03, 0)), hWindD, hHitD], false, 'centripetal');
+      const curve = new THREE.CatmullRomCurve3([h0, h0.clone().lerp(hWindD, 0.55).add(V(0.02, 0.04, 0)), hWindD, hBulge, hHitD], false, 'centripetal');
+      const PW = 0.42; // 렌즈가 치켜든 기울기에 다 닿는 진행 (손이 꼭대기에 닿기 조금 전 — 채찍처럼)
       const q0 = m.quaternion.clone();
       const qW = qAt(TH_BACK, ROLL_W);
       const s0 = m.scale.x;
-      // 진행: 올라갈 땐 느긋하게(0~0.55), 꼭대기에서 멈추지 않고 내려칠수록 빨라진다
+      // 진행: 올라갈 땐 느긋하게, 꼭대기에서 멈추지 않고 내려칠수록 빨라진다 (동작이 커진 만큼 0.76 → 0.9초)
       const P = (u) => 1.3 * u - 2.0 * u * u + 1.7 * u * u * u;
       let swung = false;
       s.whoosh();
       await animate(
-        760,
+        900,
         (_, u) => {
           const p = Math.min(1, P(u));
           const h = curve.getPoint(Math.min(1, p));
-          if (p < 0.55) m.quaternion.slerpQuaternions(q0, qW, ease.inOut(p / 0.55));
+          if (p < PW) m.quaternion.slerpQuaternions(q0, qW, ease.inOut(p / PW));
           else {
             if (!swung) {
               swung = true;
               s.whoosh();
             }
-            const k = Math.pow((p - 0.55) / 0.45, 1.25);
+            const k = Math.pow((p - PW) / (1 - PW), 1.25);
             m.quaternion.copy(qAt(TH_BACK + (TH_HIT - TH_BACK) * k, ROLL_W + (ROLL_H - ROLL_W) * k));
           }
           m.scale.setScalar(s0 + (S - s0) * Math.min(1, p * 2));
@@ -1281,18 +1354,26 @@ export class Director {
       await wait(300);
       await this.say(Math.random() < 0.5 ? '흥미롭군…' : '아주 흥미롭군…', 1400);
       await Promise.all([wait(1200), peer]);
-      // 고개를 되돌리는 것과 동시에, 손은 렌즈를 눈에서 떼며 그대로 옆 어둠으로 휙 던진다 (한 동작)
-      const flick = m.position.clone().add(V(-0.2, 0.08, -0.12));
-      st.unholdSway(m, true);
-      await Promise.all([
-        animate(420, (k) => head(1 - k), ease.inOut),
-        st.flow([{ obj: m, keys: [{ pos: m.position.clone().add(V(-0.04, -0.02, -0.02)) }, { pos: flick, quat: E(1.2) }], w: [0.8, 1] }], 300, ease.in),
-      ]);
+      // 고개를 되돌리는 것과 동시에, 손은 렌즈를 눈에서 떼며 바깥으로 가볍게 뿌리듯 놓는다 (한 동작)
+      // (2026-11-15 사용자 27차) 힘주어 휙 던지지 않는다 — 각지게 꺾이거나 중간에 끊기지 않고, 손은 놓은 뒤에도 같은 흐름으로 제자리로
+      const p0 = m.position.clone();
+      const headBack = animate(650, (k) => head(1 - k), ease.inOut);
+      this.active = null;
+      await this._fling(
+        m,
+        a.glove,
+        [
+          { pos: p0.clone().add(V(-0.025, -0.03, 0.005)), quat: E(0.78) }, // 눈에서 떼며 살짝 아래로
+          { pos: p0.clone().add(V(-0.1, -0.035, -0.04)), quat: E(1.0) }, // 바깥으로 흘러가며 손목이 풀린다
+          { pos: p0.clone().add(V(-0.19, -0.005, -0.09)), quat: E(1.3) }, // 가볍게 털어 놓는 곳
+          { pos: p0.clone().add(V(-0.23, -0.03, -0.11)), quat: E(1.4) }, // 손은 조금 더 지나간다
+        ],
+        1000,
+        { rel: 0.6, spin: 3.5, lift: 0.3, gain: 0.85 },
+      );
+      await headBack;
       d.head.position.z = hz0;
       st.headDrop = drop0;
-      this.active = null;
-      st.toss(m, V(-1.1, 0.6, -0.6), 10, 1.4);
-      await st.glovesRest(450);
       st.gazeAtPlayer();
       await wait(300);
       return;
@@ -2174,25 +2255,69 @@ export class Director {
         st.slideCutPiece(260);
       }
       await wait(650);
-      // 4) (2026-11-15 사용자) 톱을 위로 뽑으면서 동시에 날을 접고 → 그대로 곧바로 딜러 옆(어둠)으로 던져 버린다. 시선은 제자리로
-      const back = Promise.all([this.goHome(420), st.zoomTo(1, 420)]);
+      // 4) (2026-11-15 사용자 27차) 톱을 위로 "천천히" 뽑는다 — Y 값만 곧게 올리지 않고 사람 손처럼:
+      //    박힌 날을 빼느라 처음엔 앞뒤로 살짝 흔들며(나무에 물린 걸 푸는 듯) 조금씩 올라오고, 올라오는 동안 손이 조금씩 흔들리며 딜러 쪽으로 기운다.
+      //    날 끝이 테이블에서 빠진 뒤부터 날이 서서히 접힌다(끝에서 틱) → 멈춤 없이 그대로 옆 어둠으로 가볍게 버린다. 시선은 뽑는 도중부터 천천히 제자리로
       const pu0 = m.position.clone();
       const qu0 = m.quaternion.clone();
-      const up1 = pu0.clone().add(V(-0.04, 0.2, -0.08));
-      const qu1 = qu0.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 0.35));
+      const up1 = pu0.clone().add(V(-0.05, 0.22, -0.07));
+      const qu1 = new THREE.Quaternion().setFromAxisAngle(V(0.2, 0, 1).normalize(), 0.3).multiply(qu0);
       const closed = m.userData.closedAngle ?? -Math.PI;
-      s.bladeTick?.();
-      await animate(280, (k) => {
-        m.position.lerpVectors(pu0, up1, k);
-        m.quaternion.slerpQuaternions(qu0, qu1, k);
-        blade.rotation.z = closed * Math.min(1, k * 1.25);
-      }, ease.inOut);
+      const rockAx = gd.clone(); // 총 방향 축으로 앞뒤로 까딱 (날이 나무에서 풀려나게)
+      const sm = (x) => {
+        const c = Math.min(1, Math.max(0, x));
+        return c * c * (3 - 2 * c);
+      };
+      const nq = new THREE.Quaternion();
+      const PULL_MS = 1150;
+      const back = wait(PULL_MS * 0.5).then(() => Promise.all([this.goHome(900), st.zoomTo(1, 900)]));
+      let ticked = false;
+      await animate(
+        PULL_MS,
+        (_, u) => {
+          const g = sm(u);
+          const pi = Math.PI;
+          // 처음엔 나무에 물려 거의 안 올라오다가(살짝 버팀) 빠지면서 쑥 — 그다음 천천히
+          const lift = sm(u * 1.05) * 0.85 + sm((u - 0.12) / 0.3) * 0.15;
+          const free = 1 - sm(u / 0.38); // 박혀 있는 동안만 흔들어 빼는 동작
+          m.position.lerpVectors(pu0, up1, lift);
+          m.position.x += 0.0045 * Math.sin(u * pi * 3.1 + 0.4) * (1 - 0.5 * u) + 0.002 * Math.sin(u * pi * 7.3 + 1.2);
+          m.position.y += 0.003 * Math.sin(u * pi * 4.4 + 0.7) * (1 - u);
+          m.position.z += 0.004 * Math.sin(u * pi * 2.5 + 1.9) * (1 - 0.4 * u);
+          m.quaternion.slerpQuaternions(qu0, qu1, g);
+          nq.setFromAxisAngle(rockAx, 0.075 * Math.sin(u * pi * 5.5) * free + 0.02 * Math.sin(u * pi * 2.2 + 0.8) * (1 - free));
+          m.quaternion.premultiply(nq);
+          // 날 끝이 테이블에서 빠진 뒤부터 서서히 접힌다
+          const f = sm((u - 0.36) / 0.5);
+          blade.rotation.z = closed * f;
+          if (!ticked && f > 0.97) {
+            ticked = true;
+            s.bladeTick?.();
+          }
+        },
+        ease.linear,
+      );
       blade.rotation.z = closed;
+      if (!ticked) s.bladeTick?.();
       this.active = null;
+      // 멈추지 않고 그대로 딜러 옆(내 기준 왼쪽 뒤) 어둠으로 가볍게 버린다
+      const pe = m.position.clone();
+      const qe = m.quaternion.clone();
+      const twist = (a) => new THREE.Quaternion().setFromAxisAngle(V(0.3, 0, 1).normalize(), a).multiply(qe);
       s.whoosh();
-      st.handPose.r = null;
-      st.toss(m, V(-1.3, 1.0, -1.2), 10, 1.4);
-      await Promise.all([st.glovesRest(450), back]);
+      await this._fling(
+        m,
+        'r',
+        [
+          { pos: pe.clone().add(V(-0.04, 0.035, -0.03)), quat: twist(0.12) },
+          { pos: pe.clone().add(V(-0.12, 0.045, -0.09)), quat: twist(0.35) },
+          { pos: pe.clone().add(V(-0.2, 0.02, -0.15)), quat: twist(0.6) },
+          { pos: pe.clone().add(V(-0.24, -0.02, -0.18)), quat: twist(0.7) },
+        ],
+        850,
+        { rel: 0.55, spin: 5, lift: 0.35, gain: 0.9 },
+      );
+      await back;
       st.gazeAtPlayer();
     }
     this.hud.caption(mine ? '🪚 총열을 잘라냈다 — 다음 실탄 피해 2' : '🪚 딜러가 총열을 잘라냈다', 'system');

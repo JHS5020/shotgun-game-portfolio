@@ -201,6 +201,7 @@ export class Stage {
     this._pumpLook = 0;
     this._pumpLookT = 0;
     this._pumpLookV = 0;
+    this.handDrift = 0; // (27차) 사람 손처럼 느리게 떠도는 총 흔들림 (0~1, _applyGunSway)
     this._pumpBody = 0; // (24차) 펌프질하는 동안 총 전체가 같이 움직이는 정도 (용수철처럼 따라감)
     this._pumpBodyV = 0;
     this.sfx = null; // 소리 (director 가 넣어 준다: 펌프 철컥-착)
@@ -706,6 +707,20 @@ export class Stage {
       g.position.y += (n(23, 2.4) * 0.6 + n(31, 0.8) * 0.4) * 0.0011 * nv;
       this._swE.x += (n(21, 1.2) * 0.6 + n(29, 2.7) * 0.4) * 0.005 * nv;
       this._swE.y += (n(17, 0.5) * 0.6 + n(33, 1.4) * 0.4) * 0.004 * nv;
+    }
+    // (2026-11-15 사용자 27차) 사람이 움직이며 든 총: 좌표에 꽂힌 듯 고정되지 않고 느리게 떠돌며 흔들린다 (handDrift 0~1).
+    // 내가 딜러를 쏜 뒤 내리고 펌프질하는 동안 켠다. 테이블에 가까워질수록 저절로 줄어 놓을 때 튀지 않는다
+    this._driftNow ??= 0;
+    const dv = (this._driftNow += ((this.handDrift || 0) - this._driftNow) * Math.min(1, dt * 3));
+    if (dv > 0.002) {
+      const near = Math.min(1, Math.sqrt(g.position.distanceToSquared(GUN_REST.pos)) / 0.15);
+      const a = dv * near;
+      g.position.x += (n(0.71, 0.4) * 0.5 + n(1.33, 2.1) * 0.32 + n(2.47, 1.0) * 0.18) * 0.011 * a;
+      g.position.y += (n(0.59, 1.3) * 0.5 + n(1.21, 0.2) * 0.32 + n(2.11, 2.6) * 0.18) * 0.012 * a;
+      g.position.z += (n(0.83, 2.2) * 0.6 + n(1.67, 0.9) * 0.4) * 0.008 * a;
+      this._swE.x += (n(0.67, 0.9) * 0.55 + n(1.43, 2.4) * 0.3 + n(2.6, 0.5) * 0.15) * 0.035 * a;
+      this._swE.y += (n(0.53, 1.7) * 0.55 + n(1.27, 0.3) * 0.3 + n(2.3, 1.9) * 0.15) * 0.03 * a;
+      this._swE.z += (n(0.77, 2.9) * 0.55 + n(1.51, 1.4) * 0.3 + n(2.9, 0.1) * 0.15) * 0.045 * a;
     }
     g.quaternion.multiply(this._swQ.setFromEuler(this._swE));
     this._swayOn = true;
@@ -3001,6 +3016,7 @@ export class Stage {
     this._selfLive = null;
     this._pumpLookT = this._pumpLook = this._pumpLookV = 0;
     this._pumpBody = this._pumpBodyV = 0;
+    this.handDrift = this._driftNow = 0;
     this.follow(null);
     this._kickT = this.kick = 0;
     this.hidePaddles(0);
