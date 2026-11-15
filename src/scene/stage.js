@@ -1395,6 +1395,7 @@ export class Stage {
           const m = this.setSlotItem(side, slot, id);
           const target = m.position.clone();
           const qSlot = m.quaternion.clone();
+          const sSlot = m.scale.x; // (29차 사용자) 칸에 놓일 크기 (톱처럼 칸 크기가 다른 아이템이 마지막에 갑자기 커지지 않게)
           // 보여 줄 때: 내 눈을 향하되 정면 일자가 아니라 대각선으로 기울이고, 오른쪽은 앞으로·왼쪽은 뒤로 틀어 입체감 있게
           const o = new THREE.Object3D();
           o.position.copy(show);
@@ -1423,7 +1424,7 @@ export class Stage {
               m.position.lerpVectors(show, target, k);
               m.position.y += Math.sin(k * Math.PI) * 0.05;
               m.quaternion.slerpQuaternions(qShow, qSlot, k);
-              m.scale.setScalar(SS + (ITEM_SCALE - SS) * k);
+              m.scale.setScalar(SS + (sSlot - SS) * k);
             },
             ease.inOut,
           );
@@ -1449,9 +1450,10 @@ export class Stage {
   async spawnSlotItem(side, slot, id) {
     const m = this.setSlotItem(side, slot, id);
     const target = m.position.clone();
+    const sSlot = m.scale.x;
     m.position.y += 0.18;
     m.scale.setScalar(0.01);
-    await moveTo(m, { pos: target, scale: ITEM_SCALE }, 380, ease.out);
+    await moveTo(m, { pos: target, scale: sSlot }, 380, ease.out);
   }
   _dropHit(m) {
     if (m?.userData.hit) {
@@ -2209,7 +2211,8 @@ export class Stage {
       }
       // 판이 가슴(카메라 아래·뒤)을 향하도록 안쪽으로 살짝 틀고 기울인다
       p.rotation.set(0.15, sx * 0.95, sx * -0.1);
-      p.userData.home = new THREE.Vector3(sx * 0.19, -0.13, -0.3);
+      p.userData.home = new THREE.Vector3(sx * 0.2, -0.13, -0.3);
+      p.scale.setScalar(1.3); // (29차 2 사용자) 패드 자체를 크게
       p.userData.sx = sx;
       p.userData.rot0 = p.rotation.clone();
       // (29차 사용자) 눈을 뜨는 순간부터 양쪽에 직사각형 판이 가슴에 댄 자리 그대로 보인다 (돌아 들어오지 않음)
@@ -2253,7 +2256,7 @@ export class Stage {
       const info = ps.map((p) => {
         const sx = p.userData.sx;
         const q0 = p.quaternion.clone();
-        const ends = [V(0, 0, 0.075), V(0, 0, -0.075)].map((v) => v.applyQuaternion(q0).add(p.position));
+        const ends = [V(0, 0, 0.075), V(0, 0, -0.075)].map((v) => v.multiplyScalar(p.scale.x).applyQuaternion(q0).add(p.position));
         const pivot = sx * ends[0].x > sx * ends[1].x ? ends[0] : ends[1];
         return { sx, q0, pivot, rel: p.position.clone().sub(pivot) };
       });
@@ -2919,7 +2922,7 @@ export class Stage {
   _edgeGrip() {
     // (29차 사용자 [🛠 조정]) 오른손(내 기준 왼쪽) 자리 (-0.2, 0.864, -0.565) 각도(도) (5.7, 11.3, -1.1) 그대로, 왼손은 좌우 대칭
     const D = Math.PI / 180;
-    const P = { x: 0.2, y: 0.864, z: -0.565 };
+    const P = { x: 0.08, y: 0.864, z: -0.565 }; // (29차 2) 생각보다 가운데를 잡는다: x ±0.08
     const mk = (sx) => ({
       pos: V(sx * P.x, P.y, P.z),
       quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(5.7 * D, -sx * 11.3 * D, sx * 1.1 * D)),

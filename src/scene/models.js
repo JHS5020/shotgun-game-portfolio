@@ -1024,7 +1024,8 @@ export const HAND_POSES = {
   // (29차 사용자) 전화기 집듯이 판을 손바닥에 얹고 감싸 쥠 (손가락은 판 가장자리를 넘어 살짝 굽고, 엄지는 옆을 따라 누름)
   phone: { curl: [0.55, 0.6, 0.65, 0.7], j: [1.0, 1.5, 1.1], thumb: 0.35, thumbIn: 0.35, thumb0: 0.2, thumb1: 0.45, spread: 0.02 },
   // (29차 사용자) 엄지·검지로만 집고 나머지 세 손가락은 다 접음 (담배 한 개비·알약)
-  pick: { curl: [0.45, 1, 1, 1], fj: [[0.45, 0.55, 0.35], null, null, null], thumb: 0.5, thumbIn: 0.75, thumb0: 0.35, thumb1: 0.45, spread: 0 },
+  // (29차 2 사용자) 손가락 사이가 담배 굵기 정도 — 엄지·검지 끝 사이(중심 간) 약 3cm = 손가락 굵기 빼면 약 1.3cm 틈 (손 모델에서 잰 값)
+  pick: { curl: [0.45, 1, 1, 1], fj: [[0.8, 0.85, 0.5], null, null, null], thumb: 0.5, thumbIn: 0.55, thumb0: 0.2, thumb1: 0.3, ty: -0.3, spread: 0 },
   // 작은 물건을 엄지·검지로 집음
   pinch: { curl: [0.45, 0.55, 0.65, 0.7], thumb: 0.5, thumbIn: 0.6, spread: 0.02 },
 };
@@ -1163,6 +1164,7 @@ function makeGlove(thumbSide) {
     const a = iTip.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
     const tTip = tJoints[1].children.find((c) => c.isGroup && !c.isMesh) ?? tJoints[1];
     const b = tTip.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    g.userData.pinchGap = a.distanceTo(b); // 두 손가락 끝 사이 거리 (이 손 좌표)
     return a.add(b).multiplyScalar(0.5);
   };
   g.userData.setHand('relax');
