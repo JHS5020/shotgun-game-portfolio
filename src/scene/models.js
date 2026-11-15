@@ -993,7 +993,8 @@ export const HAND_POSES = {
   // (2026-11-15 사용자가 [🛠 조정]으로 맞춤) 딜러가 다시 나타날 때 테이블 테두리를 잡는 손
   relax: { curl: [0.7, 0.78, 0.74, 0.72], thumb: 0.25, thumbIn: 0.2, spread: 0.04, ty: 0.419, thumb0: 0.18, thumb1: 1.68 },
   // (28차 사용자) 테이블 윗면을 잡는 손: 손바닥은 테두리 위, 손가락은 테두리 안쪽 끝을 넘어 펠트 쪽으로 살짝 굽어 내려앉음
-  edge: { curl: [0.36, 0.38, 0.4, 0.42], j: [0.9, 1.3, 1.0], thumb: 0.3, thumbIn: 0.15, spread: 0.07, thumb0: 0.25, thumb1: 0.7 },
+  // (29차 사용자가 [🛠 조정]으로 맞춤) 테두리를 꽉 움켜쥔 손 — 복귀할 때만 쓴다 (주먹 fist 와는 별개)
+  edge: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0, fy: [0, 0, 0, 0], ty: 2.094, tz: -0.559, thumb0: 1.22, thumb1: 1.26, fz: [0, 0, 0, 0.035] },
   // (2026-11-15 사용자) 수갑에 묶인 두 손: 거의 주먹으로 접힘 (위에서 덮어 쥠·주먹 값을 바꿔도 이 손은 그대로)
   cuffed: { curl: [0.86, 0.88, 0.9, 0.92], thumb: 0.6, thumbIn: 0.8, spread: 0, ty: 0.6, thumb0: 0.45, thumb1: 1.2 },
   // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
@@ -1020,6 +1021,10 @@ export const HAND_POSES = {
   cradle: { curl: [0.8, 0.82, 0.84, 0.87], thumb: 0.35, thumbIn: 0.15, spread: 0 },
   // (2026-11-14 사용자) 방아쇠를 잡는 손: 나머지 네 손가락은 손잡이를 감싸 쥐고, 검지는 뿌리 마디를 펴고 끝으로 갈수록 점점 접어 방아쇠에
   trigger: { curl: [0.5, 0.82, 0.84, 0.86], fj: [[0.15, 0.75, 0.7], null, null, null], thumb: 0.6, thumbIn: 0.75, spread: 0 },
+  // (29차 사용자) 전화기 집듯이 판을 손바닥에 얹고 감싸 쥠 (손가락은 판 가장자리를 넘어 살짝 굽고, 엄지는 옆을 따라 누름)
+  phone: { curl: [0.55, 0.6, 0.65, 0.7], j: [1.0, 1.5, 1.1], thumb: 0.35, thumbIn: 0.35, thumb0: 0.2, thumb1: 0.45, spread: 0.02 },
+  // (29차 사용자) 엄지·검지로만 집고 나머지 세 손가락은 다 접음 (담배 한 개비·알약)
+  pick: { curl: [0.45, 1, 1, 1], fj: [[0.45, 0.55, 0.35], null, null, null], thumb: 0.5, thumbIn: 0.75, thumb0: 0.35, thumb1: 0.45, spread: 0 },
   // 작은 물건을 엄지·검지로 집음
   pinch: { curl: [0.45, 0.55, 0.65, 0.7], thumb: 0.5, thumbIn: 0.6, spread: 0.02 },
 };
@@ -1150,6 +1155,16 @@ function makeGlove(thumbSide) {
     apply();
   };
   g.userData.applyHand = apply;
+  // (29차) 엄지 끝과 검지 끝 사이 가운데 (이 손 좌표) — 작은 물건을 집을 때 그 물건이 오는 곳
+  g.userData.pinchLocal = () => {
+    g.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+    const iTip = fingers[0].joints[2].children.find((c) => c.isGroup && !c.isMesh) ?? fingers[0].joints[2];
+    const a = iTip.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const tTip = tJoints[1].children.find((c) => c.isGroup && !c.isMesh) ?? tJoints[1];
+    const b = tTip.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    return a.add(b).multiplyScalar(0.5);
+  };
   g.userData.setHand('relax');
   return g;
 }
