@@ -449,7 +449,8 @@ function makeSaw() {
   const shape = new THREE.Shape();
   const teeth = 19;
   const edge = (x) => -(0.0115 - (0.004 * x) / L + 0.006 * (x / L) ** 2); // 톱니 쪽 가장자리 (-y)
-  const back = (x) => 0.0115 - (0.0095 * x) / L - 0.004 * (x / L) ** 2; // 등 (+y)
+  // (30차 사용자) 날을 더 넓게(길이는 그대로): 등을 올려 폭을 키움 — 접으면 휜 손잡이 가운데 아래로 톱등 가운데가 보인다
+  const back = (x) => 0.02 - (0.0085 * x) / L - 0.004 * (x / L) ** 2; // 등 (+y)
   shape.moveTo(-0.004, back(0));
   for (let i = 1; i <= 12; i++) shape.lineTo((L * i) / 12, back((L * i) / 12));
   shape.lineTo(L + 0.004, (edge(L) + back(L)) / 2 + 0.002);
@@ -462,7 +463,7 @@ function makeSaw() {
   shape.closePath();
   blade.add(mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.0014, bevelEnabled: false }), steel, 0, 0, -0.0007));
   // 날 등의 얇은 홈 줄 (반짝임)
-  blade.add(mesh(new THREE.BoxGeometry(L * 0.7, 0.0012, 0.0016), M(0x8f9399, { metalness: 0.9, roughness: 0.3 }), L * 0.42, 0.004, 0));
+  blade.add(mesh(new THREE.BoxGeometry(L * 0.7, 0.0012, 0.0016), M(0x8f9399, { metalness: 0.9, roughness: 0.3 }), L * 0.42, 0.009, 0));
   g.add(blade);
   // 접힌 각: 곧은 날이 휜 손잡이의 현을 따라 들어간다 (끝은 갈고리 속)
   const closedAngle = Math.atan2(-0.036, -(HL - 0.02));
@@ -918,20 +919,20 @@ function makePill() {
   tray.add(mesh(new THREE.BoxGeometry(W * 0.96, 0.001, D * 0.92), trayMat, 0, 0.0018, 0));
   for (const sx of [-1, 1]) tray.add(mesh(new THREE.BoxGeometry(0.001, Hh * 0.75, D * 0.92), trayMat, (sx * W * 0.96) / 2, Hh * 0.4, 0));
   for (const sz of [-1, 1]) tray.add(mesh(new THREE.BoxGeometry(W * 0.96, Hh * 0.75, 0.001), trayMat, 0, Hh * 0.4, (sz * D * 0.92) / 2));
-  // 은박 판 + 흰 알약 2x3
+  // 은박 판 + 흰 알약 4x3 = 12알 (30차 사용자: 알약을 작게, 서랍을 빼면 9알쯤 보이고 나머지 3알은 상자에 가려짐)
   tray.add(mesh(new THREE.BoxGeometry(W * 0.86, 0.0012, D * 0.8), M(0xbfc3c8, { metalness: 0.7, roughness: 0.35 }), 0, 0.003, 0));
   const pillMat = M(0xf1eee6, { roughness: 0.45 });
   let pill = null;
-  for (let r = 0; r < 2; r++) {
-    for (let c = 0; c < 3; c++) {
-      const p = mesh(new THREE.CapsuleGeometry(0.0046, 0.009, 6, 10), pillMat, 0.022 - c * 0.022, 0.0058, -0.01 + r * 0.02);
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const p = mesh(new THREE.CapsuleGeometry(0.003, 0.0055, 6, 10), pillMat, 0.0264 - c * 0.0176, 0.0052, -0.0125 + r * 0.0125);
       p.rotation.z = Math.PI / 2;
       tray.add(p);
-      if (r === 0 && c === 0) pill = p; // 서랍이 나오면 가장 먼저 드러나는 알약
+      if (r === 1 && c === 0) pill = p; // 꺼내 먹는 알약: 가장 먼저 드러나는 줄의 가운데
     }
   }
   g.add(tray);
-  g.userData = { restRot: [0, 0.8, 0], restY: 0, tray, pill, trayOut: W * 0.55 };
+  g.userData = { restRot: [0, 0.8, 0], restY: 0, tray, pill, trayOut: W * 0.74 };
   return g;
 }
 
@@ -996,6 +997,10 @@ export const HAND_POSES = {
   // (29차 사용자가 [🛠 조정]으로 맞춤) 테두리를 꽉 움켜쥔 손 — 복귀할 때만 쓴다 (주먹 fist 와는 별개)
   edge: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0, fy: [0, 0, 0, 0], ty: 2.094, tz: -0.559, thumb0: 1.22, thumb1: 1.26, fz: [0, 0, 0, 0.035] },
   // (2026-11-15 사용자) 수갑에 묶인 두 손: 거의 주먹으로 접힘 (위에서 덮어 쥠·주먹 값을 바꿔도 이 손은 그대로)
+  // (30차 사용자) 약 상자를 받친 손: 손바닥이 위, 네 손가락 위에 상자를 올리고 엄지로 위를 누름
+  tray: { curl: [0.18, 0.2, 0.24, 0.3], thumb: 0.55, thumbIn: 0.75, thumb0: 0.35, thumb1: 0.5, spread: 0.02 },
+  // (30차 사용자 [🛠 조정]) 인버터를 세워 쥔 왼손: 정면으로 쥔 주먹, 엄지가 위를 덮음
+  hold: { curl: [0.86, 0.88, 0.9, 0.92], thumb: 0.6, thumbIn: 0.8, spread: 0, ty: 1.431, thumb0: 0.88, thumb1: 1.56, tz: 0.105 },
   cuffed: { curl: [0.86, 0.88, 0.9, 0.92], thumb: 0.6, thumbIn: 0.8, spread: 0, ty: 0.6, thumb0: 0.45, thumb1: 1.2 },
   // (2026-11-14 GIF `딜러방에처음진입할때야`) 기다리는 손: 손바닥이 나를 보고 손가락마다 벌린 채, 아주 살짝 오므림
   // (2026-11-14 사용자 2차) 사람 손처럼: 뿌리 마디는 조금, 끝으로 갈수록 더 굽음. 엄지는 첫 마디를 펴고 끝 마디를 살짝 굽힘
@@ -1025,7 +1030,8 @@ export const HAND_POSES = {
   phone: { curl: [0.55, 0.6, 0.65, 0.7], j: [1.0, 1.5, 1.1], thumb: 0.35, thumbIn: 0.35, thumb0: 0.2, thumb1: 0.45, spread: 0.02 },
   // (29차 사용자) 엄지·검지로만 집고 나머지 세 손가락은 다 접음 (담배 한 개비·알약)
   // (29차 2 사용자) 손가락 사이가 담배 굵기 정도 — 엄지·검지 끝 사이(중심 간) 약 3cm = 손가락 굵기 빼면 약 1.3cm 틈 (손 모델에서 잰 값)
-  pick: { curl: [0.45, 1, 1, 1], fj: [[0.8, 0.85, 0.5], null, null, null], thumb: 0.5, thumbIn: 0.55, thumb0: 0.2, thumb1: 0.3, ty: -0.3, spread: 0 },
+  // (30차 사용자) 담배가 손가락에서 떨어져 보임 → 더 오므려 두 손가락이 담배를 실제로 누르게 (끝 사이 중심 약 2cm)
+  pick: { curl: [0.45, 1, 1, 1], fj: [[0.9, 0.95, 0.6], null, null, null], thumb: 0.5, thumbIn: 0.45, thumb0: 0.2, thumb1: 0.3, ty: -0.3, spread: 0 },
   // 작은 물건을 엄지·검지로 집음
   pinch: { curl: [0.45, 0.55, 0.65, 0.7], thumb: 0.5, thumbIn: 0.6, spread: 0.02 },
 };

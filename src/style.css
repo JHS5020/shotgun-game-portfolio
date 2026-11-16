@@ -627,7 +627,7 @@ button.test-btn {
   font-size: clamp(16px, 2.6vw, 24px);
   letter-spacing: 0.06em;
   color: #e9e4d8;
-  text-align: left;
+  text-align: center;
   line-height: 1.5;
   white-space: pre-wrap;
 }

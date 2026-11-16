@@ -466,6 +466,14 @@ export class Sound {
       }
     });
   }
+  /** (30차) 손 안에서 유리 통이 깨지는 작은 소리 하나 (짧고 날카롭게, 울림 없음) */
+  glassCrack() {
+    if (this._sample('glassBreak', { gain: 0.4, dur: 0.16, fade: 0.09 })) return;
+    this._play((t) => {
+      this._noiseAt(t, { type: 'highpass', freq: 4200, gain: 0.35, attack: 0.001, decay: 0.07 });
+      this._toneAt(t, { freq: 5200, gain: 0.05, attack: 0.001, decay: 0.08 });
+    });
+  }
   thud() {
     this._play((t) => {
       this._toneAt(t, { freq: 110, freqEnd: 45, gain: 0.8, attack: 0.002, decay: 0.25 });

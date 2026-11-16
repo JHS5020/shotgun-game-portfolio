@@ -225,6 +225,7 @@ export class Stage {
     this.gazeTarget = SEAT.clone();
     this.gazeOn = true;
     this.headTilt = 0;
+    this.headYaw = 0;
     // 딜러 손 모양을 연출이 직접 정할 때 (HAND_POSES 이름 또는 값). null 이면 자동(쥐고 있으면 쥔 모양, 아니면 살짝 굽힌 손)
     this.handPose = { r: null, l: null };
     this.gloveFollow = null;
@@ -814,6 +815,7 @@ export class Stage {
       this._headQ.slerp(this._dummy.quaternion, 1 - Math.exp(-dt * 4));
       d.head.quaternion.copy(this._headQ);
       if (this.headTilt) d.head.rotateZ(this.headTilt); // 고개 갸웃 (내 기준 + = 왼쪽 아래)
+      if (this.headYaw) d.head.rotateY(this.headYaw); // 고개 좌우 (몸 비틀기, + = 내 기준 오른쪽)
     } else this._headQ = null;
     if (this.gloveFollow) {
       this.gun.updateMatrixWorld();
@@ -2261,7 +2263,7 @@ export class Stage {
         return { sx, q0, pivot, rel: p.position.clone().sub(pivot) };
       });
       const dq = new THREE.Quaternion();
-      await animate(ms * 2.1, (k) => ps.forEach((p, i) => {
+      await animate(ms * 1.62, (k) => ps.forEach((p, i) => {
         const { sx, q0, pivot, rel } = info[i];
         dq.setFromAxisAngle(Y, -sx * 2.3 * k);
         p.position.copy(pivot).add(rel.clone().applyQuaternion(dq));
@@ -2922,7 +2924,7 @@ export class Stage {
   _edgeGrip() {
     // (29차 사용자 [🛠 조정]) 오른손(내 기준 왼쪽) 자리 (-0.2, 0.864, -0.565) 각도(도) (5.7, 11.3, -1.1) 그대로, 왼손은 좌우 대칭
     const D = Math.PI / 180;
-    const P = { x: 0.08, y: 0.864, z: -0.565 }; // (29차 2) 생각보다 가운데를 잡는다: x ±0.08
+    const P = { x: 0.034, y: 0.864, z: -0.565 }; // (30차 사용자) x ±0.034
     const mk = (sx) => ({
       pos: V(sx * P.x, P.y, P.z),
       quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(5.7 * D, -sx * 11.3 * D, sx * 1.1 * D)),
@@ -3104,6 +3106,7 @@ export class Stage {
     this.hidePaddles(0);
     this.renderer.toneMappingExposure = 1.1;
     this.headTilt = 0;
+    this.headYaw = 0;
     this.drawer.userData.open = 0;
     this.drawer.position.copy(this._drawerHome);
     for (const c of [...this.drawer.children]) if (c.userData.itemId) this.drawer.remove(c);
