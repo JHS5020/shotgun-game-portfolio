@@ -6,8 +6,8 @@ import { installSfxVariants, SFX, synthShot } from './sfxVariants.js';
 
 const MOODS = {
   // (2026-11-14 사용자 2차) "완전히 벽 바깥에서 들리는" 먹먹함 — normal 의 freq 는 설정(벽 너머 먹먹함, wallHz)으로 정한다
-  normal: { freq: 420, gain: 0.6, tc: 0.5, wall: true },
-  tension: { freq: 220, gain: 0.22, tc: 0.4, wall: 0.55 },
+  normal: { freq: 420, gain: 0.42, tc: 0.5, wall: true }, // (35차 사용자) 효과음이 묻혀서 배경음 기본 크기를 줄임 (0.6 → 0.42)
+  tension: { freq: 220, gain: 0.16, tc: 0.4, wall: 0.55 },
   adrenaline: { freq: 14000, gain: 0.95, tc: 0.12 },
   silent: { freq: 140, gain: 0.04, tc: 0.25 },
 };
@@ -812,6 +812,13 @@ export class Sound {
     this._play((t) => {
       this._toneAt(t, { type: 'square', freq: 1320, gain: 0.05, attack: 0.002, decay: 0.08 });
       this._toneAt(t, { type: 'square', freq: 1980, gain: 0.012, attack: 0.002, decay: 0.05 });
+    });
+  }
+  /** 인버터 불빛이 깜빡일 때의 짧은 삐 (hi = 조금 높은 음) */
+  blip(hi = 0) {
+    this._play((t) => {
+      this._toneAt(t, { type: 'square', freq: hi ? 2350 : 1960, gain: 0.045, attack: 0.002, decay: 0.07 });
+      this._toneAt(t, { type: 'sine', freq: hi ? 4700 : 3920, gain: 0.012, attack: 0.002, decay: 0.04 });
     });
   }
   /** 메시지 상자에 글자가 하나 찍힐 때의 작은 지직 소리 */

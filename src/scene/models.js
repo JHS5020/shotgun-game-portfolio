@@ -675,7 +675,7 @@ function makeInverter() {
   for (const sx of [-1, 1]) {
     g.add(mesh(new THREE.BoxGeometry(0.018, 0.002, 0.032), pcb, sx * 0.027, 0.005, -0.002));
     for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.004, 0.003, 0.006), M(0x0c0c0c), sx * (0.023 + (i % 2) * 0.007), 0.0075, -0.012 + i * 0.009));
-    const l = mesh(new THREE.SphereGeometry(0.0018, 8, 6), glow(sx < 0 ? 0xff2020 : 0x30ff40, 2), sx * 0.031, 0.007, 0.01);
+    const l = mesh(new THREE.SphereGeometry(0.0021, 8, 6), glow(sx < 0 ? 0xff2020 : 0x2a6cff, 2.4), sx * 0.031, 0.0072, 0.01); // 왼쪽 빨강 / 오른쪽 파랑
     leds.push(l);
     g.add(l);
   }
@@ -688,6 +688,36 @@ function makeInverter() {
     const w = mesh(new THREE.TorusGeometry(r, 0.0013, 6, 12, Math.PI), M(c), x, 0.005, -0.014);
     w.rotation.set(0, Math.PI / 2, 0);
     g.add(w);
+  }
+  // (35차 사용자) 전선을 더 조잡하게: 굵기·색·방향이 제각각인 선이 서로 넘나들고, 몇 가닥은 테두리 밖으로 삐져나온다
+  for (const [c, x, z, r, ry, rz, arc, th] of [
+    [0xc8a020, -0.024, 0.006, 0.01, 0.5, 0, 2.6, 0.0011],
+    [0x1c1c1c, 0.008, 0.014, 0.013, -0.3, 0, 2.9, 0.0014],
+    [0x2440a0, 0.026, -0.006, 0.009, 1.9, 0, 2.4, 0.001],
+    [0xa01818, -0.006, 0.013, 0.016, 0.15, 0.25, 2.2, 0.0012],
+    [0xd8d8d0, 0.012, -0.015, 0.008, 2.6, 0, 3.0, 0.0009],
+    [0x1c1c1c, -0.03, -0.012, 0.007, 1.2, -0.3, 2.8, 0.0013],
+    [0x2a7030, 0.03, 0.012, 0.0075, -1.1, 0.2, 2.7, 0.001],
+    [0xa01818, -0.039, 0.0, 0.009, 1.57, 0.5, 2.0, 0.0012],
+    [0xc8a020, 0.039, 0.004, 0.008, 1.57, -0.5, 2.1, 0.001],
+  ]) {
+    const w = mesh(new THREE.TorusGeometry(r, th, 5, 12, arc), M(c, { roughness: 0.7 }), x, 0.0055, z);
+    w.rotation.set(0, ry, rz);
+    g.add(w);
+  }
+  // 전선 묶은 절연 테이프·납땜 덩어리
+  for (const [x, z, c] of [
+    [-0.012, 0.016, 0x101010],
+    [0.02, -0.016, 0x8a7a30],
+    [0.004, 0.019, 0x101010],
+  ]) g.add(mesh(new THREE.BoxGeometry(0.006, 0.0035, 0.004), M(c, { roughness: 0.9 }), x, 0.0085, z));
+  // 위쪽 테두리에 불 꺼진 LED 한 줄
+  const topLeds = [];
+  for (let i = 0; i < 8; i++) {
+    const l = mesh(new THREE.SphereGeometry(0.0017, 8, 6), M(i % 3 === 0 ? 0x3a1414 : i % 3 === 1 ? 0x3a3414 : 0x14301a, { roughness: 0.35 }), -0.0315 + i * 0.009, 0.0128, -D / 2 + 0.002);
+    l.scale.y = 0.7;
+    topLeds.push(l);
+    g.add(l);
   }
   // 아래쪽 단자 4개
   for (let i = 0; i < 4; i++) g.add(mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.006, 10), M(0x2a2a2a, { metalness: 0.5 }), -0.03 + i * 0.02, 0.007, D / 2 - 0.008));
@@ -705,12 +735,13 @@ function makeInverter() {
   g.add(mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.0012, 24), M(0xe3e0d6, { roughness: 0.4 }), 0, 0.0105, 0));
   const valve = new THREE.Group();
   valve.add(mesh(new THREE.CylinderGeometry(0.0032, 0.0036, 0.008, 12), M(0x8f8f8d, { metalness: 0.9, roughness: 0.3 }), 0, 0.004, 0));
-  const lever = mesh(new THREE.BoxGeometry(0.024, 0.0045, 0.0065), dark, 0.006, 0.0085, 0);
+  // (35차 사용자) 한쪽으로 튀어나온 레버가 아니라, 동그란 받침을 가로지르는 일자 손잡이 — 가로로 있다가 세로로 돌린다
+  const lever = mesh(new THREE.BoxGeometry(0.0215, 0.0052, 0.0052), dark, 0, 0.0088, 0);
   valve.add(lever);
-  valve.add(mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.0046, 10), dark, 0.018, 0.0085, 0));
+  valve.add(mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.0058, 14), dark, 0, 0.0088, 0));
   valve.position.set(0, 0.011, 0);
   g.add(valve);
-  g.userData = { restRot: [0, 0.3, 0], restY: 0, valve, leds };
+  g.userData = { restRot: [0, 0.3, 0], restY: 0, valve, leds, topLeds };
   return g;
 }
 
@@ -772,7 +803,68 @@ function makePhone() {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.NearestFilter;
-  const drawScreen = (mode = 'off') => {
+  // (35차 사용자) 흰 바탕에 알 수 없는 기하학 무늬(점 무늬·네모 속 타원·집 모양 블록)가 왼쪽 위 대각선으로 계속 흘러간다
+  const TILE = 64;
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = TILE;
+  {
+    const c = tile.getContext('2d');
+    c.fillStyle = '#f4f4f0';
+    c.fillRect(0, 0, TILE, TILE);
+    c.fillStyle = '#111';
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const r = 0.7 + ((x * 3 + y * 5) % 4) * 0.35;
+      c.beginPath();
+      c.arc(x * 8 + (y % 2) * 4 + 2, y * 8 + 2, r, 0, 7);
+      c.fill();
+    }
+    c.lineWidth = 1.6;
+    c.strokeStyle = '#111';
+    c.fillStyle = '#f4f4f0';
+    // 네모 속 타원 두 장
+    for (const [x, y] of [[2, 2], [22, 2]]) {
+      c.fillRect(x, y, 18, 22);
+      c.strokeRect(x, y, 18, 22);
+      c.beginPath();
+      c.ellipse(x + 9, y + 12, 5, 7, 0, 0, 7);
+      c.lineWidth = 2.2;
+      c.stroke();
+      c.lineWidth = 1.6;
+    }
+    // 집 모양 블록 (세모 지붕 + 네모 칸들)
+    c.beginPath();
+    c.moveTo(34, 46);
+    c.lineTo(46, 32);
+    c.lineTo(58, 46);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    for (const [x, y, w, h] of [[34, 46, 12, 12], [46, 46, 12, 12], [4, 40, 26, 10], [4, 50, 13, 10]]) {
+      c.fillRect(x, y, w, h);
+      c.strokeRect(x, y, w, h);
+    }
+    c.beginPath();
+    c.arc(52, 14, 6, 0, 7);
+    c.fill();
+    c.stroke();
+  }
+  let pat = null;
+  const drawScreen = (mode = 'off', time = 0) => {
+    if (mode === 'pattern') {
+      pat ??= ctx.createPattern(tile, 'repeat');
+      const off = (time * 26) % TILE; // 왼쪽 위로 흘러가는 속도 (px/초)
+      ctx.save();
+      ctx.fillStyle = '#f4f4f0';
+      ctx.fillRect(0, 0, 96, 112);
+      ctx.translate(48, 56);
+      ctx.rotate(-0.13);
+      ctx.translate(-off, -off);
+      ctx.fillStyle = pat;
+      ctx.fillRect(-140 + off, -140 + off, 280, 280);
+      ctx.restore();
+      tex.needsUpdate = true;
+      return;
+    }
     ctx.fillStyle = mode === 'off' ? '#05070a' : '#0b1a12';
     ctx.fillRect(0, 0, 96, 112);
     if (mode === 'glitch') {

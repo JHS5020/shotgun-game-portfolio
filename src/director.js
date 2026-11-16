@@ -16,10 +16,12 @@ const UP = V(0, 1, 0);
 const DEALER_HEART = V(0.06, 0.97, -0.8); // 딜러 심장 (얼굴 아래 어둠 속 몸통)
 // (2026-11-15 사용자) 딜러가 아이템을 쥐는 곳: p = 아이템 자기 좌표(크기 1)에서 주먹 속이 오는 곳, a = 주먹을 꿰뚫는 축(엄지 쪽),
 // pose = 손 모양, f = 장갑 기준 주먹 속 자리(굵은 물건은 손바닥을 더 띄움)
+// (35차 사용자) 내 손목에 걸린 수갑: 아래 고리(손목)는 그대로, 위 고리만 오른쪽으로 기운다 (90도 = 똑바로 위)
+const PCUFF_ANG = Math.PI / 2 - 0.5;
 const DEALER_GRIP = {
   magnifier: { a: [0, 1, 0], p: [0, -0.042, 0] },
   // (31차 사용자 [🛠 조정]) 톱: 손잡이 가운데가 주먹 속, 손 각도는 박을 자세에서 (56, 24, 23.7)도 (_dealerHold 에서 계산)
-  saw: { a: [-1, 0, 0], p: [-0.1, -0.006, 0], pose: 'sawFist', twist: 95, shift: [-0.026, -0.026, 0.04] },
+  saw: { a: [-1, 0, 0], p: [-0.1, -0.006, 0], pose: 'sawFist', twist: 95, shift: [-0.026, -0.026, 0.04], palm: [-0.036, 0.016] },
   // 굵은 캔: 손바닥이 캔 옆면에 붙고 손가락이 감싼다 (캔 가운데가 손바닥에서 캔 반지름만큼)
   beer: { a: [0, 1, 0], p: [0, 0.035, 0], pose: 'grip', f: [0, -0.058, 0.02] },
   // (30차 사용자) 약 상자: 손바닥이 위 — 네 손가락 위에 상자를 올리고 엄지로 위를 받친다. 칸에서 집어 올 땐 리모컨 쥐듯 주먹(carry)
@@ -324,7 +326,7 @@ export class Director {
           120,
           (k) => {
             if (!m) return;
-            const ang = Math.PI / 2 - Math.sin(k * Math.PI) * 0.35;
+            const ang = PCUFF_ANG - Math.sin(k * Math.PI) * 0.35;
             m.rotation.set(0, 0, ang);
             m.position.copy(this._cuffPos(P, ang, m.scale.x));
           },
@@ -653,9 +655,8 @@ export class Director {
             [st.gunPose('held'), 0.22],
           ];
           const soft = (t) => 0.5 * t + 0.5 * (0.5 - 0.5 * Math.cos(Math.PI * t));
-          await Promise.all([st.gunPath(keys, 1050, soft), wait(600).then(() => st.look('gunHeld', 320, ease.inOut))]);
+          await Promise.all([st.gunPath(keys, 1050, soft), wait(840).then(() => st.look('gunHeld', 320, ease.inOut))]); // (35차) 총 돌리기가 80%쯤 됐을 때 고개가 돌아온다
           st.follow(st.gun, 1);
-          await wait(250);
           await st.pump({ eject: e.shell });
           countOut();
           await wait(400);
@@ -665,8 +666,9 @@ export class Director {
           st.handDrift = 1;
           // (34차 사용자, GIF `내가총들고딜러쏘기`) 딜러를 보는 시선은 그대로 — 총만 왼쪽 아래로 내려 눕히고 탄을 뺀다
           // (28차의 왼쪽으로 고개 돌리기·화면 기울기는 삭제: 탄 배출은 모두 같은 방식 — 시선을 따로 움직이지 않고 든 총에서 펌프)
+          // (35차 사용자) 쏜 뒤 화면은 움직이지 않는다 — 총의 흔들림만 (시선이 총을 따라가기·펌프 따라 보기 끔)
+          st.follow(null);
           await st.gunPath([this._gk('afterDealer')], 720, ease.inOut);
-          await wait(250);
           await st.pump({ eject: e.shell });
           countOut();
           await wait(400);
@@ -890,6 +892,9 @@ export class Director {
       // 사용자가 맞출 때 톱이 있던 칸(테스트 모드 딜러 3번 칸)에서의 손 방향으로 옮긴 양을 손 기준으로 바꾼다
       const qRef = this._reachQ(k, slotPos('dealer', 3));
       const f = GRIP_FIST.clone().sub(V(...G.shift).applyQuaternion(qRef.clone().invert())).applyQuaternion(tw.clone().invert());
+      // (35차 사용자) 펼치고 기다릴 때 손잡이가 손가락 마디를 뚫고 있었다 → 손잡이 단면이 손바닥과 감아쥔 손가락 사이(주먹 속)에 오게:
+      // 손 각도와 손잡이를 따라 쥔 자리(x)는 사용자 값 그대로, 손바닥 쪽 깊이(y·z)만 가까이서 네 방향으로 찍어 보고 맞춤
+      if (G.palm) f.set(f.x, G.palm[0], G.palm[1]);
       const gq = H.quat.clone().multiply(q);
       const gp = V(...G.p).multiplyScalar(H.scale).applyQuaternion(H.quat).add(H.pos).sub(f.clone().applyQuaternion(gq));
       const e = new THREE.Euler().setFromQuaternion(gq);
@@ -1263,9 +1268,20 @@ export class Director {
       // 가로로 정직하게 들지 않고, 오른손에 쥔 듯 비스듬히 (손잡이 쪽이 아래, 날 끝이 왼쪽 위로)
       return basis(X, up, new THREE.Vector3().crossVectors(X, up)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 0.3, -0.42)));
     }
+    if (id === 'beer') {
+      // (35차 사용자) 맥주는 누워서 오지 않는다 — 똑바로 세운 채(구멍은 내 쪽) 앞으로 가져온다
+      const flat = at.clone().sub(eye).setY(0).normalize();
+      return new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), flat.negate());
+    }
     const o = new THREE.Object3D();
     o.position.copy(at);
     o.lookAt(eye);
+    if (id === 'inverter') {
+      // (35차 사용자) 인버터는 꺼낼 때부터 기계 윗면(밸브·회로)이 나를 똑바로 본다
+      o.rotateX(Math.PI / 2);
+      o.rotateY(0.07);
+      return o.quaternion;
+    }
     if (id === 'cuffs') o.rotateX(-1.05); // 수갑은 빳빳하게 세우지 않고 거의 눕혀 든다
     else if (id === 'magnifier') {
       o.rotateX(-0.4);
@@ -1683,8 +1699,8 @@ export class Director {
       }),
     ]);
     // 어슬렁거리며: 0.45초 꺼진 화면 → 버튼 꾹(반동) → 화면 지지직 → 정보
-    const HOVER = 3300;
-    const KEY = 450;
+    const HOVER = 3130;
+    const KEY = 280; // (35차 사용자) 펼치고 버튼 누르기까지 조금 짧게
     const GL0 = KEY + 70;
     const SAY = GL0 + 1300;
     const GL1 = SAY + 520;
@@ -1696,7 +1712,7 @@ export class Director {
       HOVER,
       (_, raw) => {
         const ms = raw * HOVER;
-        const w = wobble(ms / 1000, Math.min(1, ms / 300));
+        const w = wobble(ms / 1000, 1.7 * Math.min(1, ms / 300)); // (35차) 들고 있을 때 더 흔들린다
         // 버튼을 누른 반동: 화면 쪽이 살짝 뒤로 밀리며 기울었다 돌아온다
         const kr = ms > KEY && ms < KEY + 220 ? Math.sin(((ms - KEY) / 220) * Math.PI) : 0;
         m.position.copy(center0).add(w.p).addScaledVector(F0, 0.006 * kr).add(V(0, -0.003 * kr, 0));
@@ -1709,7 +1725,9 @@ export class Director {
           glitched = true;
           s.phoneStatic(1.3);
         }
-        if (glitched && ms < GL1) drawScreen('glitch');
+        // (35차 사용자) 흰 바탕에 기하학 무늬가 켜져 있는 내내 왼쪽 위로 흘러간다
+        if (glitched) drawScreen('pattern', (ms - GL0) / 1000);
+        void GL1;
         if (!said && ms >= SAY) {
           said = true;
           this.say(`${ORDINAL[e.position]} 탄… ${SHELL[e.shell]}이야.`, 2000);
@@ -1730,9 +1748,9 @@ export class Director {
     const posFor = (q) => center.clone().sub(hingeLocal.clone().applyQuaternion(q));
     const t0 = HOVER / 1000;
     await animate(
-      380,
+      323, // (35차 사용자) 부러뜨리기 전체 15% 빠르게
       (k) => {
-        const w = wobble(t0 + k * 0.38, 1 - k * 0.6);
+        const w = wobble(t0 + k * 0.38, 1.7 - k * 1.3);
         const q = m.quaternion.clone();
         q.copy(qFace).multiply(w.q).slerp(qBreak, ease.inOut(k));
         m.quaternion.copy(q);
@@ -1759,8 +1777,8 @@ export class Director {
       bottom.position.y = -gap * 0.45;
       m.position.copy(posFor(qq));
     };
-    s.phoneStrain(0.75);
-    const RES = 720;
+    s.phoneStrain(0.64);
+    const RES = 612;
     await animate(
       RES,
       (_, raw) => {
@@ -1774,7 +1792,7 @@ export class Director {
     );
     // 저항이 풀리며 팍 — 확 꺾이고 두 동강
     const b1 = hinge.rotation.x - OPEN;
-    await animate(55, (k) => bendTo(b1 + (BEND - b1) * k), ease.in);
+    await animate(47, (k) => bendTo(b1 + (BEND - b1) * k), ease.in);
     s.phoneSnap();
     st.headKick?.(-0.006);
     m.updateMatrixWorld();
@@ -1913,7 +1931,7 @@ export class Director {
     st.handPose[other] = 'grip';
     const knob0 = dr.userData.knob();
     const leftHand = (async () => {
-      await wait(480); // 폰을 접는 게 보이는 동안 기다렸다가 — 던지는 순간 서랍을 홱 (열리자마자 골인)
+      await wait(300); // 폰을 접는 게 보이는 동안 기다렸다가 — 던지는 순간 서랍을 홱 (열리자마자 골인)
       await st.flow([{ obj: gO, keys: [{ pos: gO.position.clone().lerp(atKnob(knob0), 0.5).add(V(0.02, -0.03, 0.02)), quat: qPull }, { pos: atKnob(knob0), quat: qPull }], w: [1, 0.7] }], 300, ease.inOut);
       s.drawer(0.4);
       await animate(200, (kk) => {
@@ -1934,7 +1952,7 @@ export class Director {
       st.flow([{ obj: m, keys: [{ pos: foldP, quat: qFold }], w: [1] }], 300, ease.inOut),
       wait(140).then(() => {
         s.phoneOpen();
-        return animate(380, (kk) => (hinge.rotation.x = OPEN + (CLOSED - OPEN) * kk), ease.inOut);
+        return animate(110, (kk) => (hinge.rotation.x = OPEN + (CLOSED - OPEN) * kk), ease.in); // (35차 사용자) 접는 건 순식간에 탁
       }),
       animate(300, (kk) => (st.headDrop = drop0 - 0.03 + 0.012 * kk), ease.inOut),
     ]);
@@ -2116,9 +2134,9 @@ export class Director {
     st.look('sit', 300);
     const P = st.playerCuffPoint();
     // (2026-11-13 사용자) 내가 직접 왼손에만 끼고 있는 모양: 왼손목에 걸린 고리(고리 축 = 내 팔 방향)를 축으로, 사슬과 나머지 고리는 위로 서 있다
-    const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2));
+    const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, PCUFF_ANG));
     const SC1 = 1.5;
-    const P1 = this._cuffPos(P, Math.PI / 2, SC1);
+    const P1 = this._cuffPos(P, PCUFF_ANG, SC1);
     st.gazeAt(P);
     const m0 = m.position.clone();
     const mq0 = m.quaternion.clone();
@@ -2132,8 +2150,10 @@ export class Director {
     const via = m0.clone().add(restH.pos.clone().sub(gl.position)).add(V(0, 0.02, 0));
     const T1 = 560;
     const T2 = Math.round(380 + via.distanceTo(P1) * 300);
-    const T_GO = T1 + T2;
-    const tanV = P1.clone().sub(m0).multiplyScalar(0.55 / T_GO); // 몸 앞을 지나는 속도 (ms 당)
+    // (35차 사용자) 가져온 뒤 0.2초쯤 그대로 들고 있다가 뻗는다 (34차에는 멈추지 않고 지나쳐서 거의 직행처럼 보였다)
+    const HOLD = 200;
+    const T_GO = T1 + HOLD + T2;
+    const tanV = V(0, 0, 0);
     const herm = (a, b, ta, tb, u, dt) => {
       const u2 = u * u;
       const u3 = u2 * u;
@@ -2141,7 +2161,7 @@ export class Director {
     };
     const Z0 = V(0, 0, 0);
     const sm = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
-    wait(T1 + T2 * 0.3).then(() => animate(350, (kk) => cu.setOpen(0, 0.7 * kk)));
+    wait(T1 + HOLD + T2 * 0.3).then(() => animate(350, (kk) => cu.setOpen(0, 0.7 * kk)));
     await Promise.all([
       animate(
         T_GO,
@@ -2150,8 +2170,10 @@ export class Director {
           if (ms < T1) {
             m.position.copy(herm(m0, via, Z0, tanV, ms / T1, T1));
             m.position.y += Math.sin((ms / T1) * Math.PI) * 0.03;
+          } else if (ms < T1 + HOLD) {
+            m.position.copy(via);
           } else {
-            const u = (ms - T1) / T2;
+            const u = (ms - T1 - HOLD) / T2;
             m.position.copy(herm(via, P1, tanV, Z0, u, T2));
             m.position.y += Math.sin(u * Math.PI) * 0.05;
             m.quaternion.copy(mq0).slerp(armQ(m.position), sm(u / 0.6));
@@ -2653,7 +2675,6 @@ export class Director {
       const gmid = { pos: gTilt.pos.clone().lerp(held.pos, 0.5).add(V(0, 0.05, 0)), quat: gTilt.quat.clone().slerp(held.quat, 0.5) };
       await st.gunPath([[gTilt, 0.7], [gmid, 1], [held, 1.1]], 640, ease.inOut);
       await this._hold('eject');
-      await wait(250);
       // 펌프를 끝까지 당기면 탄이 튀어나간다 — 무슨 탄인지는 글로 알려 주지 않는다 (튀어나간 탄 색을 보고 안다)
       await st.pump({ eject: e.shell });
       if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 };
@@ -2771,11 +2792,43 @@ export class Director {
     let pos;
     if (mine) {
       // 휴대폰을 가로 모드로 보듯: 총 위로 가지 않고 내 쪽 가까이에서 위쪽 면이 내게 보이게 든다
-      pos = st.viewPoint(0.3, 0.0, -0.1);
-      await moveTo(m, { pos, scale: 1.5 }, 450);
-      m.lookAt(st.camPos);
-      m.rotateX(Math.PI / 2); // 윗면(밸브 쪽)이 내 쪽
-      m.rotateZ(0.12);
+      // (35차 사용자) 암흑시야에서 꺼내면 기계 윗면이 나를 보게 들고 있다(손에 든 듯 흔들림) → 불빛이 삐 삐 삐 삐 →
+      // 가운데 밸브 손잡이가 가로에서 세로로 "촥" → 끝. 왼쪽 아래로 사라진다
+      const base = st.view('base');
+      pos = st.viewPointOf(base, 0.3, 0.0, -0.075);
+      const qF = this._frontQuat('inverter', pos, base.pos);
+      valve.rotation.y = 0;
+      st.holdSway(m, { amp: 1.7 });
+      await st.flow([{ obj: m, keys: [{ pos, quat: qF, scale: 1.5 }] }], 380, ease.out);
+      leds.forEach((l) => (l.visible = false));
+      await wait(260);
+      for (let i = 0; i < 4; i++) {
+        leds.forEach((l, j) => (l.visible = j === i % 2));
+        s.blip(i % 2);
+        await wait(95);
+        leds.forEach((l) => (l.visible = false));
+        await wait(95);
+      }
+      await wait(120);
+      // 촥 — 밸브가 한 번에 돌아가고, 그 힘에 기계가 살짝 틀린다
+      s.clack();
+      s.mechClack?.();
+      leds.forEach((l) => (l.visible = true));
+      const q0 = m.quaternion.clone();
+      const tq = new THREE.Quaternion();
+      await animate(90, (k) => (valve.rotation.y = (Math.PI / 2) * k), ease.out);
+      animate(260, (k) => m.quaternion.copy(q0).multiply(tq.setFromAxisAngle(V(0, 1, 0), -0.1 * Math.sin(Math.PI * k) * (1 - k * 0.5))), ease.linear);
+      this.hud.caption('🔄 약실의 탄이 뒤집혔다', 'system');
+      await wait(520);
+      // 왼쪽 아래로 내려가며 사라진다
+      st.unholdSway(m, true);
+      this.active = null;
+      if (st.followObj === m) st.follow(null);
+      const out = st.viewPointOf(base, 0.27, -0.2, -0.2);
+      await st.flow([{ obj: m, keys: [{ pos: pos.clone().lerp(out, 0.45).add(V(0, 0.008, 0)) }, { pos: out }] }], 360, ease.in);
+      st.toss(m, V(-0.7, -0.6, 0.3), 3, 1.0);
+      await wait(300);
+      return;
     } else {
       // 딜러 (30차 사용자): 왼손은 가져온 그대로 — 정면으로 쥔 주먹(손등이 내 기준 오른쪽)에 기계가 세워져 있다. 돌리거나 내밀지 않는다.
       // 오른 주먹: 고개가 (딜러 기준) 오른쪽으로 살짝 돌며 몸을 비틀고 → 주먹은 오른쪽 위로 당겨졌다가 → 몸통을 축으로 살짝 돌며(완전 일자 아님)
@@ -2824,7 +2877,7 @@ export class Director {
           c.rotation.set(r.x + amt * 0.22 * j[0], r.y + amt * 0.18 * j[1], r.z + amt * (0.28 * ((p.x - 0.012) / 0.04) + 0.18 * j[2]));
         }
       };
-      const YAW = -sx * 0.2; // 고개가 (딜러 기준) 오른쪽으로
+      const YAW = 0; // (35차 사용자) 칠 때 고개를 좌우로 돌리지 않는다 — 시선은 인버터에 고정
       const yaw0 = st.headYaw;
       // 1) 몸을 비틀며 주먹을 오른쪽 위로 당긴다
       await Promise.all([
@@ -3071,8 +3124,7 @@ export class Director {
       await animate(
         520,
         (k) => {
-          pill.position.copy(path.getPoint(k));
-          pill.rotation.x += 0.18;
+          pill.position.copy(path.getPoint(k)); // (35차 사용자) 돌지 않고 일자로 들어간다
           if (!gulped && k > 0.7) {
             gulped = true; // (34차 사용자) 내가 먹을 때 꿀꺽 소리 없음
             st.headKick(0.012);
@@ -3187,8 +3239,7 @@ export class Director {
       ease.linear,
     );
     await hand;
-    st.remove(pill);
-    s.gulp();
+    st.remove(pill); // (35차 사용자) 딜러도 꿀꺽 소리 없음
     // 삼키자마자 나를 보는 기본 대기 자세 → 그대로 2초 → 결과
     st.gazeAtPlayer();
     st.glovesRest(350);
@@ -3314,7 +3365,12 @@ export class Director {
       });
       await Promise.all([
         moveTo(cig, { pos: origin, quat: q, scale: SC }, 480),
-        st.cameraTo({ pos: st.camPos.clone(), look: st.camLook.clone().add(V(0, -0.05, 0)) }, 480),
+        // (35차 사용자) 담배를 물 때 시선을 더 올린다: 테이블을 내려다보던 고개를 들어 앞(수평보다 24도 아래)을 본다
+        (() => {
+          const fl = st.fwd().setY(0).normalize();
+          const an = (24 * Math.PI) / 180;
+          return st.cameraTo({ pos: st.camPos.clone(), look: st.camPos.clone().addScaledVector(fl, Math.cos(an)).add(V(0, -Math.sin(an), 0)) }, 480);
+        })(),
       ]);
       // 2) 지포가 오른쪽 아래에서 올라오며 엄지로 팅 — 그대로 담배 끝 아래로. 불꽃 윗부분이 담배 끝(불씨)에 닿게 자리를 거꾸로 계산
       const lPos = tip.clone().add(V(0, -(flame.position.y * SC + 0.006), 0));
@@ -3426,7 +3482,7 @@ export class Director {
     // 불을 붙일 때는 고개를 조금 더 숙인다
     tiltHead(0.32, 300);
     await strike();
-    await animate(800, (k, raw) => {
+    await animate(620, (k, raw) => {
       flicker();
       if (raw > 0.45) ember.material.emissiveIntensity = (raw - 0.45) * 6;
     }, ease.linear);
@@ -3452,15 +3508,11 @@ export class Director {
       st.gazeAtPlayer();
     });
     st.temps.add(cig);
-    wait(1900).then(() => {
+    // (35차 사용자) 연기 없음 — 내 시선이 라이프 확인으로 넘어가 안 보일 때 바로 버린다
+    wait(750).then(() => {
       if (!cig.parent) return;
-      s.breath();
-      st.spawnBits(mouth, { count: 18, color: 0xcfcfcf, size: 0.008, speed: 0.2, life: 2.2, gravity: -0.03 });
-      return wait(700).then(() => {
-        if (!cig.parent) return;
-        st.temps.delete(cig);
-        this._throw(cig, a.side, 1, 8);
-      });
+      st.temps.delete(cig);
+      this._throw(cig, a.side, 1, 8);
     });
     this.active = null;
     a.glove = null;
@@ -3521,9 +3573,9 @@ export class Director {
     );
     {
       const p0 = m.position.clone();
-      await animate(380, (kk) => m.position.copy(p0).addScaledVector(aimDir, -0.022 * kk), ease.out);
+      await animate(304, (kk) => m.position.copy(p0).addScaledVector(aimDir, -0.022 * kk), ease.out);
     }
-    await moveTo(m, { pos: heart }, 160, ease.in);
+    await moveTo(m, { pos: heart }, 128, ease.in); // (35차 사용자) 겨눈 뒤 당겼다 찌르기 20% 빠르게
     s.stab();
     st.shake(0.05);
     st.flash('#ff2020', 500, 0.6);
@@ -3595,8 +3647,8 @@ export class Director {
         st.temps.add(syringe);
         const q0 = gS.quaternion.clone();
         const palmDown = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.25, 0, 0));
-        const order = parts.map((c, i) => ({ c, at: 0.15 + (i / parts.length) * 0.65 + Math.random() * 0.05 }));
-        order.sort(() => Math.random() - 0.5).forEach((it, i) => (it.at = 0.15 + (i / parts.length) * 0.65));
+        // (35차 사용자) 조각은 하나씩이 아니라 손이 열리는 순간 전부 동시에 떨어진다 — 떨어지는 속도만 제각각
+        const order = parts.map((c) => ({ c, at: 0.42 }));
         const OPEN_MS = 950;
         const sc = syringe.scale.x;
         await animate(OPEN_MS, (kk, raw) => {
@@ -3614,7 +3666,7 @@ export class Director {
             o.quaternion.copy(wq);
             o.scale.multiplyScalar(sc);
             st.scene.add(o);
-            st.particles.push({ mesh: o, vel: V((Math.random() - 0.5) * 0.22, -0.08 - Math.random() * 0.15, (Math.random() - 0.5) * 0.18), spin: 3 + Math.random() * 7, gravity: 1, life: 1.6, floorY: -5 });
+            st.particles.push({ mesh: o, vel: V((Math.random() - 0.5) * 0.1, -0.02 - Math.random() * 0.5, (Math.random() - 0.5) * 0.08), spin: 2 + Math.random() * 7, gravity: 0.45 + Math.random() * 1.1, life: 1.8, floorY: -5 });
           }
         }, ease.inOut);
         st.temps.delete(syringe);
@@ -3654,26 +3706,32 @@ export class Director {
     const a = this.active;
     const m = a.mesh;
     const p = slotPos(e.side, e.slot);
+    let swing = null;
     if (e.side === 'player') {
       // (34차 사용자) 뒤집어 아이템 위까지 가져가지 않는다 — 내 자리에서 마법봉처럼 빛나는 머리(+y)를 그 아이템 쪽으로 겨눈다
       const from = m.position.clone();
       const dir = p.clone().add(V(0, 0.02, 0)).sub(from).normalize();
       const qAim = new THREE.Quaternion().setFromUnitVectors(UP, dir);
       st.holdSway(m, { amp: 0.8 });
-      await st.flow([{ obj: m, keys: [{ pos: from.clone().addScaledVector(dir, -0.02), quat: m.quaternion.clone().slerp(qAim, 0.6) }, { pos: from.clone().addScaledVector(dir, 0.035), quat: qAim }], w: [1, 0.8] }], 520, ease.inOut);
+      // (35차 사용자) 들고 있는 자리에서만 가리키지 않고 그 아이템 쪽으로 조금 더 내민다 (가는 길의 35%쯤 — 끝까지 가지는 않는다)
+      const reach = Math.min(0.16, from.distanceTo(p) * 0.35);
+      await st.flow([{ obj: m, keys: [{ pos: from.clone().addScaledVector(dir, -0.02), quat: m.quaternion.clone().slerp(qAim, 0.6) }, { pos: from.clone().addScaledVector(dir, reach), quat: qAim }], w: [0.8, 1] }], 600, ease.inOut);
       st.unholdSway(m, true);
     } else {
       // (34차 사용자) 딜러: 어느 칸이든 같은 동작 — 아드레날린 들듯 세워 쥔 채 살짝 들어 올리고, 하늘을 잠깐 보더니, 쥔 오른손으로 버튼을 꾹 →
       // 바꾸려던 아이템이 그 자리에서 즉시 바뀐다 (펜을 아이템으로 가져가지 않는다)
+      // (35차 사용자) 위를 보는 것 삭제. 어느 칸이든: 오른손을 (딜러 기준) 오른쪽에서 왼쪽으로 한 번 샥 휘두르고, 휘두르는 동안 아이템이 바뀐다
       const up0 = m.position.clone();
-      const qUp = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, 0));
-      st.gazeAt(st.headPos().add(V(0, 0.7, 0.5)));
-      await st.flow([{ obj: m, keys: [{ pos: up0.clone().add(V(0, 0.045, 0.02)), quat: qUp }], w: [1] }], 480, ease.inOut);
-      await wait(380);
-      st.gazeAt(m.position);
-      const pp = m.position.clone();
-      this.sound.phoneKey?.();
-      await animate(110, (kk) => m.position.copy(pp).add(V(0, -0.007 * Math.sin(kk * Math.PI), 0)), ease.linear);
+      const E = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
+      st.gazeAt(p);
+      // 감기: (딜러 기준) 오른쪽 = 내 왼쪽으로 살짝 당겨 올림
+      const windP = up0.clone().add(V(-0.1, 0.05, 0.0));
+      await st.flow([{ obj: m, keys: [{ pos: windP, quat: E(0.1, 0, 0.55) }], w: [1] }], 300, ease.inOut);
+      // 샥: 몸 앞을 가로질러 반대쪽으로 (앞으로 볼록한 호), 끝에서 감속
+      const midP = up0.clone().add(V(0.12, 0.06, 0.1));
+      const endP = up0.clone().add(V(0.32, 0.0, 0.03));
+      swing = st.flow([{ obj: m, keys: [{ pos: midP, quat: E(0.35, 0, -0.15) }, { pos: endP, quat: E(0.15, 0, -0.8) }], w: [1, 1] }], 300, ease.out);
+      await wait(90); // 휘두르는 도중에 바뀐다
     }
     this.sound.zap();
     st.flash('#ffffff', 450, e.side === 'player' ? 0.9 : 0.5);
@@ -3681,6 +3739,7 @@ export class Director {
     const old = st.slots[e.side][e.slot];
     if (old) await moveTo(old, { scale: 0.01 }, 120);
     await st.spawnSlotItem(e.side, e.slot, e.to);
+    await swing;
     m.userData.lensMat.emissiveIntensity = 1.5;
     this.hud.caption(`${itemLabel(e.from)} → ${itemLabel(e.to)}`, e.side === 'player' ? 'mine' : 'theirs');
     await wait(300);

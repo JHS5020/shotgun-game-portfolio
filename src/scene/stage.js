@@ -67,8 +67,9 @@ const cuffHandRot = (sx) => {
   return new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
 };
 const CUFF_HANDS = {
-  r: { pos: V(-0.058, 0.875, -0.76), rot: cuffHandRot(-1) },
-  l: { pos: V(0.058, 0.875, -0.76), rot: cuffHandRot(1) },
+  // (35차 사용자) 두 손을 조금 더 벌린다 — 수갑 고리 두 개(가운데에서 ±0.08)와 손목이 맞게
+  r: { pos: V(-0.08, 0.875, -0.76), rot: cuffHandRot(-1) },
+  l: { pos: V(0.08, 0.875, -0.76), rot: cuffHandRot(1) },
 };
 export const CUFF_POINT = V(0, 0.88, -0.796); // 수갑이 걸리는 손목 사이
 const PADDLE_SWING = 2.0; // 제세동기 패드가 몸 옆에서 돌아 들어오는 각 (라디안)
@@ -1850,7 +1851,7 @@ export class Stage {
    * (2026-11-13 사용자) 나든 딜러든: 당겼다가 바로 튕겨 돌아오지 않는다 — 실제 장전처럼 끝까지 쭉 당겨 "철컥" 걸리고,
    * 그 자리에서 0.3초쯤 멈췄다가(그사이 탄이 빠져나감) 앞으로 밀어 "착" 잠근다. hold = 끝에서 멈추는 시간(ms)
    */
-  async pump({ eject = null, half = false, by = 'player', hold = 250, sound = true, onMove = null } = {}) {
+  async pump({ eject = null, half = false, by = 'player', hold = 150, sound = true, onMove = null } = {}) {
     const { pump } = this.gun.userData;
     const z0 = -0.22;
     const dist = half ? 0.045 : 0.07;
@@ -2444,10 +2445,8 @@ export class Stage {
       this.gloveFollow = { r: grip.r, l: ready.l };
       this.handPose.r = null;
       this.handPose.l = null;
-      await wait(170); // 쥐고 잠깐
-
-      // 쥔 채로 살짝 들어 올린다 (테이블에서 바로 끌고 가지 않는다)
-      await this.dealerMoveGun([{ pos: GUN_REST.pos.clone().add(V(0, 0.06, -0.02)), quat: GUN_REST.quat.clone() }], 380, { r: grip.r, l: ready.l }, ease.inOut, 0);
+      await wait(110); // 쥐고 잠깐
+      // (35차 사용자) 쥔 채 살짝 들어 올리던 단계 삭제 — 버벅거려 보였다. 바로 준비 자세로 가져간다 (dealerMoveGun 의 곡선이 테이블을 피한다)
       return;
     }
     await Promise.all([reach('r', 0), reach('l', ms * 0.25)]);
