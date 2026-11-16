@@ -1200,6 +1200,19 @@ function makePhone() {
   // 바깥쪽 작은 창 + 안테나 꼭지
   top.add(mesh(roundSlab(0.017, 0.011, 0.0012, 0.002), dark, 0, PHONE_HALF * 0.55, -PHONE_T * 0.88));
   top.add(mesh(new THREE.CylinderGeometry(0.0026, 0.003, 0.012, 10), body, PHONE_W * 0.34, PHONE_HALF + 0.004, -PHONE_T * 0.6));
+  // (42차 디테일) 겉면: 작은 창의 쇠 테, 그 위 알림 불, 아래 스피커 틈 세 줄, 위쪽 쇠 띠 / 뒷면(아래 반쪽): 배터리 덮개 이음매·나사·붙은 딱지 / 옆면: 버튼 둘, 아래 끝 충전 구멍
+  const zo = -PHONE_T * 0.875;
+  top.add(mesh(roundSlab(0.0205, 0.0145, 0.0006, 0.003), trim, 0, PHONE_HALF * 0.55, zo - 0.0002));
+  top.add(mesh(new THREE.SphereGeometry(0.0009, 8, 6), glow(0x3ad06a, 0.7), 0.0125, PHONE_HALF * 0.76, zo - 0.0003));
+  for (let i = 0; i < 3; i++) top.add(mesh(new THREE.BoxGeometry(0.011 - i * 0.002, 0.0009, 0.0006), dark, 0, PHONE_HALF * 0.27 - i * 0.0028, zo - 0.0002));
+  top.add(mesh(new THREE.BoxGeometry(PHONE_W * 0.7, 0.0014, 0.0006), trim, 0, PHONE_HALF * 0.9, zo - 0.0002));
+  const zb = -PHONE_T / 2;
+  bottom.add(mesh(new THREE.BoxGeometry(PHONE_W * 0.9, 0.0007, 0.0005), dark, 0, PHONE_HALF * 0.66, zb - 0.0002));
+  for (const sx of [-1, 1]) bottom.add(mesh(new THREE.CylinderGeometry(0.0011, 0.0011, 0.0006, 8), trim, sx * PHONE_W * 0.36, PHONE_HALF * 0.9, zb - 0.0002).rotateX(Math.PI / 2));
+  bottom.add(mesh(new THREE.BoxGeometry(0.02, 0.012, 0.0004), M(0xb9b29c, { roughness: 0.9 }), -0.003, PHONE_HALF * 0.34, zb - 0.0002).rotateZ(0.06));
+  for (let i = 0; i < 3; i++) bottom.add(mesh(new THREE.BoxGeometry(0.015 - i * 0.004, 0.0009, 0.0003), M(0x1c1a16, { roughness: 0.9 }), -0.004, PHONE_HALF * 0.34 + 0.003 - i * 0.0028, zb - 0.0005).rotateZ(0.06));
+  for (const y of [0.6, 0.76]) bottom.add(mesh(new THREE.BoxGeometry(0.0012, 0.006, 0.003), trim, -PHONE_W / 2 - 0.0003, PHONE_HALF * y, 0));
+  bottom.add(mesh(new THREE.BoxGeometry(0.008, 0.001, 0.0028), dark, 0, 0.0002, 0));
   hinge.add(top);
   g.add(hinge);
   const CLOSED = Math.PI * 0.985;
@@ -1302,6 +1315,19 @@ function makePill() {
   dia.rotation.y = Math.PI / 4;
   g.add(dia);
   g.add(mesh(new THREE.BoxGeometry(0.03, 0.0003, 0.0012), ink, 0.006, Hh + 0.0008, 0.012));
+  // (42차 디테일) 윗면의 가는 인쇄 테두리, 귀퉁이의 붉은 세모 표시, 앞 옆면의 찍힌 번호(줄), 종이 접힌 이음매
+  for (const [w, d, x, z] of [
+    [W * 0.92, 0.0006, 0, -D * 0.44],
+    [W * 0.92, 0.0006, 0, D * 0.44],
+    [0.0006, D * 0.88, -W * 0.46, 0],
+    [0.0006, D * 0.88, W * 0.46, 0],
+  ]) g.add(mesh(new THREE.BoxGeometry(w, 0.0003, d), ink, x, Hh + 0.0008, z));
+  const tri = mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.0003, 3), M(0x8e1a14, { roughness: 0.8 }), W * 0.34, Hh + 0.0009, D * 0.26);
+  g.add(tri);
+  g.add(mesh(new THREE.BoxGeometry(0.0007, 0.0004, 0.003), card, W * 0.34, Hh + 0.0011, D * 0.262));
+  for (let i = 0; i < 6; i++) g.add(mesh(new THREE.BoxGeometry(0.0022 + (i % 2) * 0.0016, 0.0032, 0.0003), ink, -W * 0.3 + i * 0.0052, Hh * 0.5, D / 2 + 0.0008));
+  g.add(mesh(new THREE.BoxGeometry(W * 0.98, 0.0005, 0.0003), M(0xb9b09a, { roughness: 0.9 }), 0, Hh * 0.86, D / 2 + 0.0008));
+  g.add(mesh(new THREE.BoxGeometry(W * 0.98, 0.0005, 0.0003), M(0xb9b09a, { roughness: 0.9 }), 0, Hh * 0.86, -D / 2 - 0.0008));
   // 속 서랍 (+x 로 밀면 나온다)
   const tray = new THREE.Group();
   const trayMat = new THREE.MeshStandardMaterial({ color: 0x6e6e6e, roughness: 0.9 }); // (38차 사용자) 서랍 속은 겉 종이 무늬 없이 그냥 회색
@@ -1669,6 +1695,8 @@ export function makeDealer() {
     }
     // 움푹 꺼진 자리라 가장자리를 이은 평면이 구멍을 덮는다 → 눈동자는 그 평면보다 앞에
     decal(pts, black, 0.0008);
+    // (42차 딜러 2안) 눈구멍 둘레에 번진 어두운 그늘 (잠 못 잔 듯 퀭하게)
+    decal(pts.map(([px, py]) => [x + (px - x) * 1.34, y - 0.003 + (py - y) * 1.42]), new THREE.MeshBasicMaterial({ color: 0x1a0f10, transparent: true, opacity: 0.26, depthWrite: false }), 0.0004);
     let rimZ = -1;
     for (const [px, py] of pts) rimZ = Math.max(rimZ, surf(px, py));
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 12, 10), glow(0xfff4d8, 3));
@@ -1718,6 +1746,24 @@ export function makeDealer() {
   const grin = mouthShape(0.098, -0.092, 0.032, 0.014, 0.004, 1);
   const frown = mouthShape(0.075, -0.088, -0.016, 0.02, -0.003, 2);
   frown.visible = false;
+  // (42차 딜러 2안) 웃는 틈 사이로 가지런하지만 너무 많은 이가 보인다 (웃을 때만 — grin 에 붙어 같이 숨는다)
+  {
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0xb7aa88, roughness: 0.5, emissive: 0x241f16, emissiveIntensity: 1 });
+    const w = 0.098, y0 = -0.092, curve = 0.032, open = 0.014, crook = 0.004;
+    const NT = 19;
+    for (let i = 0; i < NT; i++) {
+      const t = ((i + 0.5) / NT) * 1.7 - 0.85;
+      const cx = t * w;
+      const cy = y0 + curve * t * t + crook * t + 0.02 * curve * t * t * t;
+      const h = open * Math.pow(Math.max(0, 1 - t * t), 0.7);
+      const th = h * 0.5;
+      const tooth = new THREE.Mesh(new THREE.PlaneGeometry((w * 1.7) / NT - 0.0011, th), toothMat);
+      tooth.position.set(cx, cy + h * 0.45 - th / 2 - 0.0006, surf(cx, cy) + 0.0019);
+      tooth.rotation.z = (2 * curve * t + crook) * 0.9;
+      tooth.rotation.y = Math.atan2(surf(cx + 0.004, cy) - surf(cx - 0.004, cy), 0.008) * -1;
+      grin.add(tooth);
+    }
+  }
   // 입꼬리 끝에서 볼 쪽으로 이어지는 가는 주름 (웃을 때)
   const lineMat = ink;
   const crease = (pts) => {
@@ -1787,6 +1833,45 @@ export function makeDealer() {
     neck.add(knot);
     neck.position.set(0, -0.2, 0.075);
     head.add(neck);
+  }
+  // (42차 딜러 2안 — 더 섬뜩하고 신사답게) 도자기 위에 칠한 듯 반들거리는 검은 머리(가르마를 타 뒤로 넘김), 가는 콧수염, 외알 안경과 늘어진 줄
+  {
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x17151b, roughness: 0.2, metalness: 0.35 });
+    const cap = new THREE.Group();
+    const capMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 20, 0, Math.PI * 2, 0, 1.02), hairMat);
+    capMesh.rotation.x = -0.1; // 앞 이마는 조금 높게, 뒤통수는 낮게
+    cap.add(capMesh);
+    cap.scale.set(S.x * 1.014, S.y * 1.014, S.z * 1.014);
+    head.add(cap);
+    // 가르마 (내 기준 오른쪽 위) + 빗어 넘긴 결 몇 줄
+    const strand = (pts, r, mat) => head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 20, r, 4), mat));
+    const onHead = (x, y) => {
+      // 머리 타원체 위의 점 (앞쪽 반구)
+      const z = S.z * 1.018 * Math.sqrt(Math.max(0, 1 - (x / (S.x * 1.018)) ** 2 - (y / (S.y * 1.018)) ** 2));
+      return [x, y, z];
+    };
+    strand([onHead(0.05, 0.15), onHead(0.058, 0.185), onHead(0.062, 0.212), [0.06, 0.229, 0.02]], 0.0011, new THREE.MeshStandardMaterial({ color: 0xbdb5a6, roughness: 0.6 }));
+    for (let i = 0; i < 7; i++) {
+      const x0 = -0.11 + i * 0.022;
+      strand([onHead(x0, 0.152 - Math.abs(x0) * 0.1), onHead(x0 - 0.012, 0.19), onHead(x0 - 0.02, 0.216)], 0.0009, new THREE.MeshStandardMaterial({ color: 0x2a282c, roughness: 0.3, metalness: 0.3 }));
+    }
+    // 가는 콧수염: 인중에서 양쪽으로 가늘게 뻗어 끝이 살짝 말려 올라간다
+    for (const sx of [-1, 1]) {
+      const pts = [[sx * 0.004, -0.058], [sx * 0.022, -0.061], [sx * 0.04, -0.058], [sx * 0.05, -0.05]].map(([x, y]) => new THREE.Vector3(x, y, surf(x, y) + 0.0014));
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.0019, 5), hairMat);
+      head.add(tube);
+    }
+    // 외알 안경 (내 기준 오른쪽 눈): 가는 금테(유리는 그리지 않는다 — 어둠 위에서는 희미한 유리도 눈을 가렸다), 줄은 볼 옆으로 늘어져 깃 쪽으로
+    const gold = new THREE.MeshStandardMaterial({ color: 0xb6924a, roughness: 0.3, metalness: 0.9 });
+    const ex = 0.078, ey = 0.039;
+    let ez = 0;
+    for (let i = 0; i < 12; i++) ez = Math.max(ez, surf(ex + Math.cos((i / 12) * 6.283) * 0.046, ey + Math.sin((i / 12) * 6.283) * 0.04));
+    const mono = new THREE.Group();
+    mono.add(new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.0021, 8, 40), gold));
+    mono.position.set(ex, ey, ez + 0.006);
+    mono.rotation.y = 0.16;
+    head.add(mono);
+    strand([[ex + 0.045, ey - 0.012, ez - 0.002], [ex + 0.058, -0.04, ez - 0.02], [ex + 0.05, -0.12, 0.09], [0.06, -0.19, 0.085], [0.03, -0.215, 0.09]], 0.0007, gold);
   }
   // 콧방울 그림자 두 점
   [-0.012, 0.012].forEach((x) => {
