@@ -60,12 +60,15 @@ export class Game {
       if (k === 'rng' || k === 'log' || k === '_events') continue;
       o[k] = k === 'knowledge' ? { player: [...v.player], dealer: [...v.dealer] } : v;
     }
+    o.rngState = this.rng.getState?.() ?? null; // 무작위 자리도 저장 — 돌아와서 운을 다시 뽑을 수 없다
     return JSON.parse(JSON.stringify(o));
   }
   /** snapshot() 으로 저장한 상태에서 이어 간다. 수갑·톱 상태는 풀린 채로 시작한다 (화면에 다시 그리지 않으므로) */
   static restore(o, opts = {}) {
-    const g = new Game(opts);
+    const g = new Game(o.rngState != null ? { seed: 1, ...opts } : opts);
+    if (o.rngState != null) g.rng.setState?.(o.rngState);
     for (const [k, v] of Object.entries(o)) {
+      if (k === 'rngState') continue;
       g[k] = k === 'knowledge' ? { player: new Map(v.player), dealer: new Map(v.dealer) } : v;
     }
     g.cuff = { player: 0, dealer: 0 };

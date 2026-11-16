@@ -135,12 +135,12 @@ hud.setBgmVol(sound.bgmVol);
   stage.setGfx(g === 'auto' ? 'auto' : Number(g));
 }
 // (39차 사용자) 휴대폰에서 잠깐 다른 앱에 갔다 오면 브라우저가 페이지를 새로 불러와 처음 화면이 됐다 →
-// 내 차례가 될 때마다 판 상태를 저장해 두고, 나간 지 5분 안에 돌아오면 [▶ 하던 판 이어하기] 로 그 자리에서 이어 간다
+// (40차 사용자) 차례가 시작될 때마다(내 차례·딜러 차례) 판 상태를 저장해 두고 — 그 차례에 뭘 했든 돌아오면 차례 시작점부터 —, 나간 지 5분 안에 돌아오면 [▶ 하던 판 이어하기] 로 그 자리에서 이어 간다
 const SNAP_KEY = 'resumeSnap1';
 const SNAP_MS = 5 * 60 * 1000;
 function saveSnap() {
   try {
-    if (!game || game.phase !== 'playing' || game.turn !== 'player') return localStorage.removeItem(SNAP_KEY);
+    if (!game || game.phase !== 'playing') return localStorage.removeItem(SNAP_KEY);
     localStorage.setItem(SNAP_KEY, JSON.stringify({ t: Date.now(), test: testMode, game: game.snapshot() }));
   } catch {}
 }
@@ -177,13 +177,17 @@ async function resumeGame() {
   const left = (t) => game.shells.filter((x) => x.type === t).length;
   director.resetForTest(game, game.round < 3 ? { live: left('live'), blank: left('blank') } : { live: null });
   stage.syncSlots(game);
-  const v = stage.view('base');
+  const dealerTurn = game.turn === 'dealer' && !testMode;
+  if (testMode) game.debugSetTurn('player');
+  if (dealerTurn) director.home = 'sit';
+  const v = stage.view(dealerTurn ? 'sit' : 'base');
   stage.camPos.copy(v.pos);
   stage.camLook.copy(v.look);
   stage.gazeAtPlayer();
   sound.setRound(game.round);
   await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
   updateDev();
+  if (dealerTurn) return runDealer(); // 딜러 차례 시작점에서 이어 간다
   mode = 'idle';
 }
 hud.h.onResume = resumeGame;
@@ -204,6 +208,7 @@ async function playBatch(events) {
     if (e.type === 'roundStart') sound.setRound(e.round); // '라운드별 자동' 음악
   }
   if (getEpoch() !== ep) return;
+  const turned = events.some((e) => e.type === 'turn'); // 차례가 새로 시작됐다 → 이어하기 저장 시점
   if (sound.mood !== 'normal') sound.setMood('normal');
   stage.vignette(null);
   stage.syncSlots(game);
@@ -219,13 +224,14 @@ async function playBatch(events) {
       game.debugSetTurn('player');
       await director.play({ type: 'turn', side: 'player' }, game);
     } else {
+      if (turned) saveSnap(); // 딜러 차례 시작점
       await runDealer();
       return;
     }
   }
+  if (turned) saveSnap();
   await director.goHome(500);
   mode = 'idle';
-  saveSnap();
 }
 
 async function runDealer() {
@@ -360,7 +366,7 @@ async function startGame() {
 }
 
 function beginGame() {
-  game = new Game();
+  game = new Game({ seed: (Math.random() * 4294967296) >>> 0 });
   // 개발용: 주소 끝에 ?give=magnifier,adrenaline 처럼 붙이면 그 아이템을 들고 시작 (npm run dev 에서만)
   const give = new URLSearchParams(location.search).get('give');
   const events = game.log.slice();

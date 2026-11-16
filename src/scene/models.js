@@ -259,26 +259,38 @@ export function makeGun() {
 function makeMagnifier() {
   const g = new THREE.Group();
   const brass = M(0xb08d4a, { metalness: 0.9, roughness: 0.28 });
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd6eeff,
-    transparent: true,
-    opacity: 0.4,
-    roughness: 0.05,
-    side: THREE.DoubleSide,
-  });
+  // (40차) 하얗게 막힌 판처럼 보이던 것 → 아래가 비쳐 보이는 유리. 납작한 면이라 조명 반사가 면 전체를 하얗게 덮었다 → 반사 없는 재질
+  const glassMat = new THREE.MeshBasicMaterial({ color: 0xcfe6f2, transparent: true, opacity: 0.17, side: THREE.DoubleSide, depthWrite: false });
   const cy = 0.042;
-  g.add(mesh(new THREE.CylinderGeometry(0.0075, 0.009, 0.07, 12), M(0x2b1a10, { roughness: 0.5 }), 0, -0.028, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0075, 0.009, 0.07, 12), M(0x2b1a10, { roughness: 0.5 }, 'wood'), 0, -0.028, 0));
+  // (40차 디테일) 손잡이: 테와 이어지는 황동 목 + 띠 + 끝 마개, 깎아 낸 홈 세 줄
+  const brassDk = M(0x7c6230, { metalness: 0.85, roughness: 0.4 });
+  g.add(mesh(new THREE.CylinderGeometry(0.0068, 0.0092, 0.011, 12), brass, 0, 0.0055, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0096, 0.0096, 0.0022, 12), brassDk, 0, -0.0005, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0088, 0.0088, 0.002, 12), brass, 0, -0.013, 0));
+  for (let i = 0; i < 3; i++) {
+    const gr = mesh(new THREE.TorusGeometry(0.0084 + i * 0.0003, 0.0007, 5, 14), M(0x130b06, { roughness: 0.7 }), 0, -0.03 - i * 0.009, 0);
+    gr.rotation.x = Math.PI / 2;
+    g.add(gr);
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.0098, 0.0094, 0.0045, 12), brass, 0, -0.0648, 0));
+  g.add(mesh(new THREE.SphereGeometry(0.0042, 10, 6), brassDk, 0, -0.068, 0));
   const lower = mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 18, Math.PI), brass, 0, cy, 0);
   lower.rotation.z = Math.PI;
   const lowerGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 20, Math.PI, Math.PI), glassMat);
   lowerGlass.position.y = cy;
   g.add(lower, lowerGlass);
+  // 테 안쪽의 어두운 턱 (유리를 무는 홈) — 아래 반쪽
+  const lowerIn = mesh(new THREE.TorusGeometry(0.0302, 0.0013, 5, 18, Math.PI), brassDk, 0, cy, 0);
+  lowerIn.rotation.z = Math.PI;
+  g.add(lowerIn);
 
   const upper = new THREE.Group();
   upper.add(mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 18, Math.PI), brass, 0, cy, 0));
   const upperGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 20, 0, Math.PI), glassMat);
   upperGlass.position.y = cy;
   upper.add(upperGlass);
+  upper.add(mesh(new THREE.TorusGeometry(0.0302, 0.0013, 5, 18, Math.PI), brassDk, 0, cy, 0));
   g.add(upper);
 
   // 깨진 뒤 드러나는 뾰족한 유리
@@ -632,6 +644,21 @@ function makeCigarette() {
   pack.add(mesh(new THREE.BoxGeometry(PW * 0.98, 0.012, 0.0005), bandMat, 0, BODY * 0.72, PD / 2 + 0.001));
   pack.add(mesh(new THREE.TorusGeometry(0.008, 0.0012, 6, 18), bandMat, 0, BODY * 0.36, PD / 2 + 0.001));
   pack.add(mesh(new THREE.ConeGeometry(0.0065, 0.011, 3), bandMat, 0, BODY * 0.36, PD / 2 + 0.0012).rotateX(Math.PI / 2));
+  // (40차 디테일) 앞면: 문양을 두른 가는 테두리, 아래쪽 경고문 칸(글자 대신 줄), 금빛 뜯는 띠 / 뒷면: 줄무늬 표(바코드 같은), 옆면 이음매
+  const goldMat = M(0xa8873a, { metalness: 0.7, roughness: 0.4 });
+  const inkMat = M(0x14120f, { roughness: 0.9 });
+  const fz = PD / 2 + 0.0011;
+  for (const [w, h, x, y] of [
+    [0.03, 0.0007, 0, BODY * 0.36 + 0.013],
+    [0.03, 0.0007, 0, BODY * 0.36 - 0.013],
+    [0.0007, 0.026, -0.015, BODY * 0.36],
+    [0.0007, 0.026, 0.015, BODY * 0.36],
+  ]) pack.add(mesh(new THREE.BoxGeometry(w, h, 0.0004), bandMat, x, y, fz));
+  pack.add(mesh(new THREE.BoxGeometry(PW * 0.86, 0.0085, 0.0004), bandMat, 0, 0.0068, fz));
+  for (let i = 0; i < 3; i++) pack.add(mesh(new THREE.BoxGeometry(PW * (i === 2 ? 0.5 : 0.76), 0.0009, 0.0003), inkMat, i === 2 ? -PW * 0.13 : 0, 0.009 - i * 0.0022, fz + 0.0003));
+  pack.add(mesh(new THREE.BoxGeometry(PW * 1.004, 0.0012, PD * 1.02), goldMat, 0, BODY * 0.935, 0));
+  for (let i = 0; i < 11; i++) pack.add(mesh(new THREE.BoxGeometry(i % 3 === 0 ? 0.0012 : 0.0006, 0.009, 0.0003), bandMat, -0.016 + i * 0.0021, 0.011, -PD / 2 - 0.0011));
+  pack.add(mesh(new THREE.BoxGeometry(0.0004, BODY * 0.96, 0.0012), inkMat, PW / 2 + 0.0009, BODY / 2, -0.003));
   // 담배 10개비 (앞줄 5 + 뒷줄 5), 필터가 위. 몸통보다 조금 길어 뚜껑 안으로 들어간다 (갑을 뚫고 나오지 않는다)
   const CIG_L = 0.07;
   const FILTER = 0.018;
@@ -668,6 +695,9 @@ function makeCigarette() {
   lid.add(mesh(new THREE.BoxGeometry(PW, 0.0016, PD), packMat, 0, LH, PD / 2)); // 윗면
   for (const sx of [-1, 1]) lid.add(mesh(new THREE.BoxGeometry(0.0016, LH, PD), packMat, (sx * PW) / 2, LH / 2, PD / 2));
   lid.add(mesh(new THREE.BoxGeometry(PW * 0.98, 0.004, 0.0005), bandMat, 0, LH * 0.5, PD + 0.001));
+  // (40차) 뚜껑을 넘어가는 봉인 띠 (윗면에서 앞면으로)
+  lid.add(mesh(new THREE.BoxGeometry(0.009, 0.0005, PD * 0.9), bandMat, 0.012, LH + 0.001, PD / 2));
+  lid.add(mesh(new THREE.BoxGeometry(0.009, LH * 0.6, 0.0005), bandMat, 0.012, LH * 0.72, PD + 0.0012));
   lidPivot.add(lid);
   pack.add(lidPivot);
   g.add(pack);
@@ -1243,6 +1273,19 @@ function makeConverter() {
   g.add(ring);
   // 클립
   g.add(mesh(new THREE.BoxGeometry(0.002, 0.03, 0.004), silver, -0.0075, 0.018, 0));
+  // (40차 디테일) 손잡이의 미끄럼 방지 홈, 끝 마개, 몸통의 이음매 두 줄, 버튼 받침, 작은 초록 표시창, 클립 뿌리
+  const cvDark = M(0x0a0a0b, { roughness: 0.6 });
+  for (let i = 0; i < 6; i++) {
+    const kn = mesh(new THREE.TorusGeometry(0.0067, 0.00055, 5, 14), M(0x2a2a2d, { metalness: 0.5, roughness: 0.4 }), 0, -0.04 - i * 0.0036, 0);
+    kn.rotation.x = Math.PI / 2;
+    g.add(kn);
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.0058, 0.005, 0.0035, 14), silver, 0, -0.0627, 0));
+  for (const y of [0.027, 0.0235, -0.027]) g.add(mesh(new THREE.CylinderGeometry(0.00635, 0.00635, 0.0011, 14), cvDark, 0, y, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.0022, 0.012, 0.0062), cvDark, 0.0064, -0.036, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.0006, 0.007, 0.0026), glow(0x39d06a, 0.9), 0.0061, 0.006, 0.0006));
+  g.add(mesh(new THREE.BoxGeometry(0.0034, 0.004, 0.0048), silver, -0.007, 0.0325, 0));
+  g.add(mesh(new THREE.SphereGeometry(0.0016, 8, 6), silver, -0.0082, 0.0035, 0));
   g.userData = { restRot: [0, -0.3, Math.PI / 2], restY: 0.0065, lensMat, button, tipY: 0.053 };
   return g;
 }
