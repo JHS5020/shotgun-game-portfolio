@@ -442,7 +442,7 @@ function makeSaw() {
   lk.lineTo(-0.027, 0.017);
   lk.lineTo(-0.002, 0.016);
   lk.closePath();
-  g.add(mesh(new THREE.ExtrudeGeometry(lk, { depth: 0.0016, bevelEnabled: false }), steel, 0, 0, 0.0074));
+  g.add(mesh(new THREE.ExtrudeGeometry(lk, { depth: 0.0016, bevelEnabled: false }), steel, 0, 0, 0.0096)); // (31차) 손잡이 면과 겹쳐 깜빡이던 것 → 면 밖으로
   // 날: 길어짐. 뿌리는 넓고 끝으로 좁아지며 톱니 쪽으로 살짝 휜다
   const blade = new THREE.Group();
   const L = 0.15;
@@ -450,7 +450,12 @@ function makeSaw() {
   const teeth = 19;
   const edge = (x) => -(0.0115 - (0.004 * x) / L + 0.006 * (x / L) ** 2); // 톱니 쪽 가장자리 (-y)
   // (30차 사용자) 날을 더 넓게(길이는 그대로): 등을 올려 폭을 키움 — 접으면 휜 손잡이 가운데 아래로 톱등 가운데가 보인다
-  const back = (x) => 0.02 - (0.0085 * x) / L - 0.004 * (x / L) ** 2; // 등 (+y)
+  // (31차 사용자) 경첩 쪽 뿌리는 좁게(접었을 때 손잡이 밖으로 안 튀어나옴) → 가운데에서만 넓어졌다가 끝으로 좁아짐
+  const back = (x) => {
+    const u = x / L;
+    const r = Math.min(1, u / 0.28);
+    return 0.0095 + 0.0095 * r * r * (3 - 2 * r) - 0.0115 * Math.pow(u, 1.3);
+  }; // 등 (+y)
   shape.moveTo(-0.004, back(0));
   for (let i = 1; i <= 12; i++) shape.lineTo((L * i) / 12, back((L * i) / 12));
   shape.lineTo(L + 0.004, (edge(L) + back(L)) / 2 + 0.002);
@@ -998,7 +1003,9 @@ export const HAND_POSES = {
   edge: { curl: [1, 1, 1, 1], thumb: 0.85, thumbIn: 0.9, spread: 0, fy: [0, 0, 0, 0], ty: 2.094, tz: -0.559, thumb0: 1.22, thumb1: 1.26, fz: [0, 0, 0, 0.035] },
   // (2026-11-15 사용자) 수갑에 묶인 두 손: 거의 주먹으로 접힘 (위에서 덮어 쥠·주먹 값을 바꿔도 이 손은 그대로)
   // (30차 사용자) 약 상자를 받친 손: 손바닥이 위, 네 손가락 위에 상자를 올리고 엄지로 위를 누름
-  tray: { curl: [0.18, 0.2, 0.24, 0.3], thumb: 0.55, thumbIn: 0.75, thumb0: 0.35, thumb1: 0.5, spread: 0.02 },
+  tray: { curl: [0.28, 0.26, 0.3, 0.34], j: [1.45, 2.95, 2.15], thumb: 0.15, thumb0: 0.8, thumb1: 1.14, thumbIn: 0.14, spread: 0.14, ty: 0.593, tz: -0.384, fy: [0, 0.07, 0, 0] }, // (31차 사용자 값)
+  // (31차 사용자 [🛠 조정]) 톱 손잡이를 거꾸로 쥔 주먹
+  sawFist: { curl: [0.88, 1.04, 0.96, 0.86], thumb: 0.85, thumbIn: 0.24, spread: 0, fy: [0, 0, 0, 0], ty: 1.466, tz: 0.733, thumb0: 1.18, thumb1: 1.7, fz: [0, 0, 0, 0], j: [1.2, 1.7, 1] },
   // (30차 사용자 [🛠 조정]) 인버터를 세워 쥔 왼손: 정면으로 쥔 주먹, 엄지가 위를 덮음
   hold: { curl: [0.86, 0.88, 0.9, 0.92], thumb: 0.6, thumbIn: 0.8, spread: 0, ty: 1.431, thumb0: 0.88, thumb1: 1.56, tz: 0.105 },
   cuffed: { curl: [0.86, 0.88, 0.9, 0.92], thumb: 0.6, thumbIn: 0.8, spread: 0, ty: 0.6, thumb0: 0.45, thumb1: 1.2 },

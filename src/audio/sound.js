@@ -468,10 +468,11 @@ export class Sound {
   }
   /** (30차) 손 안에서 유리 통이 깨지는 작은 소리 하나 (짧고 날카롭게, 울림 없음) */
   glassCrack() {
-    if (this._sample('glassBreak', { gain: 0.4, dur: 0.16, fade: 0.09 })) return;
+    // (31차 사용자) 더 얇은 소리, 뚝 끊기지 않고 아주 빠르게 잦아든다 (파일 조각 대신 합성)
     this._play((t) => {
-      this._noiseAt(t, { type: 'highpass', freq: 4200, gain: 0.35, attack: 0.001, decay: 0.07 });
-      this._toneAt(t, { freq: 5200, gain: 0.05, attack: 0.001, decay: 0.08 });
+      this._noiseAt(t, { type: 'highpass', freq: 6500, gain: 0.3, attack: 0.001, decay: 0.09 });
+      this._noiseAt(t + 0.02, { type: 'bandpass', freq: 9000, q: 3, gain: 0.12, attack: 0.001, decay: 0.16 });
+      for (const [f, d] of [[7200, 0.12], [9400, 0.16], [11800, 0.1]]) this._toneAt(t + Math.random() * 0.02, { freq: f, gain: 0.03, attack: 0.001, decay: d });
     });
   }
   thud() {

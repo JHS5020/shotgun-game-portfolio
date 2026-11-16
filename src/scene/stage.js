@@ -2762,15 +2762,8 @@ export class Stage {
       d.head.quaternion.slerpQuaternions(hq0, qJerk, k);
       d.head.position.z = hz0 - 0.02 * k;
     }, ease.out);
-    // 0.5초 그대로 굳은 채 부들부들
-    await animate(500, (_, raw) => {
-      const t = raw * 0.5;
-      for (const kk of ['r', 'l']) {
-        const j = (kk === 'r' ? 0 : 1.3);
-        gl[kk].position.copy(stiff[kk].pos).add(V(Math.sin(t * 97 + j) * 0.0014, Math.sin(t * 83 + j * 2) * 0.0012, 0));
-      }
-      d.head.position.x = Math.sin(t * 71) * 0.0012;
-    }, ease.linear);
+    // 0.5초 그대로 굳어 있다 (31차 사용자: 떨지 않는다)
+    await wait(500);
     d.head.position.x = 0;
     d.head.position.z = hz0;
     const qDown = qJerk;
@@ -2924,7 +2917,7 @@ export class Stage {
   _edgeGrip() {
     // (29차 사용자 [🛠 조정]) 오른손(내 기준 왼쪽) 자리 (-0.2, 0.864, -0.565) 각도(도) (5.7, 11.3, -1.1) 그대로, 왼손은 좌우 대칭
     const D = Math.PI / 180;
-    const P = { x: 0.034, y: 0.864, z: -0.565 }; // (30차 사용자) x ±0.034
+    const P = { x: 0.34, y: 0.864, z: -0.565 }; // (31차 사용자) x ±0.34 (30차의 0.034 는 손이 가운데에 몰려 붙었다)
     const mk = (sx) => ({
       pos: V(sx * P.x, P.y, P.z),
       quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(5.7 * D, -sx * 11.3 * D, sx * 1.1 * D)),
