@@ -2411,11 +2411,21 @@ export class Stage {
     const gl = this.dealer.userData.gloves;
     const target = (k) => ({ pos: this.gun.localToWorld(grip[k].p.clone()), quat: this.gun.quaternion.clone().multiply(grip[k].q) });
     // 손은 쥘 자리 바로 위까지 와서 → 살며시 내려 쥔다
+    // (33차 사용자) 손 모양은 바로 바뀌어도 되지만 손의 회전은 이동과 함께 — 총에 닿는 바로 그때 끝난다
+    // (예전엔 가는 길의 60%쯤에서 손목이 이미 다 돌아가 있었다). 쥘 자리 위로 다가와 살며시 내려앉는 한 곡선
+    const glide = (k, pos, quat, T, hover) => {
+      const p0 = gl[k].position.clone();
+      const q0 = gl[k].quaternion.clone();
+      return animate(T, (kk) => {
+        gl[k].position.lerpVectors(p0, pos, kk);
+        gl[k].position.y += hover * Math.sin(Math.PI * Math.pow(kk, 0.8)) * (1 - kk * 0.4);
+        gl[k].quaternion.slerpQuaternions(q0, quat, kk);
+      }, ease.inOut);
+    };
     const reach = async (k, delay) => {
       await wait(delay);
       const t = target(k);
-      await moveTo(gl[k], { pos: t.pos.clone().add(V(0, 0.035, 0)), quat: t.quat }, ms * 0.75, ease.inOut);
-      await moveTo(gl[k], { pos: t.pos }, ms * 0.25, ease.out);
+      await glide(k, t.pos, t.quat, ms, 0.035);
     };
     if (atRest) {
       // (2026-11-14 사용자 24차) 오른손은 출발할 때부터 방아쇠 쥔 손 모양으로 손잡이로,
@@ -2428,7 +2438,7 @@ export class Stage {
         await wait(delay);
         const pos = this.gun.localToWorld(ready.l.p.clone());
         const quat = this.gun.quaternion.clone().multiply(ready.l.q);
-        await moveTo(gl.l, { pos, quat }, ms * 0.95, ease.inOut);
+        await glide('l', pos, quat, ms * 0.95, 0.012);
       };
       await Promise.all([reach('r', 0), reachL(ms * 0.12)]);
       this.gloveFollow = { r: grip.r, l: ready.l };
@@ -2917,7 +2927,7 @@ export class Stage {
   _edgeGrip() {
     // (29차 사용자 [🛠 조정]) 오른손(내 기준 왼쪽) 자리 (-0.2, 0.864, -0.565) 각도(도) (5.7, 11.3, -1.1) 그대로, 왼손은 좌우 대칭
     const D = Math.PI / 180;
-    const P = { x: 0.34, y: 0.864, z: -0.565 }; // (31차 사용자) x ±0.34 (30차의 0.034 는 손이 가운데에 몰려 붙었다)
+    const P = { x: 0.14, y: 0.864, z: -0.565 }; // (33차 사용자) 양손을 0.2 씩 가운데로 (±0.34 → ±0.14)
     const mk = (sx) => ({
       pos: V(sx * P.x, P.y, P.z),
       quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(5.7 * D, -sx * 11.3 * D, sx * 1.1 * D)),

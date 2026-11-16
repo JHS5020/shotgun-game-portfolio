@@ -86,7 +86,7 @@ export function moveTo(obj, { pos, quat, rot, scale }, ms, easing = ease.inOut) 
   // 손(딜러 장갑)처럼 userData.arc 가 있는 물체는 직선이 아니라 위로 살짝 볼록한 곡선으로 움직이고,
   // 손목은 이동보다 조금 먼저 돌아간다 (사람 손처럼). 아주 짧은 움직임(펀치 등)은 그대로 직선
   const arc = obj.userData?.arc && pos && ms >= 150 ? Math.min(obj.userData.arc, p0.distanceTo(pos) * 0.3) : 0;
-  const lead = obj.userData?.arc ? 1.25 : 1;
+  const lead = 1; // (33차 사용자) 손목이 먼저 다 돌아가 있지 않게 — 회전은 이동과 같이 끝난다
   // (2026-11-15 사용자) 딜러 손은 출발할 때 빠르고 도착할 때쯤 느려진다
   if (obj.userData?.isGlove && easing === ease.inOut) easing = ease.glove;
   return animate(

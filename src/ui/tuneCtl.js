@@ -20,6 +20,8 @@ const POSE_NAMES = {
   relax: '테이블 테두리 잡기 (다시 나타날 때)',
   cuffed: '수갑 찬 손',
   flat: '쫙 편 손',
+  invHold: '인버터 든 왼손 (전용)',
+  earGrip: '대포폰 귀에 댄 손 (전용)',
 };
 
 export class TuneCtl {

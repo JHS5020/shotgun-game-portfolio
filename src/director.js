@@ -19,7 +19,7 @@ const DEALER_HEART = V(0.06, 0.97, -0.8); // 딜러 심장 (얼굴 아래 어둠
 const DEALER_GRIP = {
   magnifier: { a: [0, 1, 0], p: [0, -0.042, 0] },
   // (31차 사용자 [🛠 조정]) 톱: 손잡이 가운데가 주먹 속, 손 각도는 박을 자세에서 (56, 24, 23.7)도 (_dealerHold 에서 계산)
-  saw: { a: [-1, 0, 0], p: [-0.095, -0.004, 0], pose: 'sawFist', sawRot: [56, 24, 23.7] },
+  saw: { a: [-1, 0, 0], p: [-0.1, -0.006, 0], pose: 'sawFist', twist: 95, shift: [-0.026, -0.026, 0.04] },
   // 굵은 캔: 손바닥이 캔 옆면에 붙고 손가락이 감싼다 (캔 가운데가 손바닥에서 캔 반지름만큼)
   beer: { a: [0, 1, 0], p: [0, 0.035, 0], pose: 'grip', f: [0, -0.058, 0.02] },
   // (30차 사용자) 약 상자: 손바닥이 위 — 네 손가락 위에 상자를 올리고 엄지로 위를 받친다. 칸에서 집어 올 땐 리모컨 쥐듯 주먹(carry)
@@ -28,11 +28,11 @@ const DEALER_GRIP = {
   // fingers/back = 세상 방향(x 는 손 쪽 부호로 뒤집음): 손가락 방향과 손등 방향을 직접 정한다
   // (29차 2) 전화기 집듯: 손등은 내 기준 바깥(오른손이면 오른쪽), 손가락은 위로, 손바닥에 기계 밑면
   // (31차 사용자) 기계 자리는 30차 그대로(at0/rot0 로 계산), 손만 새 자리·각도
-  inverter: { p: [-0.03, 0.006, 0], pose: 'hold', rot0: [-0.6, 8.1, -74.4], at0: [0.177, 0.901, -0.907], keepItem: true, rot: [-34.4, 37.7, -51.1], at: [0.165, 0.9, -0.932] },
+  inverter: { p: [-0.03, 0.006, 0], pose: 'invHold', rot0: [-0.6, 8.1, -74.4], at0: [0.177, 0.901, -0.907], keepItem: true, rot: [6.4, 15.5, -89.4], at: [0.187, 0.904, -0.926] }, // (33차 사용자 값: 손 자리·각도·손 모양 invHold)
   // 담배 갑: (29차) 앞면(띠)은 딜러를 보고, 손바닥은 갑 뒷면(내 쪽) — 나에게는 손등과 갑 뒷면이 보인다
   cigarette: { a: [0, 1, 0], p: [0, 0.03, 0], pose: 'grip', f: [0, -0.034, 0.02], back: [0, 0.2, 1] },
   phone: { a: [0, 1, 0], p: [0, 0.03, 0], pose: 'grip', f: [0, -0.032, 0.02] },
-  adrenaline: { a: [0, 1, 0], p: [0, 0.02, 0] },
+  adrenaline: { a: [0, 1, 0], p: [0, -0.012, 0] }, // (33차 사용자) 위쪽이 아니라 가운데(유리 통)를 쥔다
   // 수갑: 손등이 위, 주먹이 가운데 사슬을 쥔다 (두 고리는 주먹 양옆에 매달림)
   cuffs: { a: [1, 0, 0], p: [0, 0, 0], back: [0, 1, -0.25] },
   converter: { a: [0, 1, 0], p: [0, -0.03, 0] },
@@ -869,22 +869,24 @@ export class Director {
     // 손등은 바깥쪽. 이 쥔 관계로 장갑 자리·회전을 아이템 자세에서 계산한다 (stage.grip 이 그 관계를 계속 지킨다)
     const G = DEALER_GRIP[item] ?? { a: [0, 1, 0], p: [0, 0, 0] };
     const sx = k === 'l' ? 1 : -1;
-    if (G.sawRot) {
-      // 톱: 박을 자세(날이 아래, 날 면이 총열과 직각)일 때 손이 사용자 각도가 되도록 쥔 관계를 정한다 — 집는 순간부터 같은 관계
-      const D = Math.PI / 180;
-      const st = this.stage;
-      const gd = V(0, 0, -1).applyQuaternion(st.gunPose('rest').quat).setY(0).normalize();
-      const side = new THREE.Vector3().crossVectors(gd, UP).normalize();
-      const X = V(0, -1, 0).addScaledVector(side, 0.26).normalize();
-      const Y = side.clone().addScaledVector(X, -side.dot(X)).normalize();
-      const stabQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, new THREE.Vector3().crossVectors(X, Y)));
-      const gqU = new THREE.Quaternion().setFromEuler(new THREE.Euler(G.sawRot[0] * D, G.sawRot[1] * D, G.sawRot[2] * D));
-      const q = stabQ.invert().multiply(gqU);
+    if (G.twist) {
+      // (33차) 톱: 사용자가 [🛠 조정]으로 맞춘 건 "가져온 직후(쉬는 손 자리)"의 손이다 — 세워 쥔 톱은 그대로 두고
+      // 손만 주먹 축(손잡이)을 따라 95도 돌리고 (-0.026, -0.026, 0.04) 옮긴 것. 그 쥔 관계를 집는 순간부터 끝까지 그대로 쓴다.
+      // (32차에는 이 값을 박는 자세의 손 각도로 잘못 넣어 톱이 손 안에서 누워 있었다)
+      const X = V(...G.a).applyQuaternion(H.quat);
+      const back = V(0.84 * sx, 0.26, -0.47);
+      const Y = back.addScaledVector(X, -back.dot(X)).normalize();
+      const gq0 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, new THREE.Vector3().crossVectors(X, Y)));
+      const q0 = H.quat.clone().invert().multiply(gq0); // 예전(31차) 쥔 관계
+      const tw = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), (G.twist * Math.PI) / 180);
+      const q = q0.clone().multiply(tw);
+      // 사용자가 맞출 때 톱이 있던 칸(테스트 모드 딜러 3번 칸)에서의 손 방향으로 옮긴 양을 손 기준으로 바꾼다
+      const qRef = this._reachQ(k, slotPos('dealer', 3));
+      const f = GRIP_FIST.clone().sub(V(...G.shift).applyQuaternion(qRef.clone().invert())).applyQuaternion(tw.clone().invert());
       const gq = H.quat.clone().multiply(q);
-      const f = GRIP_FIST.clone();
       const gp = V(...G.p).multiplyScalar(H.scale).applyQuaternion(H.quat).add(H.pos).sub(f.clone().applyQuaternion(gq));
       const e = new THREE.Euler().setFromQuaternion(gq);
-      return { ...H, off: gp.sub(H.pos), grot: [e.x, e.y, e.z], grip: { p: V(...G.p), q, f, pose: G.pose } };
+      return { ...H, off: gp.sub(H.pos), grot: [e.x, e.y, e.z], reachTwist: tw, grip: { p: V(...G.p), q, f, pose: G.pose } };
     }
     if (G.rot) {
       // (30·31차 사용자 [🛠 조정]) 장갑 자리(at)·각도(rot, 도)를 직접 — 왼손 기준 값, 오른손은 좌우 대칭.
@@ -1044,6 +1046,7 @@ export class Director {
     const H = this._dealerHold(item, k);
     const g = H.grip;
     const qReach = this._reachQ(k, p);
+    if (H.reachTwist) qReach.multiply(H.reachTwist); // 톱: 사용자가 맞춘 손 각도로 다가가 쥔다 (가는 동안 서서히 돎)
     // 이 손 방향으로 쥐었을 때 아이템이 놓이는 모양 → 그 아이템이 칸 위(테이블 바로 위)에 서 있게 손 자리를 정한다
     const itemQ = qReach.clone().multiply(g.q.clone().invert());
     const sc = mesh.scale.x;
@@ -1073,6 +1076,8 @@ export class Director {
     wait(200).then(() => (item === 'saw' ? st.gazeAtPlayer() : st.gazeAt(H.pos)));
     // (2026-11-15 사용자) 쥐자마자 낚아채듯 출발하지 않게, 쥐고 아주 잠깐 뒤에 가져온다
     await wait(120);
+    // (33차 사용자) 수갑은 몸 앞으로 가져와 멈칫하지 않는다 — 집은 그 손이 한 흐름으로 곧장 나에게 넘어온다 (_cuffPlayer)
+    if (item === 'cuffs') return k;
     // 쥔 채 그대로 몸 앞 쥐는 자세까지 (손이 아이템을 쥔 모양 그대로 따라온다). 톱은 칸에 놓인 크기 그대로 (집으면서 커지지 않게)
     const scale = item === 'saw' ? mesh.scale.x : H.scale;
     // (30차 사용자) 가져오는 동안 손이 좌우로 돌지 않는다: 쥔 방향 그대로 딜러의 원래 손 자리(쉬는 자리)까지 온 뒤,
@@ -1839,6 +1844,32 @@ export class Director {
     st.gazeAt(CUFF_IDLE_GAZE);
     const dr = st.drawer;
     const gO = gl[other];
+    // (33차 사용자 [🛠 조정]) 귀에 댈 때는 펼쳐 든 손 그대로가 아니라 고쳐 쥔다 (손목이 귀에 붙어 보였다):
+    // 폰은 그대로, 손만 사용자 값만큼 돌고 옮겨 간다 — 손 자리·회전은 귀로 가는 동안 서서히, 손 모양(earGrip)만 한 번에 바뀐다
+    const gNow = st.grips.get(m);
+    const gA = gNow ? { p: gNow.p.clone(), q: gNow.q.clone(), f: gNow.f.clone(), pose: gNow.pose } : null;
+    let gB = null;
+    if (gA) {
+      const D = Math.PI / 180;
+      const s2 = -sx; // 사용자 값은 오른손 기준, 왼손이면 좌우 대칭
+      const dq = new THREE.Quaternion().setFromEuler(new THREE.Euler(62 * D, -7 * D * s2, -3 * D * s2));
+      const dW = V(-0.046 * s2, -0.006, -0.002);
+      gB = {
+        q: gA.q.clone().multiply(dq),
+        f: V(0, 0, 0),
+        p: gA.p.clone().add(dW.applyQuaternion(qEar.clone().invert()).sub(gA.f.clone().applyQuaternion(gA.q)).divide(m.scale)),
+      };
+    }
+    const regrip = (kk) => {
+      if (!gNow || !gB) return;
+      gNow.p.lerpVectors(gA.p, gB.p, kk);
+      gNow.f.lerpVectors(gA.f, gB.f, kk);
+      gNow.q.slerpQuaternions(gA.q, gB.q, kk);
+    };
+    animate(720, (kk, raw) => {
+      regrip(kk);
+      if (gNow && raw > 0.35) gNow.pose = 'earGrip';
+    }, ease.inOut);
     await Promise.all([
       st.flow([{ obj: m, keys: [{ pos: m.position.clone().lerp(earAt, 0.5).add(V(sx * 0.04, 0.02, 0.05)), quat: m.quaternion.clone().slerp(qEar, 0.5) }, { pos: earAt, quat: qEar }], w: [1, 0.8] }], 720, ease.inOut),
       animate(520, (kk) => (st.headDrop = drop0 - 0.03 * kk), ease.inOut),
@@ -1875,6 +1906,9 @@ export class Director {
     const qFold = qEar.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), sx * 0.7)).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 0.25));
     const windP = earAt.clone().add(V(sx * 0.05, 0.0, -0.04));
     const qWind = qEar.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 0.5));
+    // 귀에서 떼며 다시 펼쳐 들던 손으로 (손 자리·회전은 서서히)
+    if (gNow && gA) gNow.pose = gA.pose;
+    animate(300, (kk) => regrip(1 - kk), ease.inOut);
     await Promise.all([
       st.flow([{ obj: m, keys: [{ pos: foldP, quat: qFold }], w: [1] }], 300, ease.inOut),
       wait(140).then(() => {
@@ -2068,21 +2102,30 @@ export class Director {
     const m0 = m.position.clone();
     const mq0 = m.quaternion.clone();
     const s0 = m.scale.x;
-    animate(350, (kk) => cu.setOpen(0, 0.7 * kk));
-    // (2026-11-15 사용자) 위로 볼록한 곡선 없이 곧게 넘어온다 (0.55초). 손은 사슬을 쥔 채(stage.grip) 따라오고, 고개는 중간부터 왼쪽 아래로 홱
+    // (33차 사용자) 칸에서 집은 손이 멈칫 없이 한 곡선으로 넘어온다: 살짝 들리며 출발 → 테이블 위를 건너 내 손목으로.
+    // 손목 방향은 어느 칸에서 집었든 같아지게 — 건너오는 동안 팔이 뻗는 방향을 따라 서서히 돌고(칸 쪽으로 꺾인 채 오지 않는다),
+    // 내 손목에 걸리는 마지막 순간에만 고리가 맞춰진다
+    const gG = st.grips.get(m);
+    const armQ = (p) => (gG ? this._reachQ(k, p).multiply(gG.q.clone().invert()) : mq0);
+    const dist = m0.distanceTo(P1);
+    const T_GO = Math.round(420 + dist * 330);
+    const Cc = m0.clone().lerp(P1, 0.35).add(V(0, 0.16, 0));
+    const sm = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
     void gl;
+    wait(T_GO * 0.4).then(() => animate(350, (kk) => cu.setOpen(0, 0.7 * kk)));
     await Promise.all([
       animate(
-        550,
+        T_GO,
         (kk) => {
-          m.position.copy(m0).lerp(P1, kk);
-          // (31차 사용자) 넘어오는 동안 돌리지 않는다 — 내 손목에 걸리는 마지막 순간에만 고리가 맞춰진다
-          { const r = Math.max(0, (kk - 0.72) / 0.28); m.quaternion.slerpQuaternions(mq0, q1, r * r * (3 - 2 * r)); }
+          const u = 1 - kk;
+          m.position.copy(m0).multiplyScalar(u * u).addScaledVector(Cc, 2 * u * kk).addScaledVector(P1, kk * kk);
+          m.quaternion.copy(mq0).slerp(armQ(m.position), sm(kk / 0.6));
+          m.quaternion.slerp(q1, sm((kk - 0.72) / 0.28));
           m.scale.setScalar(s0 + (SC1 - s0) * kk);
         },
-        ease.inOut,
+        (t) => t * t * (3 - 2 * t),
       ),
-      wait(300).then(() => st.cameraTo(st.playerCuffView(), 220, ease.inOut)),
+      wait(T_GO - 250).then(() => st.cameraTo(st.playerCuffView(), 220, ease.inOut)),
     ]);
     await this._hold('cuffMe');
     // 철컥 — 고리가 닫히고, 손은 바로 빠진다
