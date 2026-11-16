@@ -36,7 +36,7 @@ const TEMPLATE = `
 
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
-    <label class="wall-pick test-wall">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /></label>
+    <label class="wall-pick test-wall"><span>🧱 벽 너머 먹먹함 <b data-wall-num></b></span><input type="range" min="0" max="100" step="1" data-wall /></label>
     <button class="mini fc-toggle" data-act="fc-toggle">🎥 자유 카메라 켜기</button>
     <div class="fc-body hidden">
       <div class="fc-help">W/A/S/D 이동 · Space 위 · C 아래<br />마우스 드래그 = 시선 · Shift = 천천히</div>
@@ -118,7 +118,8 @@ const TEMPLATE = `
   <div class="layer start-layer hidden">
     <div class="music-pick">
       <label>🎵 음악 <select data-music></select></label>
-      <label class="wall-pick" title="배경음악이 벽 너머에서 들리는 정도">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /></label>
+      <label class="wall-pick" title="배경음악 크기 (100 = 기본)">🔉 배경음 크기 <input type="range" min="0" max="150" step="5" data-bgmvol /><b class="wall-num" data-bgmvol-num></b></label>
+      <label class="wall-pick" title="배경음악이 벽 너머에서 들리는 정도">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /><b class="wall-num" data-wall-num></b></label>
     </div>
     <div class="start-box">
       <h1>샷건 룰렛</h1>
@@ -241,13 +242,28 @@ export class Hud {
   /** 벽 너머 먹먹함 막대 (시작 화면·테스트 패널 두 곳, 같이 움직임). 바꾸면 onWall(0~100) */
   setWall(v) {
     const all = this.root.querySelectorAll('[data-wall]');
+    const nums = this.root.querySelectorAll('[data-wall-num]');
+    const show = (x) => nums.forEach((n) => (n.textContent = String(x)));
+    show(v);
     for (const el of all) {
       el.value = String(v);
       el.oninput = () => {
         for (const o of all) if (o !== el) o.value = el.value;
+        show(el.value);
         this.h.onWall?.(Number(el.value));
       };
     }
+  }
+  /** 배경음 크기 막대 (시작 화면). 바꾸면 onBgmVol(0~150) */
+  setBgmVol(v) {
+    const el = this.$('[data-bgmvol]');
+    const num = this.$('[data-bgmvol-num]');
+    el.value = String(v);
+    num.textContent = String(v);
+    el.oninput = () => {
+      num.textContent = el.value;
+      this.h.onBgmVol?.(Number(el.value));
+    };
   }
   /** 시작 화면의 음악 고르기: names = 곡 이름들, cur = 고른 번호. 바꾸면 onMusic(번호) */
   setMusicList(names, cur) {

@@ -714,7 +714,7 @@ function makeInverter() {
   // 위쪽 테두리에 불 꺼진 LED 한 줄
   const topLeds = [];
   for (let i = 0; i < 8; i++) {
-    const l = mesh(new THREE.SphereGeometry(0.0017, 8, 6), M(i % 3 === 0 ? 0x3a1414 : i % 3 === 1 ? 0x3a3414 : 0x14301a, { roughness: 0.35 }), -0.0315 + i * 0.009, 0.0128, -D / 2 + 0.002);
+    const l = mesh(new THREE.SphereGeometry(0.0017, 8, 6), M(0x55544e, { roughness: 0.35 }), -0.0315 + i * 0.009, 0.0128, -D / 2 + 0.002);
     l.scale.y = 0.7;
     topLeds.push(l);
     g.add(l);
@@ -741,7 +741,11 @@ function makeInverter() {
   valve.add(mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.0058, 14), dark, 0, 0.0088, 0));
   valve.position.set(0, 0.011, 0);
   g.add(valve);
-  g.userData = { restRot: [0, 0.3, 0], restY: 0, valve, leds, topLeds };
+  // (36차 사용자) 위쪽 LED 8개 = 은은한 흰 불빛 (너무 희지도 세지도 않게). setTop(true) 로 전부 한꺼번에 켠다
+  const topOffs = topLeds.map((l) => l.material);
+  const topOn = new THREE.MeshStandardMaterial({ color: 0xbdb9aa, emissive: 0xe6e0cc, emissiveIntensity: 0.85, roughness: 0.4 });
+  const setTop = (on) => topLeds.forEach((l, i) => (l.material = on ? topOn : topOffs[i]));
+  g.userData = { restRot: [0, 0.3, 0], restY: 0, valve, leds, topLeds, setTop };
   return g;
 }
 
@@ -848,11 +852,53 @@ function makePhone() {
     c.fill();
     c.stroke();
   }
+  // (36차 사용자) 더 조잡하게: 삐뚤게 겹친 낙서 — 어긋난 선·엑스표·지그재그·삐져나온 덧칠·얼룩 (값은 고정된 난수라 매번 같다)
+  {
+    const c = tile.getContext('2d');
+    let sd = 7;
+    const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    c.strokeStyle = '#111';
+    c.fillStyle = '#111';
+    for (let i = 0; i < 9; i++) {
+      c.lineWidth = 0.8 + rnd() * 2.2;
+      const x = rnd() * TILE;
+      const y = rnd() * TILE;
+      c.beginPath();
+      c.moveTo(x, y);
+      for (let j = 0; j < 3; j++) c.lineTo(x + (rnd() - 0.5) * 26, y + (rnd() - 0.5) * 26);
+      c.stroke();
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = rnd() * TILE;
+      const y = rnd() * TILE;
+      const r = 2 + rnd() * 3;
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(x - r, y - r);
+      c.lineTo(x + r, y + r * 0.8);
+      c.moveTo(x + r, y - r * 0.9);
+      c.lineTo(x - r * 0.8, y + r);
+      c.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+      c.save();
+      c.translate(rnd() * TILE, rnd() * TILE);
+      c.rotate((rnd() - 0.5) * 1.2);
+      if (i % 2) c.fillRect(-3, -2, 4 + rnd() * 7, 2 + rnd() * 4);
+      else {
+        c.lineWidth = 1;
+        c.strokeRect(-4, -3, 5 + rnd() * 8, 4 + rnd() * 6);
+      }
+      c.restore();
+    }
+    c.fillStyle = '#f4f4f0';
+    for (let i = 0; i < 7; i++) c.fillRect(rnd() * TILE, rnd() * TILE, 2 + rnd() * 6, 1 + rnd() * 3);
+  }
   let pat = null;
   const drawScreen = (mode = 'off', time = 0) => {
     if (mode === 'pattern') {
       pat ??= ctx.createPattern(tile, 'repeat');
-      const off = (time * 26) % TILE; // 왼쪽 위로 흘러가는 속도 (px/초)
+      const off = (time * 78) % TILE; // 왼쪽 위로 흘러가는 속도 (px/초) — (36차 사용자) 3배
       ctx.save();
       ctx.fillStyle = '#f4f4f0';
       ctx.fillRect(0, 0, 96, 112);

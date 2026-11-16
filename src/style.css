@@ -1152,3 +1152,14 @@ button.test-btn {
     max-width: 90vw;
   }
 }
+
+/* (36차) 먹먹함·배경음 크기 숫자 */
+.wall-num {
+  display: inline-block;
+  min-width: 2.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.test-wall b {
+  color: #fff;
+}

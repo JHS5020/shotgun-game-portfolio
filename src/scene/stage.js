@@ -74,7 +74,9 @@ const CUFF_HANDS = {
 export const CUFF_POINT = V(0, 0.88, -0.796); // 수갑이 걸리는 손목 사이
 const PADDLE_SWING = 2.0; // 제세동기 패드가 몸 옆에서 돌아 들어오는 각 (라디안)
 // 수갑에 묶인 딜러가 평소 바라보는 곳: 수갑이 아니라 앞쪽 조금 아래 (죄지은 듯 시선을 피한다)
-export const CUFF_IDLE_GAZE = V(0, 1.0, 0.0);
+// (36차 사용자) 조금 더 내려 테이블의 총 쪽을 본다 (나를 보지 않는다)
+export const CUFF_IDLE_GAZE = V(0, 0.86, 0.1);
+export const BOW_GAZE = V(0, 1.0, 0.0); // 대포폰을 귀에 댈 때의 숙임 (예전 값 그대로)
 // 딜러가 나에게 수갑을 채울 때/채워진 채 쉴 때 보여 주는 시선 (사용자 좌표): 내 왼쪽 아래
 // (GIF 7, 2026-11-13) 고개를 왼쪽 아래로 확 돌려 테이블 내 쪽 왼편에 놓인 수갑을 내려다본다 (몸도 살짝 왼쪽으로)
 export const PLAYER_CUFF_VIEW = { pos: SEAT.clone().add(V(-0.05, -0.02, -0.03)), look: V(-0.33, 0.825, NEAR_Z - 0.08) };
@@ -1851,7 +1853,7 @@ export class Stage {
    * (2026-11-13 사용자) 나든 딜러든: 당겼다가 바로 튕겨 돌아오지 않는다 — 실제 장전처럼 끝까지 쭉 당겨 "철컥" 걸리고,
    * 그 자리에서 0.3초쯤 멈췄다가(그사이 탄이 빠져나감) 앞으로 밀어 "착" 잠근다. hold = 끝에서 멈추는 시간(ms)
    */
-  async pump({ eject = null, half = false, by = 'player', hold = 150, sound = true, onMove = null } = {}) {
+  async pump({ eject = null, half = false, by = 'player', hold = 100, sound = true, onMove = null } = {}) { // (36차 사용자) 당긴 뒤 멈춤 0.15 → 0.1초
     const { pump } = this.gun.userData;
     const z0 = -0.22;
     const dist = half ? 0.045 : 0.07;
@@ -2432,9 +2434,8 @@ export class Stage {
       // (2026-11-14 사용자 24차) 오른손은 출발할 때부터 방아쇠 쥔 손 모양으로 손잡이로,
       // 왼손은 펌프를 아래에서 받치는 손 모양(cradle)으로 출발해 펌프를 받쳐 쥘 자리로 곧장 간다 (테이블을 조금 뚫어도 됨).
       // 두 손이 쥐면 그대로 들어 올려 준비 자세로 당겨 온다 (총의 움직임은 예전 그대로).
+      // (36차 사용자) 손 모양은 출발할 때가 아니라 두 손이 모두 총에 닿은 바로 그때 바뀐다 (손 자리·회전은 그대로)
       const ready = this.gripReady();
-      this.handPose.r = 'trigger';
-      this.handPose.l = 'cradle';
       const reachL = async (delay) => {
         await wait(delay);
         const pos = this.gun.localToWorld(ready.l.p.clone());

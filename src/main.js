@@ -96,6 +96,7 @@ const hud = new Hud(document.getElementById('hud'), {
   onFreeCamSave: () => freeCamSave(),
   onFreeCamClear: () => freeCamClear(),
   onWall: (v) => sound.setWall(v),
+  onBgmVol: (v) => sound.setBgmVol(v),
   onFreeCamCopy: () => freeCamCopy(),
   // 휴대폰 자유 카메라 조작
   onFreeCamStick: (x, y) => (stage.freeCam.stick = { x, y }),
@@ -115,6 +116,7 @@ const director = new Director(stage, sound, hud);
 const tune = new TuneCtl(stage, hud, director);
 hud.setBgmIcon(sound.bgmMuted);
 hud.setWall(sound.wall);
+hud.setBgmVol(sound.bgmVol);
 hud.showStart();
 
 function updateDev() {

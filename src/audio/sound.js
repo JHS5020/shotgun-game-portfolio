@@ -50,7 +50,7 @@ export const SHOT_STYLES = [
   { name: '음 떨어뜨리기만 (짧게)', crush: false, drop: true },
 ];
 // 벽 너머 먹먹함 설정 0~100 → 벽이 통과시키는 높이(Hz). 100 = 아주 먹먹(200Hz), 0 = 거의 그대로(3000Hz)
-export const WALL_DEFAULT = 72;
+export const WALL_DEFAULT = 55; // (36차 사용자) 일단 55
 export const wallHz = (v) => 3000 * (200 / 3000) ** (Math.max(0, Math.min(100, v)) / 100);
 
 export class Sound {
@@ -64,10 +64,13 @@ export class Sound {
     this.samples = {};
     this.gulpI = 0;
     this.wall = WALL_DEFAULT;
+    this.bgmVol = 100; // 배경음 크기 (0~150 %, 100 = 기본)
     try {
       this.bgmMuted = localStorage.getItem('bgmMuted') === '1';
-      const w = localStorage.getItem('bgmWall');
+      const w = localStorage.getItem('bgmWall3'); // (36차) 기본값을 55 로 바꾸며 예전에 저장된 값은 버린다
       if (w != null && !Number.isNaN(Number(w))) this.wall = Number(w);
+      const bv = localStorage.getItem('bgmVol');
+      if (bv != null && !Number.isNaN(Number(bv))) this.bgmVol = Number(bv);
     } catch {}
     this.loadSfxPick(); // 효과음 후보 고른 번호 (sfxVariants.js)
   }
@@ -182,16 +185,25 @@ export class Sound {
     const f = m.wall === true ? w : m.wall ? Math.min(m.freq, w * m.wall) : m.freq;
     this.clubFilter.frequency.setTargetAtTime(f, t, m.tc);
     this.clubFilter2.frequency.setTargetAtTime(Math.min(f * 1.15, 20000), t, m.tc);
-    this.clubGain.gain.setTargetAtTime(m.gain, t, m.tc);
+    this.clubGain.gain.setTargetAtTime(m.gain * (this.bgmVol / 100), t, m.tc);
   }
 
   /** 벽 너머 먹먹함 (0~100) — 설정 막대 */
   setWall(v) {
     this.wall = Math.max(0, Math.min(100, Number(v) || 0));
     try {
-      localStorage.setItem('bgmWall', String(this.wall));
+      localStorage.setItem('bgmWall3', String(this.wall));
     } catch {}
     if (this.ctx) this.setMood(this.mood);
+  }
+
+  /** 배경음 크기 (0~150 %, 100 = 기본) — 시작 화면 막대 */
+  setBgmVol(v) {
+    this.bgmVol = Math.max(0, Math.min(150, Number(v) || 0));
+    try {
+      localStorage.setItem('bgmVol', String(this.bgmVol));
+    } catch {}
+    if (this.ctx && MOODS[this.mood]) this.setMood(this.mood);
   }
 
   // ───────── BGM ─────────
