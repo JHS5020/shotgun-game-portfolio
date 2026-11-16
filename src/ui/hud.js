@@ -118,6 +118,7 @@ const TEMPLATE = `
   <div class="layer start-layer hidden">
     <div class="music-pick">
       <label>🎵 음악 <select data-music></select></label>
+      <label title="느리면 낮추세요. 자동 = 프레임이 느리면 스스로 낮춤">🖥 그래픽 <select data-gfx><option value="auto">자동</option><option value="0">높음</option><option value="1">보통</option><option value="2">낮음</option></select><b class="gfx-now" data-gfx-now></b></label>
       <label class="wall-pick" title="배경음악 크기 (100 = 기본)">🔉 배경음 크기 <input type="range" min="0" max="150" step="5" data-bgmvol /><b class="wall-num" data-bgmvol-num></b></label>
       <label class="wall-pick" title="배경음악이 벽 너머에서 들리는 정도">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /><b class="wall-num" data-wall-num></b></label>
     </div>
@@ -253,6 +254,16 @@ export class Hud {
         this.h.onWall?.(Number(el.value));
       };
     }
+  }
+  /** 그래픽 품질 고르기 (시작 화면). 바꾸면 onGfx('auto' | '0' | '1' | '2') */
+  setGfx(mode) {
+    const sel = this.$('[data-gfx]');
+    sel.value = String(mode);
+    sel.onchange = () => this.h.onGfx?.(sel.value);
+  }
+  /** 자동일 때 지금 적용된 단계를 옆에 작게 보여 준다 */
+  setGfxNow(mode, q) {
+    this.$('[data-gfx-now]').textContent = mode === 'auto' ? `(지금: ${['높음', '보통', '낮음'][q]})` : '';
   }
   /** 배경음 크기 막대 (시작 화면). 바꾸면 onBgmVol(0~150) */
   setBgmVol(v) {

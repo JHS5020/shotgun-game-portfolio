@@ -1776,8 +1776,8 @@ export class Director {
       bottom.position.y = -gap * 0.45;
       m.position.copy(posFor(qq));
     };
-    s.phoneStrain(0.43);
-    const RES = 408; // (36차 사용자) 꾸구국 힘주는 부분만 50% 더 빠르게
+    s.phoneStrain(0.33);
+    const RES = 314; // (37차) 다시 30% 빠르게 // (36차 사용자) 꾸구국 힘주는 부분만 50% 더 빠르게
     await animate(
       RES,
       (_, raw) => {
@@ -2796,54 +2796,56 @@ export class Director {
       const base = st.view('base');
       pos = st.viewPointOf(base, 0.3, 0.0, -0.075);
       const qF = this._frontQuat('inverter', pos, base.pos);
-      valve.rotation.y = 0;
+      valve.rotation.y = 0; // 기본 = 세로
       const { setTop } = m.userData;
-      st.holdSway(m, { amp: 1.2 });
+      st.holdSway(m, { amp: 0.8 });
       await st.flow([{ obj: m, keys: [{ pos, quat: qF, scale: 1.5 }] }], 380, ease.out);
-      // (36차 사용자) 쓰는 동안 천천히 얼굴 쪽으로 다가온다(커진다) — 기계만 잡음처럼 잘게 떨리고, 위쪽 흰 LED 8개가 전부 한꺼번에 삑삑삑삑.
-      // 밸브는 돌아가려는데 안에서 막힌 듯 미세하게 버틴다
-      const near = st.viewPointOf(base, 0.2, 0.0, -0.05);
+      // (37차 사용자) 쓰는 동안 천천히 얼굴 쪽으로 다가오며 조금 들어 올린다 — 떨림 없이, 두 손으로 기계를 잡고 균형을 잡듯
+      // 앞뒤·좌우로 느리고 고르게 기운다. 스위치 양옆의 흰 표시등 네 개가 한꺼번에 삑 삑 삑 삑
+      const near = st.viewPointOf(base, 0.21, 0.0, -0.028);
       const tq = new THREE.Quaternion();
-      const nz = { p: V(0, 0, 0), e: new THREE.Euler() };
-      const noise = (amt) => {
-        // 프레임마다 새로 뽑는 잡음 + 조금 남는 이전 값 (지지직 떨림)
-        nz.p.multiplyScalar(0.35).add(V((Math.random() - 0.5) * 0.0036 * amt, (Math.random() - 0.5) * 0.0036 * amt, (Math.random() - 0.5) * 0.002 * amt));
-        nz.e.set((Math.random() - 0.5) * 0.05 * amt, (Math.random() - 0.5) * 0.035 * amt, (Math.random() - 0.5) * 0.06 * amt);
-        m.position.add(nz.p);
-        m.quaternion.multiply(tq.setFromEuler(nz.e));
+      const te = new THREE.Euler();
+      let wt = 0; // 균형 잡는 움직임의 시간(초) — 다가올 때와 멀어질 때가 끊기지 않게 이어 쓴다
+      const balance = (amp) => {
+        const u = Math.min(1, wt / 0.35) * amp;
+        te.set(Math.sin(wt * 5.2) * 0.05 * u, Math.sin(wt * 3.6 + 1.3) * 0.03 * u, Math.sin(wt * 4.3 + 2.4) * 0.045 * u);
+        m.quaternion.copy(qF).multiply(tq.setFromEuler(te));
+        m.position.x += Math.sin(wt * 4.3 + 2.4) * 0.0035 * u;
+        m.position.y += Math.sin(wt * 5.2 + 0.6) * 0.0025 * u;
       };
-      const APP = 1150; // 다가오는 시간
-      const B0 = 300; // 첫 삑
-      const PER = 130; // 삑 주기 (예전 190 → 더 빠르게)
+      const APP = 1450; // 다가오는 시간
+      const B0 = 380; // 첫 삑
+      const PER = 215; // 삑 주기 (36차 130 → 다시 길게)
       let blips = 0;
       await animate(APP, (k, raw) => {
         const ms = raw * APP;
+        wt = ms / 1000;
         m.position.lerpVectors(pos, near, k);
-        m.quaternion.copy(qF);
-        noise(0.35 + 0.65 * raw);
+        balance(1);
         const bi = Math.floor((ms - B0) / PER);
-        const on = ms >= B0 && bi < 4 && (ms - B0) % PER < 70;
+        const on = ms >= B0 && bi < 4 && (ms - B0) % PER < 105;
         setTop(on);
         if (on && bi >= blips) {
           blips = bi + 1;
           s.blip(1);
         }
-        valve.rotation.y = raw > 0.55 ? ((raw - 0.55) / 0.45) * 0.07 + (Math.random() - 0.5) * 0.02 : 0;
       }, ease.inOut);
       setTop(false);
-      // 촥 — 막혀 있던 스프링이 튀듯 밸브가 한 번에 돌아간다(살짝 지나쳤다 제자리). 그 순간부터 기계는 다시 멀어진다
+      // 촥 — 다가옴이 끝나면 멀어지면서, 세로로 서 있던 손잡이가 반시계로 한 번에 돌아 가로에서 멈춘다 (막혀 있던 스프링이 튀듯, 살짝 지나쳤다 제자리)
       s.clack();
       s.mechClack?.();
-      const v0 = valve.rotation.y;
       animate(170, (k) => {
         const a = k < 0.24 ? (k / 0.24) * 1.13 : 1 + 0.13 * Math.cos(((k - 0.24) / 0.76) * Math.PI * 2.5) * (1 - (k - 0.24) / 0.76);
-        valve.rotation.y = v0 + (Math.PI / 2 - v0) * a;
+        valve.rotation.y = (Math.PI / 2) * a;
       }, ease.linear).then(() => (valve.rotation.y = Math.PI / 2));
       this.hud.caption('🔄 약실의 탄이 뒤집혔다', 'system');
-      await animate(420, (k, raw) => {
+      const w0 = wt;
+      await animate(460, (k, raw) => {
+        wt = w0 + raw * 0.46;
         m.position.lerpVectors(near, pos, k);
-        m.quaternion.copy(qF).multiply(tq.setFromAxisAngle(V(0, 1, 0), -0.12 * Math.sin(Math.PI * Math.min(1, raw * 2.2)) * (1 - raw)));
-      }, ease.out);
+        balance(1 - raw);
+      }, ease.inOut);
+      m.quaternion.copy(qF);
       await wait(260);
       // 내가 버리듯: 손목을 살짝 감았다가(오른쪽 위로 조금) 왼쪽 아래로 휙 뿌린다 — 손을 떠난 뒤엔 돌면서 중력으로 떨어진다
       st.unholdSway(m, true);

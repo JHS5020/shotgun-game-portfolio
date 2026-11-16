@@ -138,7 +138,7 @@ function brickTexture() {
 export class Stage {
   constructor(container) {
     this.container = container;
-    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })); // (37차) 외장 그래픽이 있으면 그걸 쓰게 요청
     // (28차 휴대폰 성능) 터치 화면(휴대폰·태블릿)은 픽셀 밀도를 1.5배까지만, 그림자는 가벼운 방식으로
     this.lowPower = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lowPower ? 1.5 : 2));
@@ -750,7 +750,8 @@ export class Stage {
     this.renderer.setSize(w, h);
     this._sizeRetro();
     this.camera.aspect = w / h;
-    this.portrait = w / h < 0.8;
+    // (37차 사용자) 세로 화면도 PC·가로 화면과 똑같은 시점으로 해 본다 (세로 전용 시점 끔 — 되돌리려면 w / h < 0.8)
+    this.portrait = false;
     this.baseFov = this.portrait ? 85 : 54.6; // 가로: GIF 사진과 같은 시야 (세로 54.6도 ≈ 가로 86도)
     this._applyFov();
     this.camera.updateProjectionMatrix(); // 화면 비율이 바뀌었으니 항상 다시 계산
@@ -789,8 +790,58 @@ export class Stage {
     return { pos: center.clone().addScaledVector(dir, d), look: center.clone() };
   }
 
+  /**
+   * (37차 최적화) 그래픽 품질. mode = 'auto'(기본) | 0 높음 | 1 보통 | 2 낮음.
+   * 'auto' 는 높음(터치 화면은 보통)에서 시작해, 프레임이 느리면(_watchFps) 한 단계씩 스스로 낮춘다.
+   * 단계가 바꾸는 것: 그리는 해상도(가장 큰 부담)와 그림자 해상도
+   */
+  setGfx(mode) {
+    this.gfxMode = mode;
+    this._fps = null;
+    this.setQuality(mode === 'auto' ? (this.lowPower ? 1 : 0) : Number(mode));
+  }
+  setQuality(n) {
+    this.quality = n;
+    const dpr = window.devicePixelRatio || 1;
+    const pr = n === 0 ? Math.min(dpr, 2) : n === 1 ? Math.min(dpr * 0.85, 1.5) : Math.min(dpr * 0.65, 1);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this._sizeRetro();
+    const sz = n === 2 ? 512 : 1024;
+    for (const l of this.lights ?? []) {
+      if (!l.castShadow || l.shadow.mapSize.x === sz) continue;
+      l.shadow.mapSize.set(sz, sz);
+      l.shadow.map?.dispose();
+      l.shadow.map = null;
+    }
+    this.onQuality?.(n);
+  }
+  /** 자동 품질: 2.5초씩 평균 프레임을 재서 40 아래면 한 단계 낮춘다 (올리지는 않는다 — 오르락내리락 방지) */
+  _watchFps(now) {
+    if (this.gfxMode !== 'auto' || this.quality >= 2) return;
+    const f = (this._fps ??= { last: now, t: 0, n: 0, skip: 4000 });
+    const d = now - f.last;
+    f.last = now;
+    if (d <= 0 || d > 250) return; // 탭을 바꿨거나 불러오느라 멈춘 프레임은 세지 않는다
+    if (f.skip > 0) {
+      f.skip -= d; // 시작 직후(불러오는 중)와 단계를 바꾼 직후는 재지 않는다
+      return;
+    }
+    f.t += d;
+    f.n++;
+    if (f.t < 2500) return;
+    const fps = (f.n * 1000) / f.t;
+    f.t = 0;
+    f.n = 0;
+    if (fps < 40) {
+      f.skip = 1500;
+      this.setQuality(this.quality + 1);
+    }
+  }
+
   _frame(now) {
     tick(now);
+    this._watchFps(now);
     const realDt = Math.min(0.05, this.clock.getDelta());
     // (2026-11-14) 테스트 [⏸ 정지] 중에는 흔들림·둥둥·파티클도 모두 멈춘다 (자유 카메라만 움직임)
     const dt = PAUSE.on ? 0 : realDt;
@@ -2416,19 +2467,28 @@ export class Stage {
     // 손은 쥘 자리 바로 위까지 와서 → 살며시 내려 쥔다
     // (33차 사용자) 손 모양은 바로 바뀌어도 되지만 손의 회전은 이동과 함께 — 총에 닿는 바로 그때 끝난다
     // (예전엔 가는 길의 60%쯤에서 손목이 이미 다 돌아가 있었다). 쥘 자리 위로 다가와 살며시 내려앉는 한 곡선
-    const glide = (k, pos, quat, T, hover) => {
+    // (37차 사용자) 오른손은 거의 정확히 반 바퀴(약 180도)를 돌아야 해서 "가까운 쪽"이 우연히 내 기준 오른쪽이었다 —
+    // 왼손과 거울처럼, 위에서 봤을 때 반대 방향(내 기준 왼쪽)으로 돌게 회전 방향을 직접 정한다 (mirror = true)
+    const glide = (k, pos, quat, T, hover, mirror = false) => {
       const p0 = gl[k].position.clone();
       const q0 = gl[k].quaternion.clone();
+      const d = quat.clone().multiply(q0.clone().invert());
+      if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+      let ang = 2 * Math.acos(Math.min(1, d.w));
+      const sn = Math.sqrt(Math.max(1e-9, 1 - d.w * d.w));
+      const axis = new THREE.Vector3(d.x / sn, d.y / sn, d.z / sn);
+      if (mirror && axis.y < 0) ang -= Math.PI * 2; // 위에서 봐 시계 방향으로 돌던 것 → 반시계로
+      const dq = new THREE.Quaternion();
       return animate(T, (kk) => {
         gl[k].position.lerpVectors(p0, pos, kk);
         gl[k].position.y += hover * Math.sin(Math.PI * Math.pow(kk, 0.8)) * (1 - kk * 0.4);
-        gl[k].quaternion.slerpQuaternions(q0, quat, kk);
+        gl[k].quaternion.copy(dq.setFromAxisAngle(axis, ang * kk).multiply(q0));
       }, ease.inOut);
     };
     const reach = async (k, delay) => {
       await wait(delay);
       const t = target(k);
-      await glide(k, t.pos, t.quat, ms, 0.035);
+      await glide(k, t.pos, t.quat, ms, 0.035, k === 'r' && atRest);
     };
     if (atRest) {
       // (2026-11-14 사용자 24차) 오른손은 출발할 때부터 방아쇠 쥔 손 모양으로 손잡이로,

@@ -653,98 +653,157 @@ function makeBeer() {
 }
 
 function makeInverter() {
-  // 사용자 사진 참고: 납작한 금속 쟁반 모양 상자 안에 가운데 둥근 금속 받침 + 옆으로 돌리는 가스밸브 레버,
-  // 양옆에 파란 회로판, 다이얼 둘레 작은 금속 버튼 4개, 붉은 전선, 아래쪽 단자들
+  // (37차 사용자) 다시 만든 인버터: 테두리가 바깥으로 튀어나온 얕은 쇠 쟁반 안에, 가운데 큰 선택 스위치(크롬 테 + 검은 손잡이, 기본은 세로),
+  // 스위치 양옆에 둥근 흰 표시등 두 개씩(전선으로 이어짐), 양옆 회로판·아래 단자대, 위로 넘나드는 낡은 전선.
+  // valve.rotation.y: 0 = 세로(기본) → +90도(위에서 보면 반시계) = 가로(작동). setTop(on) = 표시등 네 개를 한꺼번에 켠다
   const g = new THREE.Group();
   const W = 0.08;
   const D = 0.05;
-  const frame = M(0x9a9a98, { metalness: 0.85, roughness: 0.35 });
-  const dark = M(0x161514, { roughness: 0.8 });
-  g.add(mesh(new THREE.BoxGeometry(W, 0.004, D), dark, 0, 0.002, 0));
+  const frame = M(0x8d8c88, { metalness: 0.85, roughness: 0.42 }, 'metal');
+  const frameDk = M(0x5c5b58, { metalness: 0.8, roughness: 0.5 }, 'metal');
+  const dark = M(0x131211, { roughness: 0.8 });
+  const chrome = M(0xd6d6d2, { metalness: 0.95, roughness: 0.16 });
+  // 바닥 판 + 벽 네 장
+  g.add(mesh(new THREE.BoxGeometry(W, 0.003, D), dark, 0, 0.0015, 0));
+  const WALL = 0.0026;
+  const WH = 0.0125;
   for (const [w, d, x, z] of [
-    [W, 0.004, 0, D / 2 - 0.002],
-    [W, 0.004, 0, -D / 2 + 0.002],
-    [0.004, D, W / 2 - 0.002, 0],
-    [0.004, D, -W / 2 + 0.002, 0],
+    [W, WALL, 0, D / 2 - WALL / 2],
+    [W, WALL, 0, -D / 2 + WALL / 2],
+    [WALL, D, W / 2 - WALL / 2, 0],
+    [WALL, D, -W / 2 + WALL / 2, 0],
+  ]) g.add(mesh(new THREE.BoxGeometry(w, WH, d), frame, x, WH / 2, z));
+  // 바깥으로 튀어나온 테두리 날개(위쪽 가장자리) + 아래쪽 받침 턱
+  const LIP = 0.0042;
+  for (const [w, d, x, z] of [
+    [W + LIP * 2, LIP, 0, D / 2 + LIP / 2 - 0.0006],
+    [W + LIP * 2, LIP, 0, -D / 2 - LIP / 2 + 0.0006],
+    [LIP, D, W / 2 + LIP / 2 - 0.0006, 0],
+    [LIP, D, -W / 2 - LIP / 2 + 0.0006, 0],
   ]) {
-    g.add(mesh(new THREE.BoxGeometry(w, 0.012, d), frame, x, 0.006, z));
+    g.add(mesh(new THREE.BoxGeometry(w, 0.0016, d), frame, x, WH - 0.0008, z));
+    g.add(mesh(new THREE.BoxGeometry(w * 0.985, 0.0011, d * 0.7), frameDk, x, 0.0022, z));
   }
-  // 회로판 (양옆) + 부품 + LED
-  const pcb = M(0x1d3c5c, { roughness: 0.6 });
+  // 테두리 날개의 볼트 (네 귀 + 긴 변 가운데)
+  for (const [x, z] of [
+    [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1],
+  ]) {
+    const bx = x * (W / 2 + LIP / 2 - 0.0004);
+    const bz = z * (D / 2 + LIP / 2 - 0.0004);
+    g.add(mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 0.0012, 6), frameDk, bx, WH + 0.0005, bz));
+  }
+  // 안쪽 벽을 따라 도는 보강 띠
+  for (const sz of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(W - WALL * 2, 0.0012, 0.0012), frameDk, 0, 0.0078, sz * (D / 2 - WALL - 0.0006)));
+
+  // 전선: 지나가는 점들을 잇는 굵기 있는 줄
+  const wire = (pts, color, r = 0.00095) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+    const w = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, r, 5), M(color, { roughness: 0.75 }));
+    w.castShadow = true;
+    g.add(w);
+  };
+
+  // 양옆 회로판 + 부품, 작은 빨강/파랑 불
+  const pcb = M(0x1b3552, { roughness: 0.6 });
   const leds = [];
   for (const sx of [-1, 1]) {
-    g.add(mesh(new THREE.BoxGeometry(0.018, 0.002, 0.032), pcb, sx * 0.027, 0.005, -0.002));
-    for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.004, 0.003, 0.006), M(0x0c0c0c), sx * (0.023 + (i % 2) * 0.007), 0.0075, -0.012 + i * 0.009));
-    const l = mesh(new THREE.SphereGeometry(0.0021, 8, 6), glow(sx < 0 ? 0xff2020 : 0x2a6cff, 2.4), sx * 0.031, 0.0072, 0.01); // 왼쪽 빨강 / 오른쪽 파랑
+    g.add(mesh(new THREE.BoxGeometry(0.0155, 0.0016, 0.03), pcb, sx * 0.0285, 0.0038, -0.003));
+    // 납땜 점
+    for (let i = 0; i < 5; i++) g.add(mesh(new THREE.CylinderGeometry(0.0006, 0.0006, 0.0005, 6), chrome, sx * (0.023 + (i % 3) * 0.0045), 0.0048, -0.015 + i * 0.0052));
+    // 검은 칩·원통 콘덴서·저항
+    g.add(mesh(new THREE.BoxGeometry(0.0058, 0.0024, 0.0074), M(0x0b0b0b, { roughness: 0.5 }), sx * 0.0298, 0.0058, -0.0095));
+    g.add(mesh(new THREE.CylinderGeometry(0.0021, 0.0021, 0.0052, 10), M(0x1c1c22, { roughness: 0.5 }), sx * 0.0255, 0.0072, 0.0015));
+    g.add(mesh(new THREE.CylinderGeometry(0.0021, 0.0021, 0.0004, 10), chrome, sx * 0.0255, 0.01, 0.0015));
+    const res = mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 0.0056, 8), M(0xb89a62, { roughness: 0.7 }), sx * 0.0325, 0.0056, 0.0025);
+    res.rotation.x = Math.PI / 2;
+    g.add(res);
+    const l = mesh(new THREE.SphereGeometry(0.0013, 8, 6), glow(sx < 0 ? 0xff2020 : 0x2a6cff, 1.6), sx * 0.033, 0.0056, -0.0155);
     leds.push(l);
     g.add(l);
   }
-  // 붉은/검은 전선
-  for (const [c, x, r] of [
-    [0xa01818, -0.016, 0.012],
-    [0x2a1010, 0.016, 0.011],
-    [0xa01818, 0.02, 0.008],
-  ]) {
-    const w = mesh(new THREE.TorusGeometry(r, 0.0013, 6, 12, Math.PI), M(c), x, 0.005, -0.014);
-    w.rotation.set(0, Math.PI / 2, 0);
-    g.add(w);
+  // 아래쪽 단자대: 검은 받침 + 나사 머리(일자 홈)
+  for (const sx of [-1, 1]) {
+    g.add(mesh(new THREE.BoxGeometry(0.021, 0.0046, 0.0076), M(0x0e0e10, { roughness: 0.6 }), sx * 0.0255, 0.0052, D / 2 - WALL - 0.0045));
+    for (let i = 0; i < 3; i++) {
+      const tx = sx * (0.0185 + i * 0.007);
+      g.add(mesh(new THREE.CylinderGeometry(0.0019, 0.0019, 0.0016, 10), chrome, tx, 0.0082, D / 2 - WALL - 0.0045));
+      const slot = mesh(new THREE.BoxGeometry(0.003, 0.0004, 0.0006), dark, tx, 0.0091, D / 2 - WALL - 0.0045);
+      slot.rotation.y = i * 0.9 + (sx > 0 ? 0.4 : 1.3);
+      g.add(slot);
+    }
   }
-  // (35차 사용자) 전선을 더 조잡하게: 굵기·색·방향이 제각각인 선이 서로 넘나들고, 몇 가닥은 테두리 밖으로 삐져나온다
-  for (const [c, x, z, r, ry, rz, arc, th] of [
-    [0xc8a020, -0.024, 0.006, 0.01, 0.5, 0, 2.6, 0.0011],
-    [0x1c1c1c, 0.008, 0.014, 0.013, -0.3, 0, 2.9, 0.0014],
-    [0x2440a0, 0.026, -0.006, 0.009, 1.9, 0, 2.4, 0.001],
-    [0xa01818, -0.006, 0.013, 0.016, 0.15, 0.25, 2.2, 0.0012],
-    [0xd8d8d0, 0.012, -0.015, 0.008, 2.6, 0, 3.0, 0.0009],
-    [0x1c1c1c, -0.03, -0.012, 0.007, 1.2, -0.3, 2.8, 0.0013],
-    [0x2a7030, 0.03, 0.012, 0.0075, -1.1, 0.2, 2.7, 0.001],
-    [0xa01818, -0.039, 0.0, 0.009, 1.57, 0.5, 2.0, 0.0012],
-    [0xc8a020, 0.039, 0.004, 0.008, 1.57, -0.5, 2.1, 0.001],
-  ]) {
-    const w = mesh(new THREE.TorusGeometry(r, th, 5, 12, arc), M(c, { roughness: 0.7 }), x, 0.0055, z);
-    w.rotation.set(0, ry, rz);
-    g.add(w);
+
+  // 가운데 선택 스위치: 둥근 쇠 받침 → 눈금 판 → 굵은 크롬 테 → 검은 몸통 → 손잡이
+  g.add(mesh(new THREE.CylinderGeometry(0.0158, 0.0164, 0.0034, 28), frameDk, 0, 0.0047, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0146, 0.0146, 0.0012, 28), M(0xdedbd0, { roughness: 0.5 }), 0, 0.007, 0));
+  // 눈금 (세로·가로 자리에 굵은 눈금, 사이에 가는 눈금)
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const big = i % 3 === 0;
+    const t = mesh(new THREE.BoxGeometry(big ? 0.0011 : 0.0006, 0.0003, big ? 0.0032 : 0.002), dark, Math.sin(a) * 0.0126, 0.0078, Math.cos(a) * 0.0126);
+    t.rotation.y = a;
+    g.add(t);
   }
-  // 전선 묶은 절연 테이프·납땜 덩어리
-  for (const [x, z, c] of [
-    [-0.012, 0.016, 0x101010],
-    [0.02, -0.016, 0x8a7a30],
-    [0.004, 0.019, 0x101010],
-  ]) g.add(mesh(new THREE.BoxGeometry(0.006, 0.0035, 0.004), M(c, { roughness: 0.9 }), x, 0.0085, z));
-  // 위쪽 테두리에 불 꺼진 LED 한 줄
-  const topLeds = [];
-  for (let i = 0; i < 8; i++) {
-    const l = mesh(new THREE.SphereGeometry(0.0017, 8, 6), M(0x55544e, { roughness: 0.35 }), -0.0315 + i * 0.009, 0.0128, -D / 2 + 0.002);
-    l.scale.y = 0.7;
-    topLeds.push(l);
-    g.add(l);
-  }
-  // 아래쪽 단자 4개
-  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.006, 10), M(0x2a2a2a, { metalness: 0.5 }), -0.03 + i * 0.02, 0.007, D / 2 - 0.008));
-  // 다이얼 둘레 버튼 4개
-  for (const [x, z] of [
-    [-0.017, -0.009],
-    [-0.017, 0.009],
-    [0.017, -0.009],
-    [0.017, 0.009],
-  ]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.004, 12), M(0xd0d0d0, { metalness: 0.9, roughness: 0.25 }), x, 0.008, z));
-  }
-  // 가운데: 둥근 금속 받침 위에 옆으로 돌리는 가스밸브 손잡이 (검은 레버). valve.rotation.y 로 돌린다
-  g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0135, 0.006, 24), M(0xbfbfbd, { metalness: 0.9, roughness: 0.25 }), 0, 0.007, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.0012, 24), M(0xe3e0d6, { roughness: 0.4 }), 0, 0.0105, 0));
+  const ring = mesh(new THREE.TorusGeometry(0.0108, 0.0019, 10, 30), chrome, 0, 0.0086, 0);
+  ring.rotation.x = Math.PI / 2;
+  g.add(ring);
+  g.add(mesh(new THREE.CylinderGeometry(0.0104, 0.0108, 0.0042, 26), chrome, 0, 0.0082, 0));
   const valve = new THREE.Group();
-  valve.add(mesh(new THREE.CylinderGeometry(0.0032, 0.0036, 0.008, 12), M(0x8f8f8d, { metalness: 0.9, roughness: 0.3 }), 0, 0.004, 0));
-  // (35차 사용자) 한쪽으로 튀어나온 레버가 아니라, 동그란 받침을 가로지르는 일자 손잡이 — 가로로 있다가 세로로 돌린다
-  const lever = mesh(new THREE.BoxGeometry(0.0215, 0.0052, 0.0052), dark, 0, 0.0088, 0);
+  valve.add(mesh(new THREE.CylinderGeometry(0.0086, 0.0092, 0.0036, 24), dark, 0, 0.0018, 0));
+  // 손잡이: 가운데가 높고 양 끝으로 낮아지는 날개 (옆에서 보면 사다리꼴), 한쪽 끝에 흰 표시 줄
+  const wing = new THREE.Shape();
+  wing.moveTo(-0.0118, 0);
+  wing.lineTo(0.0118, 0);
+  wing.lineTo(0.0102, 0.0046);
+  wing.lineTo(0.004, 0.0066);
+  wing.lineTo(-0.004, 0.0066);
+  wing.lineTo(-0.0102, 0.0046);
+  wing.closePath();
+  const wingGeo = new THREE.ExtrudeGeometry(wing, { depth: 0.0054, bevelEnabled: true, bevelSize: 0.0005, bevelThickness: 0.0005, bevelSegments: 1 });
+  wingGeo.translate(0, 0, -0.0027);
+  const lever = new THREE.Mesh(wingGeo, dark);
+  lever.castShadow = true;
+  lever.rotation.y = Math.PI / 2; // 긴 쪽이 z(세로)
+  lever.position.y = 0.0034;
   valve.add(lever);
-  valve.add(mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.0058, 14), dark, 0, 0.0088, 0));
-  valve.position.set(0, 0.011, 0);
+  valve.add(mesh(new THREE.BoxGeometry(0.0011, 0.0004, 0.0052), M(0xe8e6de, { roughness: 0.5 }), 0, 0.0103, -0.0062));
+  valve.position.set(0, 0.0102, 0);
   g.add(valve);
-  // (36차 사용자) 위쪽 LED 8개 = 은은한 흰 불빛 (너무 희지도 세지도 않게). setTop(true) 로 전부 한꺼번에 켠다
-  const topOffs = topLeds.map((l) => l.material);
-  const topOn = new THREE.MeshStandardMaterial({ color: 0xbdb9aa, emissive: 0xe6e0cc, emissiveIntensity: 0.85, roughness: 0.4 });
-  const setTop = (on) => topLeds.forEach((l, i) => (l.material = on ? topOn : topOffs[i]));
+
+  // 스위치 양옆의 둥근 표시등 두 개씩: 쇠 고리 + 우윳빛 돔. 켜지면 은은한 흰빛
+  const lampOff = M(0x77756d, { roughness: 0.35 });
+  const lampOn = new THREE.MeshStandardMaterial({ color: 0xcfcbbb, emissive: 0xefe9d6, emissiveIntensity: 1.0, roughness: 0.4 });
+  const topLeds = [];
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const x = sx * 0.0186;
+      const z = sz * 0.0056 - 0.0004;
+      g.add(mesh(new THREE.CylinderGeometry(0.0034, 0.0037, 0.0046, 16), chrome, x, 0.0058, z));
+      const dome = mesh(new THREE.SphereGeometry(0.0027, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), lampOff, x, 0.008, z);
+      dome.scale.y = 0.7;
+      topLeds.push(dome);
+      g.add(dome);
+      // 표시등 → 회로판으로 가는 전선
+      wire([[x + sx * 0.003, 0.0062, z], [x + sx * 0.0055, 0.0088, z + sz * 0.002], [sx * 0.0275, 0.0062, z + sz * 0.004]], sz < 0 ? 0x8f1512 : 0x1a1a1a, 0.0008);
+    }
+  }
+  // 위쪽으로 넘나드는 낡은 전선 (붉은 선 여러 가닥 + 검은 선, 벽을 타고 넘는다)
+  wire([[-0.031, 0.0052, -0.012], [-0.022, 0.0118, -0.019], [-0.008, 0.0128, -0.0215], [0.004, 0.0098, -0.016], [0.0, 0.009, -0.0105]], 0x8f1512, 0.0011);
+  wire([[0.031, 0.0052, -0.013], [0.024, 0.0122, -0.0205], [0.011, 0.0132, -0.0222], [0.003, 0.0108, -0.017]], 0x6e1010, 0.001);
+  wire([[-0.0255, 0.0098, 0.0015], [-0.019, 0.0128, -0.012], [-0.006, 0.0118, -0.0195], [0.013, 0.0124, -0.019], [0.0255, 0.0098, 0.0015]], 0x191919, 0.0012);
+  wire([[-0.034, 0.0052, 0.004], [-0.0362, 0.0105, 0.01], [-0.031, 0.0128, 0.0165], [-0.0255, 0.0082, 0.0195]], 0x8f1512, 0.0009);
+  wire([[0.034, 0.0052, 0.003], [0.0366, 0.0112, 0.009], [0.03, 0.0126, 0.0162], [0.0185, 0.0086, 0.0195]], 0x191919, 0.001);
+  wire([[-0.0115, 0.0056, 0.0195], [-0.004, 0.0074, 0.0168], [0.005, 0.0062, 0.0188], [0.0115, 0.0056, 0.0195]], 0xb08a1c, 0.0008);
+  // 전선 묶은 절연 테이프
+  for (const [x, y, z, ry] of [
+    [-0.008, 0.0128, -0.0215, 0.2],
+    [0.013, 0.0126, -0.0195, -0.3],
+  ]) {
+    const t = mesh(new THREE.BoxGeometry(0.0044, 0.003, 0.0036), M(0x0c0c0c, { roughness: 0.95 }), x, y, z);
+    t.rotation.y = ry;
+    g.add(t);
+  }
+  const setTop = (on) => topLeds.forEach((l) => (l.material = on ? lampOn : lampOff));
   g.userData = { restRot: [0, 0.3, 0], restY: 0, valve, leds, topLeds, setTop };
   return g;
 }
@@ -898,7 +957,7 @@ function makePhone() {
   const drawScreen = (mode = 'off', time = 0) => {
     if (mode === 'pattern') {
       pat ??= ctx.createPattern(tile, 'repeat');
-      const off = (time * 78) % TILE; // 왼쪽 위로 흘러가는 속도 (px/초) — (36차 사용자) 3배
+      const off = (time * 234) % TILE; // (37차) 다시 3배 // 왼쪽 위로 흘러가는 속도 (px/초) — (36차 사용자) 3배
       ctx.save();
       ctx.fillStyle = '#f4f4f0';
       ctx.fillRect(0, 0, 96, 112);
@@ -1069,7 +1128,7 @@ function makePill() {
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 4; c++) {
       const p = mesh(new THREE.CapsuleGeometry(0.003, 0.0055, 6, 10), pillMat, 0.0264 - c * 0.0176, 0.0052, -0.0125 + r * 0.0125);
-      p.rotation.z = Math.PI / 2;
+      p.rotation.set(0, 0.72, Math.PI / 2); // (37차 사용자) 알약은 가로가 아니라 대각선으로 누워 있다
       tray.add(p);
       if (r === 1 && c === 0) pill = p; // 꺼내 먹는 알약: 가장 먼저 드러나는 줄의 가운데
     }

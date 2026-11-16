@@ -97,6 +97,12 @@ const hud = new Hud(document.getElementById('hud'), {
   onFreeCamClear: () => freeCamClear(),
   onWall: (v) => sound.setWall(v),
   onBgmVol: (v) => sound.setBgmVol(v),
+  onGfx: (mode) => {
+    try {
+      localStorage.setItem('gfxQ', mode);
+    } catch {}
+    stage.setGfx(mode === 'auto' ? 'auto' : Number(mode));
+  },
   onFreeCamCopy: () => freeCamCopy(),
   // 휴대폰 자유 카메라 조작
   onFreeCamStick: (x, y) => (stage.freeCam.stick = { x, y }),
@@ -117,6 +123,17 @@ const tune = new TuneCtl(stage, hud, director);
 hud.setBgmIcon(sound.bgmMuted);
 hud.setWall(sound.wall);
 hud.setBgmVol(sound.bgmVol);
+// 그래픽 품질 (37차): 기본은 자동 — 느린 컴퓨터(내장 그래픽)에서는 스스로 해상도를 낮춘다
+{
+  let g = 'auto';
+  try {
+    g = localStorage.getItem('gfxQ') ?? 'auto';
+  } catch {}
+  if (!['auto', '0', '1', '2'].includes(g)) g = 'auto';
+  stage.onQuality = (q) => hud.setGfxNow(stage.gfxMode, q);
+  hud.setGfx(g);
+  stage.setGfx(g === 'auto' ? 'auto' : Number(g));
+}
 hud.showStart();
 
 function updateDev() {
