@@ -461,3 +461,20 @@ describe('테스트 모드 도구', () => {
     expect(g.canUseItem('player', 0).ok).toBe(true);
   });
 });
+
+describe('이어하기 (snapshot / restore)', () => {
+  it('저장한 상태로 돌아오면 탄·아이템·체력·아는 탄이 그대로이고 계속 진행된다', () => {
+    const g = new Game({ seed: 7 });
+    g.items.player = slots(['magnifier', 'cuffs']);
+    g.useItem('player', 0);
+    const snap = JSON.parse(JSON.stringify(g.snapshot()));
+    const r = Game.restore(snap, { seed: 9 });
+    expect(r.round).toBe(g.round);
+    expect(r.hp).toEqual(g.hp);
+    expect(r.items).toEqual(g.items);
+    expect(r.shells).toEqual(g.shells);
+    expect(r.knownCurrent('player')).toBe(g.shells[0].type);
+    expect(r.turn).toBe('player');
+    expect(r.shoot('player', 'opponent').length).toBeGreaterThan(0);
+  });
+});

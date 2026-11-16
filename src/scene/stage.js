@@ -212,7 +212,16 @@ export class Stage {
     this._pumpBodyV = 0;
     this.sfx = null; // 소리 (director 가 넣어 준다: 펌프 철컥-착)
 
+    const _n0 = this.scene.children.length;
     this._buildRoom();
+    // (39차 최적화) 방의 벽·소품은 움직이지 않는다 → 매 프레임 자리 계산을 건너뛴다 (문은 열리니 제외)
+    for (const o of this.scene.children.slice(_n0)) {
+      if (o === this.door || o.isLight || o === this.badBulb?.mesh) continue;
+      o.updateMatrixWorld(true);
+      o.traverse((c) => {
+        c.matrixAutoUpdate = false;
+      });
+    }
     this.table = buildTable(scene);
     this.drawer = this._makeDrawer(scene);
 
@@ -824,6 +833,14 @@ export class Stage {
       this.post.rt.dispose();
     }
     this._sizeRetro();
+    // 낮음: 화면에 거의 영향이 없는 작은 조명 3개(깜빡이는 먼 전구·펠트 반사광·전광판 불빛)를 끈다 (조명 12 → 9개)
+    if (!this._minorLights) {
+      this._minorLights = [];
+      this.scene.traverse((o) => {
+        if (o.isPointLight && (o === this.badBulb?.light || o.distance === 0.4 || (o.distance === 1.6 && o.color.getHex() === 0x5fb3a6))) this._minorLights.push(o);
+      });
+    }
+    for (const l of this._minorLights) l.visible = n < 2;
     const sz = n === 2 ? 512 : 1024;
     for (const l of this.lights ?? []) {
       if (!l.castShadow || l.shadow.mapSize.x === sz) continue;
@@ -859,6 +876,7 @@ export class Stage {
   _frame(now) {
     tick(now);
     this._watchFps(now);
+    this.gun?.userData.syncBolt?.();
     const realDt = Math.min(0.05, this.clock.getDelta());
     // (2026-11-14) 테스트 [⏸ 정지] 중에는 흔들림·둥둥·파티클도 모두 멈춘다 (자유 카메라만 움직임)
     const dt = PAUSE.on ? 0 : realDt;
@@ -1906,14 +1924,13 @@ export class Stage {
   }
   chamberShow(type) {
     const c = this.gun.userData.chamber;
-    // 약실 창 덮개를 열어 탄이 보이게 한다
-    this.gun.userData.port.visible = !type;
+    // (39차) 약실 속에 탄을 놓는다 — 보이는 건 펌프를 당겨 덮개가 열렸을 때
     if (!type) {
       c.visible = false;
       return;
     }
     c.userData.setType(type);
-    c.userData.bodyMat.emissiveIntensity = 0.8;
+    c.userData.bodyMat.emissiveIntensity = 0.55;
     c.visible = true;
   }
   /**

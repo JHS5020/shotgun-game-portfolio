@@ -134,7 +134,60 @@ hud.setBgmVol(sound.bgmVol);
   hud.setGfx(g);
   stage.setGfx(g === 'auto' ? 'auto' : Number(g));
 }
-hud.showStart();
+// (39차 사용자) 휴대폰에서 잠깐 다른 앱에 갔다 오면 브라우저가 페이지를 새로 불러와 처음 화면이 됐다 →
+// 내 차례가 될 때마다 판 상태를 저장해 두고, 나간 지 5분 안에 돌아오면 [▶ 하던 판 이어하기] 로 그 자리에서 이어 간다
+const SNAP_KEY = 'resumeSnap1';
+const SNAP_MS = 5 * 60 * 1000;
+function saveSnap() {
+  try {
+    if (!game || game.phase !== 'playing' || game.turn !== 'player') return localStorage.removeItem(SNAP_KEY);
+    localStorage.setItem(SNAP_KEY, JSON.stringify({ t: Date.now(), test: testMode, game: game.snapshot() }));
+  } catch {}
+}
+function loadSnap() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null');
+    return s && Date.now() - s.t < SNAP_MS ? s : null;
+  } catch {
+    return null;
+  }
+}
+// 화면을 떠나는 순간부터 5분을 잰다
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') return;
+  try {
+    const s = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null');
+    if (s) localStorage.setItem(SNAP_KEY, JSON.stringify({ ...s, t: Date.now() }));
+  } catch {}
+});
+async function resumeGame() {
+  const s = loadSnap();
+  if (!s) return hud.h.onStart(false);
+  testMode = !!s.test;
+  hud.showTestPanel(testMode);
+  hud.showSfxPanel(testMode, SFX, sound.sfxPick || {});
+  if (testMode) tune.open();
+  sound.setAllRandom(testMode);
+  await sound.init();
+  director.reset();
+  hud.clearLog();
+  stage.resetAll();
+  introDone = true;
+  game = Game.restore(s.game);
+  const left = (t) => game.shells.filter((x) => x.type === t).length;
+  director.resetForTest(game, game.round < 3 ? { live: left('live'), blank: left('blank') } : { live: null });
+  stage.syncSlots(game);
+  const v = stage.view('base');
+  stage.camPos.copy(v.pos);
+  stage.camLook.copy(v.look);
+  stage.gazeAtPlayer();
+  sound.setRound(game.round);
+  await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
+  updateDev();
+  mode = 'idle';
+}
+hud.h.onResume = resumeGame;
+hud.showStart(!!loadSnap());
 
 function updateDev() {
   hud.dev(game ? director.devInfo(game) : null);
@@ -156,6 +209,7 @@ async function playBatch(events) {
   stage.syncSlots(game);
   updateDev();
   if (game.phase !== 'playing') {
+    saveSnap(); // 판이 끝났으면 저장한 것을 지운다
     hud.showRoundOver(game, { onContinue: continueRound, onNewGame: newGame });
     return;
   }
@@ -171,6 +225,7 @@ async function playBatch(events) {
   }
   await director.goHome(500);
   mode = 'idle';
+  saveSnap();
 }
 
 async function runDealer() {

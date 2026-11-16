@@ -56,7 +56,14 @@ export function makeGun() {
   const woodDark = M(0x341c11, { roughness: 0.75 }, 'wood');
   const rubber = M(0x101010, { roughness: 0.95 }, 'rubber');
   // 몸통(리시버): 각진 상자 위에 둥근 등 + 아래 방아쇠 뭉치
-  g.add(mesh(new THREE.BoxGeometry(0.05, 0.058, 0.2), metal, 0, -0.008, 0));
+  // (39차 사용자) 약실 창이 "가려졌다 사라지는" 게 아니라 진짜로 열리게: 몸통 오른쪽에 실제 구멍(약실 공간)을 내고,
+  // 그 구멍을 막는 노리쇠 덮개가 펌프를 당기면 뒤(개머리판 쪽)로 밀려 들어가며 열린다. 탄은 그 공간 안에 놓여 있다.
+  // 구멍: x -0.002~0.025(깊이), y -0.008~0.019, z -0.066~0.006
+  g.add(mesh(new THREE.BoxGeometry(0.023, 0.058, 0.2), metal, -0.0135, -0.008, 0)); // 왼쪽 절반(통짜)
+  g.add(mesh(new THREE.BoxGeometry(0.027, 0.029, 0.2), metal, 0.0115, -0.0225, 0)); // 오른쪽: 구멍 아래
+  g.add(mesh(new THREE.BoxGeometry(0.027, 0.002, 0.2), metal, 0.0115, 0.02, 0)); // 구멍 위
+  g.add(mesh(new THREE.BoxGeometry(0.027, 0.027, 0.034), metal, 0.0115, 0.0055, -0.083)); // 구멍 앞
+  g.add(mesh(new THREE.BoxGeometry(0.027, 0.027, 0.094), metal, 0.0115, 0.0055, 0.053)); // 구멍 뒤 (덮개가 이 속으로 들어간다)
   const topGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.2, 14, 1, false, Math.PI / 2, Math.PI);
   topGeo.rotateX(Math.PI / 2); // 축을 총 길이 방향(z)으로, 둥근 면이 위로
   g.add(mesh(topGeo, metal, 0, 0.021, 0));
@@ -143,15 +150,32 @@ export function makeGun() {
   const trigger = mesh(new THREE.BoxGeometry(0.005, 0.02, 0.006), steel, 0, -0.064, 0.065);
   trigger.rotation.x = -0.35;
   // 약실 창(배출구): 오른쪽 옆구리의 움푹한 검은 창 + 테두리
-  const port = mesh(new THREE.BoxGeometry(0.003, 0.035, 0.075), dark, 0.026, 0.008, -0.03);
-  g.add(mesh(new THREE.BoxGeometry(0.002, 0.041, 0.081), steel, 0.0252, 0.008, -0.03));
+  const port = new THREE.Object3D(); // (예전의 검은 덮개 판 — 이제는 진짜 구멍이라 쓰지 않는다)
+  // 약실 속 벽 (안쪽 면만 보이는 어두운 상자)
+  const cav = new THREE.Mesh(new THREE.BoxGeometry(0.0268, 0.0268, 0.0718), new THREE.MeshStandardMaterial({ color: 0x1b1b1e, metalness: 0.6, roughness: 0.6, side: THREE.BackSide }));
+  cav.position.set(0.0115, 0.0055, -0.03);
+  g.add(cav);
+  // 구멍 테두리 (살짝 도드라진 쇠 띠 네 줄)
+  for (const [h, l, y, z] of [
+    [0.003, 0.078, 0.0205, -0.03],
+    [0.003, 0.078, -0.0095, -0.03],
+    [0.033, 0.003, 0.0055, -0.0675],
+    [0.033, 0.003, 0.0055, 0.0075],
+  ]) g.add(mesh(new THREE.BoxGeometry(0.0016, h, l), steel, 0.0252, y, z));
+  // 노리쇠 덮개: 닫혀 있으면 구멍을 꽉 막고, 펌프를 당기면 뒤로 밀려 들어간다 (syncBolt)
+  const bolt = new THREE.Group();
+  bolt.add(mesh(new THREE.BoxGeometry(0.0081, 0.0262, 0.0716), steel));
+  bolt.add(mesh(new THREE.BoxGeometry(0.0006, 0.004, 0.05), dark, 0.0041, -0.006, 0.004)); // 덮개의 긴 홈
+  bolt.add(mesh(new THREE.BoxGeometry(0.0008, 0.0262, 0.004), metal, 0.0041, 0, -0.0338)); // 앞 끝 턱
+  bolt.position.set(0.0205, 0.0055, -0.03);
+  g.add(bolt);
   g.add(barrel, tip, tube, tubeTip, pump, stock, pad, grip, guard, trigger, port);
 
   // 약실 속 탄: 옆구리 창(port)으로 보인다. 돋보기 연출 때만 보임
   const chamber = makeShell('unknown');
   chamber.rotation.x = -Math.PI / 2; // 탄 바닥(금속)이 개머리판 쪽
-  chamber.position.set(0.027, 0.008, -0.002); // 약실 창(port) 한가운데에 탄 몸통이 온다
-  chamber.scale.set(1 / GUN_SX, 1, 1 / GUN_SY); // 총을 얇게 줄인 만큼 탄은 원래 굵기로 되돌린다 (탄 로컬 z = 총의 위아래)
+  chamber.position.set(0.0115, 0.0055, -0.004); // 약실 공간 안쪽에 누워 있다
+  chamber.scale.set(0.86 / GUN_SX, 1, 0.86 / GUN_SY); // 총을 얇게 줄인 만큼 탄은 원래 굵기로 되돌린다 (탄 로컬 z = 총의 위아래)
   chamber.visible = false;
   g.add(chamber);
 
@@ -184,6 +208,11 @@ export function makeGun() {
     inner: g,
     pump,
     port,
+    bolt,
+    /** 덮개는 펌프가 당겨진 만큼(1.5배) 뒤로 열린다 — 반만 당겨도 거의 다 열림 */
+    syncBolt() {
+      bolt.position.z = -0.03 + Math.max(0, Math.min(0.0705, (pump.position.z + 0.22) * 1.5));
+    },
     chamber,
     muzzle,
     flashMesh,
@@ -370,14 +399,15 @@ function makeCuffs() {
   }
   // 펴짐(0) ↔ 접힘(1): 고리가 가운데로 모이며 잠금 몸통이 위·안쪽으로 돌고, 사슬은 그 사이 위로 접혀 올라간다
   const SPREAD = [[-0.0195, 0.004, 0], [-0.0065, 0.004, 0], [0.0065, 0.004, 0], [0.0195, 0.004, 0]];
-  const FOLDED = [[-0.0085, 0.0235, 0.9], [-0.003, 0.031, 0.35], [0.003, 0.031, -0.35], [0.0085, 0.0235, -0.9]];
+  const FOLDED = [[-0.0062, 0.0245, 0.9], [-0.0022, 0.0325, 0.35], [0.0026, 0.0328, -0.35], [0.007, 0.0255, -0.9]];
   const setFold = (k) => {
-    const x = 0.047 + (0.0205 - 0.047) * k;
-    const rz = D(46) * k;
-    left.position.x = -x;
+    // (39차 사용자) 접히면 두 고리가 서로 살짝 겹치고, 한쪽(오른쪽)이 다른 쪽 위에 비스듬히 얹힌다
+    const x = 0.047 + (0.0162 - 0.047) * k;
+    const rz = D(52) * k;
+    left.position.set(-x, 0, 0);
     left.rotation.set(0, 0, rz);
-    right.position.x = x;
-    right.rotation.set(0, Math.PI, rz); // 좌우 대칭 (잠금 몸통이 서로 사슬 쪽)
+    right.position.set(x, 0.0012 * k, 0.0046 * k);
+    right.rotation.set(0.1 * k, Math.PI + 0.16 * k, rz); // 좌우 대칭 (잠금 몸통이 서로 사슬 쪽)
     links.forEach((l, i) => {
       const a0 = SPREAD[i];
       const a1 = FOLDED[i];
@@ -388,7 +418,7 @@ function makeCuffs() {
     g.userData.fold = k;
   };
   g.userData = {
-    restRot: [Math.PI / 2, 0, 0],
+    restRot: [-Math.PI / 2, 0, 0], // (39차) 칸에 놓이면 내 쪽에서 거꾸로 V(∧): 사슬·잠금 쪽이 멀리, 두 고리가 내 쪽
     restY: 0.005,
     cuffs: [left, right],
     setOpen(i, k) {
@@ -1232,6 +1262,12 @@ const BUILDERS = {
 
 export function makeItem(id) {
   const g = BUILDERS[id]();
+  // (39차 최적화) 아주 작은 부품(볼트·납땜 점·눈금·얇은 전선 등)은 그림자를 드리우지 않는다 — 그림자가 눈에 보이지 않는 크기
+  g.traverse((o) => {
+    if (!o.isMesh || !o.castShadow) return;
+    o.geometry.boundingSphere ?? o.geometry.computeBoundingSphere();
+    if (o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) < 0.0034) o.castShadow = false;
+  });
   g.userData.itemId = id;
   return g;
 }

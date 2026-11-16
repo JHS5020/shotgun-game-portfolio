@@ -124,6 +124,7 @@ const TEMPLATE = `
     <div class="start-box">
       <h1>샷건 룰렛</h1>
       <p>지하 클럽 끝방. 테이블 하나, 총 한 자루.<br />살아서 나가려면 세 판을 버텨라.</p>
+      <button class="primary big hidden" data-act="resume">▶ 하던 판 이어하기</button>
       <button class="primary big" data-act="start">테이블에 앉기</button>
       <button class="big test-btn" data-act="start-test">🧪 테스트 모드</button>
       <p class="hint">🔊 소리를 켜고 플레이하세요<br />테이블 위 물건과 샷건을 직접 눌러서 조작합니다</p>
@@ -287,6 +288,10 @@ export class Hud {
     const el = ev.target.closest('[data-act]');
     if (!el || el.disabled) return;
     switch (el.dataset.act) {
+      case 'resume':
+        this.$('.start-layer').classList.add('hidden');
+        this.h.onResume?.();
+        break;
       case 'start':
       case 'start-test':
         this.$('.start-layer').classList.add('hidden');
@@ -451,7 +456,8 @@ export class Hud {
     }
   }
 
-  showStart() {
+  showStart(canResume = false) {
+    this.$('[data-act="resume"]').classList.toggle('hidden', !canResume);
     this.$('.start-layer').classList.remove('hidden');
   }
 

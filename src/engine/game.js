@@ -53,6 +53,28 @@ export class Game {
     return ROUND_CONFIG[this.round];
   }
 
+  /** 지금 상태를 글(JSON)로 저장할 수 있는 모양으로 (잠깐 나갔다 온 뒤 이어하기용) */
+  snapshot() {
+    const o = {};
+    for (const [k, v] of Object.entries(this)) {
+      if (k === 'rng' || k === 'log' || k === '_events') continue;
+      o[k] = k === 'knowledge' ? { player: [...v.player], dealer: [...v.dealer] } : v;
+    }
+    return JSON.parse(JSON.stringify(o));
+  }
+  /** snapshot() 으로 저장한 상태에서 이어 간다. 수갑·톱 상태는 풀린 채로 시작한다 (화면에 다시 그리지 않으므로) */
+  static restore(o, opts = {}) {
+    const g = new Game(opts);
+    for (const [k, v] of Object.entries(o)) {
+      g[k] = k === 'knowledge' ? { player: new Map(v.player), dealer: new Map(v.dealer) } : v;
+    }
+    g.cuff = { player: 0, dealer: 0 };
+    g.sawActive = false;
+    g.log = [];
+    g._events = [];
+    return g;
+  }
+
   // ───────── 조회용 ─────────
 
   itemCount(side) {
@@ -214,7 +236,7 @@ export class Game {
   debugFullHp() {
     this.hp = { player: this.maxHp, dealer: this.maxHp };
   }
-  /** 족쇄·톱 같은 상태를 모두 풀기 (테스트 패널 [초기화]) */
+  /** 수갑·톱 같은 상태를 모두 풀기 (테스트 패널 [초기화]) */
   debugClearStatus() {
     this.cuff = { player: 0, dealer: 0 };
     this.sawActive = false;
@@ -262,7 +284,7 @@ export class Game {
     const opp = other(side);
     switch (id) {
       case 'cuffs':
-        return this.cuff[opp] !== 0 ? '상대가 아직 족쇄에서 풀리지 않았어요.' : null;
+        return this.cuff[opp] !== 0 ? '상대가 아직 수갑에서 풀리지 않았어요.' : null;
       case 'saw':
         return this.sawActive ? '이미 총열을 잘랐어요.' : null;
       case 'phone':

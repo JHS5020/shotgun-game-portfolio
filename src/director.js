@@ -339,7 +339,7 @@ export class Director {
   }
   async on_skip(e) {
     const st = this.stage;
-    this.hud.caption(e.side === 'player' ? '⛓️ 족쇄 때문에 내 차례를 건너뛴다' : '⛓️ 딜러는 족쇄에 묶여 움직일 수 없다', 'system');
+    this.hud.caption(e.side === 'player' ? '⛓️ 수갑 때문에 내 차례를 건너뛴다' : '⛓️ 딜러는 수갑에 묶여 움직일 수 없다', 'system');
     // 수갑이 걸린 쪽으로 시선을 옮겨 착착(철컥철컥) 한 번 더 보여 준다
     if (e.side === 'dealer') {
       st.gazeAt(CUFF_POINT);
@@ -363,7 +363,7 @@ export class Director {
       await this._clink('dealer', 1);
       await wait(250);
       await this._breakCuffs('dealer');
-      this.hud.caption('딜러의 족쇄가 풀렸다', 'system');
+      this.hud.caption('딜러의 수갑가 풀렸다', 'system');
       await wait(250);
       await st.glovesRest(950);
       st.gazeAtPlayer();
@@ -372,7 +372,7 @@ export class Director {
       // 내 차례에 풀릴 때: 철컥 하면서 아래로 떨어지고 끝
       await st.cameraTo(st.playerCuffView(), 600);
       await this._breakCuffs('player');
-      this.hud.caption('족쇄가 풀렸다', 'system');
+      this.hud.caption('수갑가 풀렸다', 'system');
       await wait(600);
     }
     await this.goHome(650);
@@ -1635,20 +1635,13 @@ export class Director {
     const mid = { pos: tilt.pos.clone().lerp(peek.pos, 0.5).add(V(0, 0.06, 0)), quat: tilt.quat.clone().slerp(peek.quat, 0.5) };
     await Promise.all([st.cameraTo(base, 750, ease.inOut), wait(200).then(() => st.gunPath([[tilt, 0.6], [mid, 1], [peek, 1.2]], 800, ease.inOut))]);
     // (17차 사용자) 약실이 갑자기 열리지 않게 — 펌프를 당기는 데 맞춰 반쯤 열렸을 때 탄이 보이고, 밀어 닫을 때도 맞춰 가려진다
-    let shown = false;
-    await st.pump({
-      half: true,
-      onMove: (dz) => {
-        if (!shown && dz > 0.022) {
-          shown = true;
-          st.chamberShow(e.shell);
-        }
-      },
-    });
-    if (!shown) st.chamberShow(e.shell);
+    // (39차 사용자) 탄은 약실 속에 이미 있고, 펌프를 당기면 덮개가 뒤로 밀리며 열려서 보인다 (닫을 때도 덮개가 덮는다)
+    st.chamberShow(e.shell);
+    await st.pump({ half: true });
     await this._hold('peek');
     await wait(1600);
-    await Promise.all([st.pumpClose(), wait(70).then(() => st.chamberShow(null))]);
+    await st.pumpClose();
+    st.chamberShow(null);
     await this._gunToTable(700);
     st.follow(null);
     this.sound.thud();
@@ -2019,7 +2012,7 @@ export class Director {
     await wait(200);
   }
 
-  // ───────── 족쇄 ─────────
+  // ───────── 수갑 ─────────
   async on_cuffed(e) {
     const st = this.stage;
     const a = this.active;
@@ -2028,7 +2021,7 @@ export class Director {
     st.temps.delete(m);
     if (e.side === 'dealer') await this._cuffDealer(m);
     else await this._cuffPlayer(m, a.glove);
-    this.hud.caption(e.side === 'dealer' ? '⛓️ 딜러에게 족쇄를 채웠다' : '⛓️ 나에게 족쇄가 채워졌다', 'system');
+    this.hud.caption(e.side === 'dealer' ? '⛓️ 딜러에게 수갑를 채웠다' : '⛓️ 나에게 수갑가 채워졌다', 'system');
     await wait(500);
     await this.goHome(700);
   }

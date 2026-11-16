@@ -43,9 +43,9 @@ export function describeEvent(e) {
         tone: 'system',
       };
     case 'skip':
-      return { text: `⛓️ ${SUBJ[e.side]}는 족쇄에 묶여 턴을 건너뛴다`, tone: 'system' };
+      return { text: `⛓️ ${SUBJ[e.side]}는 수갑에 묶여 턴을 건너뛴다`, tone: 'system' };
     case 'uncuffed':
-      return { text: `${POSS[e.side]} 족쇄가 풀렸다`, tone: 'system' };
+      return { text: `${POSS[e.side]} 수갑가 풀렸다`, tone: 'system' };
     case 'itemUsed':
       return {
         text: `${SUBJ[e.side]}: ${itemName(e.item)} 사용${e.stolen ? ' (빼앗은 아이템)' : ''}`,
@@ -69,7 +69,7 @@ export function describeEvent(e) {
         tone: 'theirs',
       };
     case 'cuffed':
-      return { text: `⛓️ ${SUBJ[e.side]}에게 족쇄가 채워졌다`, tone: 'system' };
+      return { text: `⛓️ ${SUBJ[e.side]}에게 수갑가 채워졌다`, tone: 'system' };
     case 'sawReady':
       return { text: '🪚 총열을 잘랐다 (다음 실탄 피해 2)', tone: 'system' };
     case 'convert':
