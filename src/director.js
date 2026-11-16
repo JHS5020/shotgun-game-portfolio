@@ -122,8 +122,32 @@ export class Director {
   }
 
   // ───────── LED 전광판 ─────────
-  drawLed(blink = null, on = true) {
-    this.stage.table.led.draw({ round: this.round, hp: this.hp, maxHp: this.maxHp, blink, on });
+  drawLed(blink = null, on = true, hp = this.hp) {
+    this.stage.table.led.draw({ round: this.round, hp, maxHp: this.maxHp, blink, on });
+  }
+  /** (43차 사용자) 목숨이 바뀔 때: 한꺼번에 사라지거나 생기지 않고, 바뀌는 칸이 하나씩 띡 띡 띡 소리에 맞춰 깜빡이며 꺼지거나 켜진다 */
+  async ledChange(side, from, to) {
+    const disp = { ...this.hp, [side]: from };
+    this.drawLed(null, true, disp);
+    await wait(180);
+    const step = to < from ? -1 : 1;
+    for (let v = from; v !== to; v += step) {
+      const index = step < 0 ? v - 1 : v; // 꺼질 칸 / 켜질 칸
+      const end = step > 0; // 마지막 상태 (켜짐 = true)
+      for (let j = 0; j < 3; j++) {
+        this.drawLed({ side, index }, end, disp);
+        this.sound.beep();
+        await wait(120);
+        if (j < 2) {
+          this.drawLed({ side, index }, !end, disp);
+          await wait(120);
+        }
+      }
+      disp[side] = v + step;
+      this.drawLed(null, true, disp);
+      await wait(140);
+    }
+    this.drawLed();
   }
   async blinkLed(side, index, times = 4) {
     for (let i = 0; i < times; i++) {
@@ -778,7 +802,7 @@ export class Director {
       await f();
     }
     if (e.hp > 0) {
-      await this.peekBoard(() => this.blinkLed(e.side, Math.max(0, before - 1), 4));
+      await this.peekBoard(() => this.ledChange(e.side, before, e.hp));
       // 목숨이 남아 있으면 딜러가 어둠 속에서 다시 나타난다 (손이 먼저 테이블을 잡고 → 얼굴 → 손 제자리)
       if (e.side === 'dealer' && st.dealerGone()) {
         await st.look('sit', 500);
@@ -812,7 +836,7 @@ export class Director {
       this.sound.heal();
       if (e.side === 'player') st.flash('#5fd38a', 600, 0.35);
       this.hud.caption(`${e.side === 'player' ? '내' : '딜러'} 체력 +${e.amount}`, 'heal');
-      await this.peekBoard(() => this.blinkLed(e.side, e.hp - 1, 3));
+      await this.peekBoard(() => this.ledChange(e.side, e.hp - e.amount, e.hp));
     } else {
       this.hud.caption('체력이 이미 가득하다', 'system');
       await wait(500);
@@ -2801,11 +2825,13 @@ export class Director {
       const tq = new THREE.Quaternion();
       const te = new THREE.Euler();
       let wt = 0; // 균형 잡는 움직임의 시간(초) — 다가올 때와 멀어질 때가 끊기지 않게 이어 쓴다
+      // (43차 사용자) 좌우로 더 흔들고, 다가오면서 윗면이 아주 살짝 위로 들린다(lift) → 그 상태에서 촥
+      let lift = 0;
       const balance = (amp) => {
         const u = Math.min(1, wt / 0.35) * amp;
-        te.set(Math.sin(wt * 5.2) * 0.05 * u, Math.sin(wt * 3.6 + 1.3) * 0.03 * u, Math.sin(wt * 4.3 + 2.4) * 0.045 * u);
+        te.set(Math.sin(wt * 5.2) * 0.04 * u - 0.13 * lift, Math.sin(wt * 3.9 + 1.3) * 0.075 * u, Math.sin(wt * 3.9 + 2.9) * 0.085 * u);
         m.quaternion.copy(qF).multiply(tq.setFromEuler(te));
-        m.position.x += Math.sin(wt * 4.3 + 2.4) * 0.0035 * u;
+        m.position.x += Math.sin(wt * 3.9 + 2.9) * 0.011 * u;
         m.position.y += Math.sin(wt * 5.2 + 0.6) * 0.0025 * u;
       };
       const APP = 1450; // 다가오는 시간
@@ -2816,6 +2842,7 @@ export class Director {
         const ms = raw * APP;
         wt = ms / 1000;
         m.position.lerpVectors(pos, near, k);
+        lift = k;
         balance(1);
         const bi = Math.floor((ms - B0) / PER);
         const on = ms >= B0 && bi < 4 && (ms - B0) % PER < 105;
@@ -2839,6 +2866,7 @@ export class Director {
       await animate(115, (k, raw) => {
         wt = w0 + raw * 0.115;
         m.position.lerpVectors(near, pos, k);
+        lift = 1 - k;
         balance(1 - raw);
       }, (t) => 1 - Math.pow(1 - t, 3));
       m.quaternion.copy(qF);
@@ -3579,7 +3607,19 @@ export class Director {
     m.remove(cap);
     cap.position.copy(cw);
     st.scene.add(cap);
-    st.particles.push({ mesh: cap, vel: V(0.45, 0.55, 0.1), spin: 10, gravity: 1, life: 1.2, floorY: -5 });
+    // (43차 사용자) 뚜껑이 테이블을 뚫고 날아갔다 → 손으로 오른쪽 테이블 끝 너머(내 몸 쪽)까지 천천히 가져가 아래로 툭 떨어뜨린다
+    {
+      const c0 = cap.position.clone();
+      const edge = st.table.NEAR_Z ?? 0.885;
+      const c1 = V(c0.x + 0.2, Math.max(c0.y - 0.02, T + 0.05), Math.max(c0.z + 0.03, edge + 0.06));
+      const cq = cap.quaternion.clone();
+      const tqc = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 0, -0.7));
+      animate(520, (k) => {
+        cap.position.lerpVectors(c0, c1, k);
+        cap.position.y += Math.sin(k * Math.PI) * 0.02;
+        cap.quaternion.copy(cq).slerp(cq.clone().multiply(tqc), k);
+      }, ease.inOut).then(() => st.particles.push({ mesh: cap, vel: V(0.12, -0.05, 0.08), spin: 3, gravity: 1, life: 1.2, floorY: -5 }));
+    }
     // (28차 사용자) 뚜껑을 뽑은 다음: 빙빙 돌리지 않고 눈앞에서 손목만 살짝 틀어 한 번 훑어보고 →
     // 예전 그 가슴 자리(heart)로 바늘을 겨눈 채 0.7초 망설이다 → 푹
     const { pos: ep, look: el } = downView;

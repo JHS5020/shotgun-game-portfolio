@@ -26,7 +26,7 @@ export class Led {
     this.draw({ round: 1, hp: { player: 0, dealer: 0 }, maxHp: 0 });
   }
 
-  /** 상태 전체를 다시 그린다. blink = {side, index} 이면 그 번개를 on 에 따라 켜고 끈다 */
+  /** 상태 전체를 다시 그린다. blink = {side, index} 이면 그 번개만 on 값대로 켜거나 끈다 (hp 와 상관없이) */
   draw({ round, hp, maxHp, blink = null, on = true }) {
     const c = this.ctx;
     c.fillStyle = '#010302';
@@ -65,16 +65,43 @@ export class Led {
     }
 
     // 목숨 번개
+    // (43차 사용자) 가운데 정렬이 아니라 양쪽 끝으로 몬다: 딜러 목숨은 왼쪽 끝부터, 내 목숨은 오른쪽 끝부터 (한쪽 최대 6개)
+    const GAP = 56;
     for (const side of ['dealer', 'player']) {
-      const x0 = side === 'dealer' ? 192 : 576;
-      const gap = maxHp > 5 ? 62 : 72;
-      const start = x0 - ((maxHp - 1) * gap) / 2;
       for (let i = 0; i < maxHp; i++) {
-        const lit = i < hp[side] && !(blink && blink.side === side && blink.index === i && !on);
-        this._bolt(start + i * gap, 250, lit);
+        const lit = blink && blink.side === side && blink.index === i ? on : i < hp[side];
+        this._bolt(side === 'dealer' ? 50 + i * GAP : W - 50 - i * GAP, 250, lit);
       }
     }
     c.shadowBlur = 0;
+    // (43차 디테일) 낡은 화면: 작은 영문 표지, 구석의 눈금, 가로 주사선, 가장자리 그늘, 죽은 점 몇 개
+    c.font = 'bold 15px monospace';
+    c.textAlign = 'left';
+    c.fillStyle = '#2f9a48';
+    c.fillText('DEALER', 22, 28);
+    c.fillText('RND', 306, 28);
+    c.textAlign = 'right';
+    c.fillText('YOU', W - 22, 28);
+    c.fillText('CH.A', W / 2 - 14, H - 24);
+    c.textAlign = 'left';
+    c.fillText('CH.B', W / 2 + 14, H - 24);
+    c.strokeStyle = '#1e6a30';
+    c.lineWidth = 2;
+    c.beginPath();
+    for (let x = 30; x < W - 20; x += 24) {
+      c.moveTo(x, 168);
+      c.lineTo(x, x % 120 === 30 ? 180 : 174);
+    }
+    c.stroke();
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    for (let y = 0; y < H; y += 4) c.fillRect(0, y, W, 1.4);
+    const vg = c.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.5)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = '#010302';
+    for (const [x, y] of [[214, 118], [530, 60], [641, 214], [97, 268], [402, 300]]) c.fillRect(x, y, 5, 3);
     this.texture.needsUpdate = true;
   }
 

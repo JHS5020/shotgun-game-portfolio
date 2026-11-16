@@ -522,6 +522,50 @@ export function buildTable(scene) {
     sc.position.set(x, 0.037, 0.0245);
     tilt.add(sc);
   }
+  // (43차 디테일) 네 귀 나사, 화면 아래 이름판과 붉은 전원 불, 위쪽 식히는 틈, 옆 손잡이 쇠, 뒤에서 늘어진 전선 두 가닥, 받침 볼트
+  {
+    const steelB = new THREE.MeshStandardMaterial({ color: 0x77777a, metalness: 1, roughness: 0.35 });
+    const darkB = new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 0.8 });
+    for (const [x, y] of [[-0.081, -0.037], [0.081, -0.037]]) {
+      const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.003, 8), steelB);
+      sc.rotation.x = Math.PI / 2;
+      sc.position.set(x, y, 0.0245);
+      tilt.add(sc);
+    }
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.004, 0.0012), new THREE.MeshStandardMaterial({ color: 0x8a7a48, metalness: 0.8, roughness: 0.4 }));
+    plate.position.set(-0.055, -0.0412, 0.0232);
+    tilt.add(plate);
+    const pw = new THREE.Mesh(new THREE.SphereGeometry(0.0016, 8, 6), new THREE.MeshStandardMaterial({ color: 0x300404, emissive: 0xff2a1a, emissiveIntensity: 2.2 }));
+    pw.position.set(0.07, -0.0412, 0.0236);
+    tilt.add(pw);
+    for (let i = 0; i < 9; i++) {
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.0012, 0.03), darkB);
+      slit.position.set(-0.048 + i * 0.012, 0.0452, -0.002);
+      tilt.add(slit);
+    }
+    for (const sx of [-1, 1]) {
+      const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.05, 0.006), steelB);
+      h1.position.set(sx * 0.094, 0, 0);
+      tilt.add(h1);
+      for (const y of [-0.025, 0.025]) {
+        const j = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.005, 0.008), steelB);
+        j.position.set(sx * 0.092, y, 0);
+        tilt.add(j);
+      }
+    }
+    const cableM = new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.7 });
+    for (const [x0, x1, sag] of [[-0.03, -0.06, 0.03], [0.02, 0.05, 0.045]]) {
+      const curve = new THREE.CatmullRomCurve3([V(x0, 0.075, -0.02), V((x0 + x1) / 2, 0.06 - sag, -0.06), V(x1, 0.012, -0.075), V(x1 * 1.1, -0.04, -0.07)]);
+      const cb = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.0028, 6), cableM);
+      cb.castShadow = true;
+      board.add(cb);
+    }
+    for (const sx of [-1, 1]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.004, 6), steelB);
+      bolt.position.set(sx * 0.058, 0.031, 0.012);
+      board.add(bolt);
+    }
+  }
   const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.05), housingMat);
   foot.position.y = 0.015;
   board.add(tilt, foot);
