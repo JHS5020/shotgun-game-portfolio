@@ -382,6 +382,58 @@ export function buildTable(scene) {
     r.receiveShadow = true;
     group.add(r);
   }
+  // (44차 디테일) 테두리: 안쪽 가장자리를 따라 박힌 황동 징(한 번에 그리는 묶음), 네 귀의 황동 덧쇠와 못, 닳아 드러난 바깥 모서리, 테이프로 때운 자리 둘
+  {
+    const brass = new THREE.MeshStandardMaterial(withGrit({ color: 0x8f733a, metalness: 0.85, roughness: 0.42 }, 'metal'));
+    const pts = [];
+    const STEP = 0.0575;
+    for (let x = -HALF_W + 0.03; x <= HALF_W - 0.03 + 1e-6; x += STEP) for (const sz of [-1, 1]) pts.push([x, sz * (HALF_D + RW * 0.24)]);
+    for (let z = -HALF_D + 0.03; z <= HALF_D - 0.03 + 1e-6; z += STEP) for (const sx of [-1, 1]) pts.push([sx * (HALF_W + RW * 0.24), z]);
+    const tacks = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0034, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), brass, pts.length);
+    const mt = new THREE.Matrix4();
+    pts.forEach(([x, z], i) => tacks.setMatrixAt(i, mt.makeScale(1, 0.55, 1).setPosition(x, RIM_TOP - 0.0002, z)));
+    tacks.castShadow = false;
+    group.add(tacks);
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const cx = sx * (HALF_W + RW / 2);
+        const cz = sz * (HALF_D + RW / 2);
+        const a = new THREE.Mesh(new THREE.BoxGeometry(RW + 0.004, 0.0016, 0.085), brass);
+        a.position.set(cx, RIM_TOP + 0.0006, cz - sz * 0.025);
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.0016, RW + 0.004), brass);
+        b.position.set(cx - sx * 0.025, RIM_TOP + 0.0006, cz);
+        const side1 = new THREE.Mesh(new THREE.BoxGeometry(0.0016, RH * 0.9, 0.07), brass);
+        side1.position.set(sx * (HALF_W + RW + 0.0006), rimY, cz - sz * 0.02);
+        const side2 = new THREE.Mesh(new THREE.BoxGeometry(0.07, RH * 0.9, 0.0016), brass);
+        side2.position.set(cx - sx * 0.02, rimY, sz * (HALF_D + RW + 0.0006));
+        group.add(a, b, side1, side2);
+        for (const [dx, dz] of [[0, 0.05], [0.05, 0], [0, 0]]) {
+          const nail = new THREE.Mesh(new THREE.CylinderGeometry(0.0026, 0.0026, 0.0012, 8), new THREE.MeshStandardMaterial({ color: 0x4a3a1c, metalness: 0.8, roughness: 0.5 }));
+          nail.position.set(cx - sx * dx, RIM_TOP + 0.0016, cz - sz * dz);
+          group.add(nail);
+        }
+      }
+    // 닳아 드러난 바깥 위 모서리 (가는 밝은 줄)
+    const wear = new THREE.MeshStandardMaterial({ color: 0x4f4a42, roughness: 0.7 });
+    for (const sz of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(HALF_W * 2 - 0.1, 0.0012, 0.0014), wear);
+      w.position.set(0, RIM_TOP - 0.0002, sz * (HALF_D + RW - 0.0004));
+      group.add(w);
+    }
+    for (const sx of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.0014, 0.0012, HALF_D * 2 - 0.1), wear);
+      w.position.set(sx * (HALF_W + RW - 0.0004), RIM_TOP - 0.0002, 0);
+      group.add(w);
+    }
+    // 찢어진 데를 테이프로 감아 때운 자리
+    const tape = new THREE.MeshStandardMaterial({ color: 0x3d3a34, roughness: 0.92 });
+    for (const [x, z, alongX, len] of [[-HALF_W - RW / 2, -0.21, false, 0.05], [0.31, -HALF_D - RW / 2, true, 0.038]]) {
+      const tp = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : RW + 0.003, RH + 0.002, alongX ? RW + 0.003 : len), tape);
+      tp.position.set(x, rimY, z);
+      tp.rotation.y = 0.04;
+      group.add(tp);
+    }
+  }
   // 테이블 몸통(옆판 + 밑판)과 다리
   const bodyMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x141210, roughness: 0.8 }, 'wood'));
   const OW = HALF_W * 2 + RW * 2;

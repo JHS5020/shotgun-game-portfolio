@@ -28,6 +28,20 @@ export function makeShell(type = 'unknown') {
   const bodyMat = M(SHELL_COLORS[type], { roughness: 0.4, emissive: SHELL_COLORS[type], emissiveIntensity: 0.12 });
   g.add(mesh(new THREE.CylinderGeometry(0.0115, 0.0115, 0.046, 14), bodyMat, 0, 0.035, 0));
   g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.012, 14), M(0xc9a24a, { metalness: 0.85, roughness: 0.3 }), 0, 0.006, 0));
+  // (44차 디테일) 황동 밑동의 턱과 가는 홈, 뇌관, 몸통의 가는 주름 세 줄, 윗면의 별 모양 접힌 자국
+  const brassDk = M(0x8a6c2c, { metalness: 0.85, roughness: 0.4 });
+  const shade = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, opacity: 0.32, roughness: 0.8 });
+  g.add(mesh(new THREE.CylinderGeometry(0.0134, 0.0134, 0.0022, 14), M(0xc9a24a, { metalness: 0.85, roughness: 0.3 }), 0, 0.0011, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.01265, 0.01265, 0.0007, 14), brassDk, 0, 0.0088, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.0006, 10), M(0x9a958a, { metalness: 0.9, roughness: 0.35 }), 0, -0.0001, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.0008, 8), brassDk, 0, -0.0003, 0));
+  for (const y of [0.0185, 0.0215, 0.0245]) g.add(mesh(new THREE.CylinderGeometry(0.01158, 0.01158, 0.0006, 14, 1, true), shade, 0, y, 0));
+  for (let i = 0; i < 3; i++) {
+    const cr = mesh(new THREE.BoxGeometry(0.02, 0.0004, 0.0007), shade, 0, 0.0582, 0);
+    cr.rotation.y = (i * Math.PI) / 3;
+    g.add(cr);
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.0005, 8), shade, 0, 0.0583, 0));
   g.userData.setType = (t) => {
     bodyMat.color.setHex(SHELL_COLORS[t]);
     bodyMat.emissive.setHex(SHELL_COLORS[t]);
@@ -1910,23 +1924,48 @@ export function makeDealer() {
   // (42차 딜러 2안 — 더 섬뜩하고 신사답게) 도자기 위에 칠한 듯 반들거리는 검은 머리(가르마를 타 뒤로 넘김), 가는 콧수염, 외알 안경과 늘어진 줄
   {
     const hairMat = new THREE.MeshStandardMaterial({ color: 0x17151b, roughness: 0.2, metalness: 0.35 });
-    const cap = new THREE.Group();
-    const capMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 20, 0, Math.PI * 2, 0, 1.02), hairMat);
-    capMesh.rotation.x = -0.1; // 앞 이마는 조금 높게, 뒤통수는 낮게
-    cap.add(capMesh);
-    cap.scale.set(S.x * 1.014, S.y * 1.014, S.z * 1.014);
-    head.add(cap);
-    // 가르마 (내 기준 오른쪽 위) + 빗어 넘긴 결 몇 줄
     const strand = (pts, r, mat) => head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 20, r, 4), mat));
-    const onHead = (x, y) => {
-      // 머리 타원체 위의 점 (앞쪽 반구)
-      const z = S.z * 1.018 * Math.sqrt(Math.max(0, 1 - (x / (S.x * 1.018)) ** 2 - (y / (S.y * 1.018)) ** 2));
-      return [x, y, z];
-    };
-    strand([onHead(0.05, 0.15), onHead(0.058, 0.185), onHead(0.062, 0.212), [0.06, 0.229, 0.02]], 0.0011, new THREE.MeshStandardMaterial({ color: 0xbdb5a6, roughness: 0.6 }));
-    for (let i = 0; i < 7; i++) {
-      const x0 = -0.11 + i * 0.022;
-      strand([onHead(x0, 0.152 - Math.abs(x0) * 0.1), onHead(x0 - 0.012, 0.19), onHead(x0 - 0.02, 0.216)], 0.0009, new THREE.MeshStandardMaterial({ color: 0x2a282c, roughness: 0.3, metalness: 0.3 }));
+    // (44차 딜러 3안) 칠한 머리는 어둠 속에서 머리가 잘린 것처럼 보였다 → 머리카락 대신 살짝 비뚤게 눌러쓴 실크해트.
+    // 어둠에 묻히지 않게 검정이 아닌 짙은 잿빛 + 검붉은 띠 + 챙 가장자리의 밝은 테
+    {
+      const felt = new THREE.MeshStandardMaterial({ color: 0x2b2930, roughness: 0.62, metalness: 0.05 });
+      const feltTop = new THREE.MeshStandardMaterial({ color: 0x34323a, roughness: 0.5, metalness: 0.1 });
+      const band = new THREE.MeshStandardMaterial({ color: 0x5e1218, roughness: 0.45, metalness: 0.1 });
+      const edge = new THREE.MeshStandardMaterial({ color: 0x55525c, roughness: 0.4, metalness: 0.2 });
+      const hat = new THREE.Group();
+      // 챙: 납작한 원반, 양옆이 살짝 말려 올라간다
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.2, 0.009, 40), felt);
+      hat.add(brim);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.2035, 0.0045, 6, 44), edge);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.004;
+      hat.add(rim);
+      // 통: 위로 갈수록 살짝 벌어지고 윗판은 조금 밝다
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.142, 0.13, 0.17, 36), felt);
+      crown.position.y = 0.089;
+      hat.add(crown);
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.1425, 0.1425, 0.004, 36), feltTop);
+      lid.position.y = 0.175;
+      hat.add(lid);
+      const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.1335, 0.1318, 0.034, 36), band);
+      ribbon.position.y = 0.022;
+      hat.add(ribbon);
+      // 띠 옆의 작은 매듭과, 띠에 꽂힌 낡은 카드 한 장 (딜러)
+      const knotH = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.04, 0.03), band);
+      knotH.position.set(-0.132, 0.022, 0.02);
+      hat.add(knotH);
+      const card = new THREE.Mesh(new THREE.BoxGeometry(0.001, 0.07, 0.048), new THREE.MeshStandardMaterial({ color: 0xcfc6ae, roughness: 0.8 }));
+      card.position.set(0.118, 0.06, 0.066);
+      card.rotation.set(0.1, -0.52, -0.16);
+      hat.add(card);
+      const pip = new THREE.Mesh(new THREE.BoxGeometry(0.0012, 0.014, 0.014), new THREE.MeshStandardMaterial({ color: 0x6a1016, roughness: 0.7 }));
+      pip.position.set(0.1188, 0.066, 0.0665);
+      pip.rotation.set(0.1 + Math.PI / 4, -0.52, -0.16);
+      hat.add(pip);
+      hat.position.set(0.012, 0.192, -0.012);
+      hat.rotation.set(-0.1, 0, -0.13); // 살짝 뒤로, 한쪽으로 비뚤게
+      hat.traverse((o) => o.isMesh && (o.castShadow = true));
+      head.add(hat);
     }
     // 가는 콧수염: 인중에서 양쪽으로 가늘게 뻗어 끝이 살짝 말려 올라간다
     for (const sx of [-1, 1]) {

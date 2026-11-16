@@ -81,8 +81,23 @@ export class Sound {
     if (ctx.state === 'suspended') await ctx.resume();
     // (2026-11-13 사용자) 휴대폰에서 잠깐 백그라운드로 나갔다 오면 소리가 끊긴 채였다 →
     // 돌아오면(화면 다시 보임·포커스·첫 터치) 오디오를 다시 깨운다. iOS 는 'interrupted' 상태가 되기도 한다
-    const wake = () => {
-      if (document.visibilityState === 'hidden') return;
+    // (44차 사용자) 휴대폰에서 나갔다 오면 진행은 되는데 소리가 안 났다: 일부 휴대폰 브라우저는 돌아온 뒤 오디오가
+    // "켜짐"으로 보이는데도 소리가 안 난다 → 숨겨졌다 돌아온 뒤 첫 깨움(화면 보임·첫 터치) 때 한 번 껐다 켠다
+    let hidden = false;
+    const wake = (ev) => {
+      if (document.visibilityState === 'hidden') {
+        hidden = true;
+        return;
+      }
+      if (hidden && ev && ev.type !== 'visibilitychange' && ev.type !== 'pageshow' && ev.type !== 'focus') {
+        hidden = false;
+        ctx.suspend().then(() => ctx.resume()).catch(() => {});
+        if (this.bgmEl && this.bgmEl.src) {
+          this.bgmEl.pause();
+          this.bgmEl.play().catch(() => {});
+        }
+        return;
+      }
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
       if (this.bgmEl && this.bgmEl.paused && this.bgmEl.src) this.bgmEl.play().catch(() => {});
     };

@@ -394,6 +394,69 @@ export class Stage {
       const curve = new THREE.CatmullRomCurve3([V(x1, CH - 0.1, z1), V((x1 + x2) / 2, CH - 0.1 - sag, (z1 + z2) / 2), V(x2, CH - 0.1, z2)]);
       s.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.01, 5), cableMat));
     }
+    // (44차 디테일) 벽에 붙은 바랜 포스터 두 장(글자 대신 도형)과, 오른쪽 벽돌 벽의 희미한 네온 관(빛은 내지 않고 관만 빛난다)
+    {
+      const poster = (hue, seed) => {
+        const cv = document.createElement('canvas');
+        cv.width = 128;
+        cv.height = 180;
+        const c = cv.getContext('2d');
+        let sd = seed;
+        const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+        c.fillStyle = `hsl(${hue}, 22%, 30%)`;
+        c.fillRect(0, 0, 128, 180);
+        c.fillStyle = `hsl(${hue + 30}, 30%, 55%)`;
+        c.beginPath();
+        c.arc(64, 70, 38, 0, 7);
+        c.fill();
+        c.fillStyle = '#16120f';
+        c.beginPath();
+        c.moveTo(40, 96);
+        c.lineTo(64, 34);
+        c.lineTo(88, 96);
+        c.fill();
+        for (let i = 0; i < 4; i++) c.fillRect(16, 122 + i * 12, 96 - i * 18, 6);
+        for (let i = 0; i < 900; i++) {
+          c.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(210,200,170,0.1)';
+          c.fillRect(rnd() * 128, rnd() * 180, 1 + rnd() * 3, 1 + rnd() * 2);
+        }
+        c.fillStyle = 'rgba(20,14,10,0.55)'; // 찢겨 나간 귀퉁이
+        c.beginPath();
+        c.moveTo(128, 180);
+        c.lineTo(128 - 30 - rnd() * 20, 180);
+        c.lineTo(128, 180 - 34 - rnd() * 20);
+        c.fill();
+        const t = new THREE.CanvasTexture(cv);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 });
+      };
+      const p1 = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.5), poster(350, 11));
+      p1.position.set(-RX + 0.004, 1.72, -0.72);
+      p1.rotation.set(0, Math.PI / 2, 0.03);
+      s.add(p1);
+      const p2 = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.42), poster(200, 29));
+      p2.position.set(-RX + 0.005, 1.6, 0.42);
+      p2.rotation.set(0, Math.PI / 2, -0.05);
+      s.add(p2);
+      // 네온 관: 고리 하나 + 아래를 가리키는 화살 (꺼질 듯 어둡게)
+      const neon = new THREE.MeshStandardMaterial({ color: 0x2a0a14, emissive: 0xff2e63, emissiveIntensity: 1.25, roughness: 0.4 });
+      const sign = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.009, 8, 40, Math.PI * 1.7), neon);
+      ring.rotation.z = 0.5;
+      sign.add(ring);
+      const arrow = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, 0.06, 0), V(0, -0.2, 0), V(-0.06, -0.14, 0), V(0, -0.2, 0), V(0.06, -0.14, 0)], false, 'catmullrom', 0), 30, 0.008, 6),
+        neon,
+      );
+      sign.add(arrow);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.012), new THREE.MeshStandardMaterial({ color: 0x100e0d, roughness: 0.9 }));
+      back.position.set(0, -0.06, -0.016);
+      sign.add(back);
+      sign.position.set(RX - 0.03, 1.78, -0.72);
+      sign.rotation.y = -Math.PI / 2;
+      s.add(sign);
+      this.neonMat = neon;
+    }
     // 고장 나서 깜빡이는 먼 전구
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffa040, emissiveIntensity: 2 }));
     bulb.position.set(-1.5, 2.3, -1.7);

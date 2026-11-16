@@ -70,7 +70,8 @@ export class Led {
     for (const side of ['dealer', 'player']) {
       for (let i = 0; i < maxHp; i++) {
         const lit = blink && blink.side === side && blink.index === i ? on : i < hp[side];
-        this._bolt(side === 'dealer' ? 50 + i * GAP : W - 50 - i * GAP, 250, lit);
+        // (44차 사용자) 꺼진 목숨은 테두리도 남기지 않는다
+        if (lit) this._bolt(side === 'dealer' ? 50 + i * GAP : W - 50 - i * GAP, 250, true);
       }
     }
     c.shadowBlur = 0;

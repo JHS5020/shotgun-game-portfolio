@@ -2866,10 +2866,10 @@ export class Director {
       await animate(115, (k, raw) => {
         wt = w0 + raw * 0.115;
         m.position.lerpVectors(near, pos, k);
-        lift = 1 - k;
+        lift = 1 + 3.2 * k; // (44차 사용자) 멀어지면서 윗면이 천장 쪽으로 더 눕는다 (약 30도)
         balance(1 - raw);
       }, (t) => 1 - Math.pow(1 - t, 3));
-      m.quaternion.copy(qF);
+      const qEnd = m.quaternion.clone();
       // 멈추는 순간의 아주 작은 반동 (지나치지 않고 제자리에서 툭)
       const back = near.clone().sub(pos).normalize();
       await animate(110, (k) => m.position.copy(pos).addScaledVector(back, -0.0022 * Math.sin(k * Math.PI) * (1 - k)), ease.linear);
@@ -2882,11 +2882,11 @@ export class Director {
       const p1 = m.position.clone();
       const wind = p1.clone().add(V(0.022, 0.012, 0.004));
       const rel = p1.clone().add(V(-0.085, -0.03, 0.03));
-      const qW = qF.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0.1, -0.12)));
-      const qR = qF.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, -0.25, 0.4)));
+      const qW = qEnd.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0.1, -0.12)));
+      const qR = qEnd.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, -0.25, 0.4)));
       await animate(170, (k) => {
         m.position.lerpVectors(p1, wind, k);
-        m.quaternion.copy(qF).slerp(qW, k);
+        m.quaternion.copy(qEnd).slerp(qW, k);
       }, ease.inOut);
       const TH = 150;
       await animate(TH, (k) => {
@@ -3605,20 +3605,25 @@ export class Director {
     m.updateMatrixWorld();
     const cw = cap.getWorldPosition(new THREE.Vector3());
     m.remove(cap);
+    // (44차) 뚜껑이 뽑힌 직후 살짝 순간이동하던 원인: 떼어 낼 때 자리만 옮기고 각도·크기는 안 옮겼다 → 셋 다 그대로 옮긴다
+    const cq0 = cap.getWorldQuaternion(new THREE.Quaternion());
+    const cs0 = cap.getWorldScale(new THREE.Vector3());
     cap.position.copy(cw);
+    cap.quaternion.copy(cq0);
+    cap.scale.copy(cs0);
     st.scene.add(cap);
     // (43차 사용자) 뚜껑이 테이블을 뚫고 날아갔다 → 손으로 오른쪽 테이블 끝 너머(내 몸 쪽)까지 천천히 가져가 아래로 툭 떨어뜨린다
     {
       const c0 = cap.position.clone();
       const edge = st.table.NEAR_Z ?? 0.885;
-      const c1 = V(c0.x + 0.2, Math.max(c0.y - 0.02, T + 0.05), Math.max(c0.z + 0.03, edge + 0.06));
+      const c1 = V(c0.x + 0.22, Math.max(c0.y - 0.05, T + 0.04), Math.max(c0.z + 0.03, edge + 0.07));
       const cq = cap.quaternion.clone();
       const tqc = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 0, -0.7));
-      animate(520, (k) => {
+      animate(640, (k) => {
         cap.position.lerpVectors(c0, c1, k);
-        cap.position.y += Math.sin(k * Math.PI) * 0.02;
+        cap.position.y += Math.sin(k * Math.PI) * 0.012;
         cap.quaternion.copy(cq).slerp(cq.clone().multiply(tqc), k);
-      }, ease.inOut).then(() => st.particles.push({ mesh: cap, vel: V(0.12, -0.05, 0.08), spin: 3, gravity: 1, life: 1.2, floorY: -5 }));
+      }, ease.in).then(() => st.particles.push({ mesh: cap, vel: V(0.5, -0.25, 0.12), spin: 3, gravity: 1, life: 1.2, floorY: -5 })); // 손의 속도 그대로 놓는다
     }
     // (28차 사용자) 뚜껑을 뽑은 다음: 빙빙 돌리지 않고 눈앞에서 손목만 살짝 틀어 한 번 훑어보고 →
     // 예전 그 가슴 자리(heart)로 바늘을 겨눈 채 0.7초 망설이다 → 푹
