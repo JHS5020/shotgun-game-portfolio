@@ -8,7 +8,7 @@ const TEMPLATE = `
     <button class="mini" data-act="speed">1x</button>
     <button class="mini bgm-btn" data-act="bgm" title="배경음악 끄기/켜기">🎵</button>
   </div>
-  <div class="dev"></div>
+  <div class="dev-row"><div class="dev"></div><button class="mini fc-toggle fc-quick hidden" data-act="fc-toggle">🎥 자유 카메라 켜기</button></div>
   <div class="test-panel hidden">
     <div class="test-head"><b>🧪 테스트</b><span class="test-head-btns"><button class="mini" data-act="test-fold">접기</button><button class="mini" data-act="test-reset" title="하던 연출을 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채운다">초기화</button></span></div>
     <div class="test-label">나 — 누르면 내가 바로 사용</div>
@@ -37,7 +37,6 @@ const TEMPLATE = `
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
     <label class="wall-pick test-wall"><span>🧱 벽 너머 먹먹함 <b data-wall-num></b></span><input type="range" min="0" max="100" step="1" data-wall /></label>
-    <button class="mini fc-toggle" data-act="fc-toggle">🎥 자유 카메라 켜기</button>
     <div class="fc-body hidden">
       <div class="fc-help">W/A/S/D 이동 · Space 위 · C 아래<br />마우스 드래그 = 시선 · Shift = 천천히</div>
       <label class="fc-check"><input type="checkbox" data-act="fc-cross" checked /> 십자선</label>
@@ -411,7 +410,7 @@ export class Hud {
         // 켜면 자유 카메라 버튼·저장 버튼이 패널 위쪽에 보이게 스크롤
         if (on) {
           const p = this.$('.test-panel');
-          requestAnimationFrame(() => (p.scrollTop = el.offsetTop - 4));
+          requestAnimationFrame(() => (p.scrollTop = this.$('.fc-body').offsetTop - 4));
         }
         el.blur();
         this.h.onFreeCam?.(on);
@@ -460,6 +459,7 @@ export class Hud {
   showTestPanel(on) {
     const p = this.$('.test-panel');
     p.classList.toggle('hidden', !on);
+    this.$('.fc-quick').classList.toggle('hidden', !on);
     if (on) {
       for (const el of this.root.querySelectorAll('.test-items')) {
         const side = el.dataset.side;

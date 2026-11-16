@@ -42,6 +42,7 @@ body {
 #scene {
   position: fixed;
   inset: 0;
+  background: #000;
 }
 #scene canvas {
   display: block;
@@ -1169,4 +1170,34 @@ button.test-btn {
   font-weight: normal;
   font-size: 11px;
   opacity: 0.7;
+}
+
+/* (38차) 개발용 정보창 옆의 자유 카메라 버튼 */
+.dev-row {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 70vw;
+}
+.dev-row .dev {
+  position: static;
+  max-width: none;
+}
+.fc-quick {
+  width: auto;
+  margin-top: 0;
+  white-space: nowrap;
+  flex: none;
+}
+.fc-quick.hidden {
+  display: none;
+}
+@media (max-height: 520px), (max-width: 600px) {
+  .dev-row {
+    top: calc(6px + env(safe-area-inset-top));
+    left: calc(8px + env(safe-area-inset-left));
+  }
 }

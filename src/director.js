@@ -1223,6 +1223,8 @@ export class Director {
     this.hud.caption(`${e.side === 'player' ? '' : '딜러: '}${itemLabel(e.item)}`, e.side === 'player' ? 'mine' : 'theirs');
     const m = st.takeSlotItem(e.side, e.slot, e.item);
     this.active = { side: e.side, item: e.item, mesh: m };
+    // (38차) 수갑은 평소 접혀 있다가, 집어 드는 동안 펴진다
+    if (e.item === 'cuffs' && m.userData.setFold) animate(e.side === 'player' ? 300 : 520, (k) => m.userData.setFold(1 - k), ease.inOut);
     if (e.side === 'player') {
       // 아이템이 어디에 있든: 손을 뻗듯 시선이 살짝 그쪽 → 들어 올려 곡선으로 내 앞 가운데로 가져오고,
       // 시선은 기본 시점으로 딱 맞춘다. 모든 아이템 연출은 이 상태(기본 시점 + 앞 가운데)에서 시작한다
@@ -1776,8 +1778,8 @@ export class Director {
       bottom.position.y = -gap * 0.45;
       m.position.copy(posFor(qq));
     };
-    s.phoneStrain(0.33);
-    const RES = 314; // (37차) 다시 30% 빠르게 // (36차 사용자) 꾸구국 힘주는 부분만 50% 더 빠르게
+    s.phoneStrain(0.19);
+    const RES = 180; // (38차 사용자) 힘주는 구간 0.18초로 확정 // (36차 사용자) 꾸구국 힘주는 부분만 50% 더 빠르게
     await animate(
       RES,
       (_, raw) => {

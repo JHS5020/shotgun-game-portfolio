@@ -138,7 +138,8 @@ function brickTexture() {
 export class Stage {
   constructor(container) {
     this.container = container;
-    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })); // (37차) 외장 그래픽이 있으면 그걸 쓰게 요청
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }));
+    // (38차 최적화) 화면은 늘 색감 필터용 그림판(자체 가장자리 다듬기 4x)을 거쳐 그려지므로, 캔버스 쪽 가장자리 다듬기는 쓰이지 않으면서 메모리·시간만 썼다 → 끔 // (37차) 외장 그래픽이 있으면 그걸 쓰게 요청
     // (28차 휴대폰 성능) 터치 화면(휴대폰·태블릿)은 픽셀 밀도를 1.5배까지만, 그림자는 가벼운 방식으로
     this.lowPower = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lowPower ? 1.5 : 2));
@@ -494,8 +495,8 @@ export class Stage {
   _sizeRetro() {
     if (!this.post) return;
     const pr = this.renderer.getPixelRatio();
-    const w = Math.round(window.innerWidth * pr);
-    const h = Math.round(window.innerHeight * pr);
+    const w = Math.round((this.viewW ?? window.innerWidth) * pr);
+    const h = Math.round((this.viewH ?? window.innerHeight) * pr);
     this.post.rt.setSize(w, h);
   }
   /** 테스트 [🛠 조정]: 물건마다 더한 위치·각도(그릴 때만, 진짜 애니메이션 값은 그대로) */
@@ -746,7 +747,17 @@ export class Stage {
   }
   resize() {
     const w = window.innerWidth;
-    const h = window.innerHeight;
+    let h = window.innerHeight;
+    // (38차 사용자) 세로로 든 화면: 가로 화면과 똑같은 그림(16:9)을 가운데에 작게 그리고 위아래는 검게 둔다
+    let top = 0;
+    if (w / h < 1) {
+      const hh = Math.round((w * 9) / 16);
+      top = Math.round((h - hh) / 2);
+      h = hh;
+    }
+    this.viewW = w;
+    this.viewH = h;
+    this.renderer.domElement.style.marginTop = top + 'px';
     this.renderer.setSize(w, h);
     this._sizeRetro();
     this.camera.aspect = w / h;
@@ -805,7 +816,13 @@ export class Stage {
     const dpr = window.devicePixelRatio || 1;
     const pr = n === 0 ? Math.min(dpr, 2) : n === 1 ? Math.min(dpr * 0.85, 1.5) : Math.min(dpr * 0.65, 1);
     this.renderer.setPixelRatio(pr);
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(this.viewW ?? window.innerWidth, this.viewH ?? window.innerHeight);
+    // 가장자리 다듬기(계단 현상 줄이기): 높음 4x / 보통 2x / 낮음 끔
+    const smp = n === 0 ? 4 : n === 1 ? 2 : 0;
+    if (this.post && this.post.rt.samples !== smp) {
+      this.post.rt.samples = smp;
+      this.post.rt.dispose();
+    }
     this._sizeRetro();
     const sz = n === 2 ? 512 : 1024;
     for (const l of this.lights ?? []) {

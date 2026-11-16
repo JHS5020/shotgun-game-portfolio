@@ -283,56 +283,110 @@ function makeMagnifier() {
 }
 
 function makeCuffs() {
-  // 진짜 수갑처럼: 고정된 반원 틀 + 경첩으로 열리고 닫히는 톱니 팔 + 잠금 상자. 두 고리 사이를 사슬이 잇는다.
-  // 고리의 축은 z, 두 고리는 x 방향으로 벌어져 있다. userData.setOpen(i, k): i 번째 고리의 팔을 k(0 닫힘 ~ 1 열림)만큼 연다
+  // (38차 사용자) 더 자세한 수갑 + 평소에는 접혀 있다(두 고리가 나란히 붙고 사슬은 그 사이 위로 접힘) — 쓸 때 펴진다.
+  // 고리 하나 = 두 겹 뺨판(얇은 고리 두 장을 리벳으로 이음) + 그 사이로 드나드는 톱니 팔 + 열쇠 구멍 달린 잠금 몸통 + 사슬 고리 눈.
+  // 고리의 축은 z, 펴지면 두 고리는 x 방향으로 ±0.047. setOpen(i, k): i 번째 팔을 k(0 닫힘 ~ 1 열림)만큼 연다. setFold(k): 1 접힘 ~ 0 펴짐
   const g = new THREE.Group();
-  const steel = M(0xa7a7ae, { metalness: 0.95, roughness: 0.25 });
-  const dark = M(0x5c5c63, { metalness: 0.9, roughness: 0.35 });
+  const steel = M(0xa9a9b0, { metalness: 0.95, roughness: 0.27 }, 'metal');
+  const dark = M(0x55555c, { metalness: 0.9, roughness: 0.4 }, 'metal');
+  const black = M(0x0c0c0d, { roughness: 0.7 });
   const R = 0.0165;
-  const TUBE = 0.0034;
   const D = THREE.MathUtils.degToRad;
   const pivots = [];
   const makeOne = () => {
     const c = new THREE.Group();
-    // 고정 틀: 30° → 200°
-    const frame = mesh(new THREE.TorusGeometry(R, TUBE, 8, 20, D(170)), steel);
-    frame.rotation.z = D(30);
-    c.add(frame);
-    // 잠금 상자 (팔이 들어가 물리는 곳, 사슬 쪽)
-    c.add(mesh(new THREE.BoxGeometry(0.011, 0.017, 0.009), dark, R * Math.cos(D(14)), R * Math.sin(D(14)), 0));
-    // 경첩 + 열리는 팔 (200° → 352°), 바깥에 톱니
+    // 두 겹 뺨판: 30° → 200°
+    for (const z of [-0.0026, 0.0026]) {
+      const f = mesh(new THREE.TorusGeometry(R, 0.0017, 6, 26, D(170)), steel, 0, 0, z);
+      f.rotation.z = D(30);
+      f.scale.z = 0.75;
+      c.add(f);
+    }
+    // 뺨판을 잇는 리벳
+    for (const deg of [58, 96, 134, 172]) {
+      const r = mesh(new THREE.CylinderGeometry(0.0011, 0.0011, 0.0072, 8), dark, R * Math.cos(D(deg)), R * Math.sin(D(deg)), 0);
+      r.rotation.x = Math.PI / 2;
+      c.add(r);
+    }
+    // 잠금 몸통: 두툼한 덩어리 + 덧판 + 열쇠 구멍 + 이중 잠금 핀 + 사슬 고리 눈
+    const lx = R * Math.cos(D(14));
+    const ly = R * Math.sin(D(14));
+    const lock = new THREE.Group();
+    lock.position.set(lx, ly, 0);
+    lock.rotation.z = D(14);
+    lock.add(mesh(new THREE.BoxGeometry(0.0105, 0.0178, 0.0082), dark));
+    lock.add(mesh(new THREE.BoxGeometry(0.0118, 0.0124, 0.0064), steel, 0.0004, 0.0006, 0));
+    for (const z of [-1, 1]) {
+      const hole = mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 0.0004, 10), black, 0.0006, 0.0018, z * 0.0042);
+      hole.rotation.x = Math.PI / 2;
+      lock.add(hole);
+      lock.add(mesh(new THREE.BoxGeometry(0.0008, 0.0026, 0.0004), black, 0.0006, 0.0002, z * 0.0042));
+      const rv = mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 0.0005, 8), steel, -0.0022, -0.0062, z * 0.0042);
+      rv.rotation.x = Math.PI / 2;
+      lock.add(rv);
+    }
+    lock.add(mesh(new THREE.CylinderGeometry(0.0007, 0.0007, 0.0022, 6), steel, 0.0058, -0.004, 0).rotateZ(Math.PI / 2));
+    const eye = mesh(new THREE.TorusGeometry(0.0026, 0.0011, 6, 12), steel, 0.0072, 0.003, 0);
+    lock.add(eye);
+    c.add(lock);
+    // 경첩 + 열리는 팔 (200° → 352°): 뺨판 사이의 한 겹, 끝쪽 바깥에 톱니
     const pivot = new THREE.Group();
     pivot.position.set(R * Math.cos(D(200)), R * Math.sin(D(200)), 0);
     const arm = new THREE.Group();
     arm.position.copy(pivot.position).negate();
-    const armArc = mesh(new THREE.TorusGeometry(R, TUBE * 0.85, 8, 20, D(152)), steel);
+    const armArc = mesh(new THREE.TorusGeometry(R, 0.0021, 6, 26, D(152)), steel);
     armArc.rotation.z = D(200);
+    armArc.scale.z = 0.8;
     arm.add(armArc);
-    for (let i = 0; i < 6; i++) {
-      const a = D(215 + i * 22);
-      const t = mesh(new THREE.ConeGeometry(0.0018, 0.0032, 4), steel, (R + 0.003) * Math.cos(a), (R + 0.003) * Math.sin(a), 0);
-      t.rotation.z = a - Math.PI / 2;
+    for (let i = 0; i < 9; i++) {
+      const an = D(268 + i * 9.5);
+      const t = mesh(new THREE.BoxGeometry(0.0016, 0.0013, 0.0026), steel, (R + 0.0023) * Math.cos(an), (R + 0.0023) * Math.sin(an), 0);
+      t.rotation.z = an + 0.5;
       arm.add(t);
     }
     pivot.add(arm);
     c.add(pivot);
-    c.add(mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.01, 10), dark, pivot.position.x, pivot.position.y, 0).rotateX(Math.PI / 2));
+    const hingePin = mesh(new THREE.CylinderGeometry(0.0026, 0.0026, 0.0086, 10), dark, pivot.position.x, pivot.position.y, 0);
+    hingePin.rotation.x = Math.PI / 2;
+    c.add(hingePin);
+    for (const z of [-1, 1]) {
+      const cap = mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.0008, 10), steel, pivot.position.x, pivot.position.y, z * 0.0045);
+      cap.rotation.x = Math.PI / 2;
+      c.add(cap);
+    }
     pivots.push(pivot);
     return c;
   };
   const left = makeOne();
-  left.position.x = -0.047;
   const right = makeOne();
-  right.position.x = 0.047;
-  right.rotation.y = Math.PI; // 좌우 대칭 (잠금 상자가 서로 사슬 쪽)
   g.add(left, right);
-  // 사슬: 두 잠금 상자 사이
+  // 사슬 4마디
+  const links = [];
   for (let i = 0; i < 4; i++) {
-    const l = mesh(new THREE.TorusGeometry(0.004, 0.0012, 6, 10), steel, -0.0195 + i * 0.013, 0.004, 0);
-    l.rotation.y = i % 2 ? Math.PI / 2 : 0;
+    const l = mesh(new THREE.TorusGeometry(0.004, 0.0012, 6, 12), steel);
     l.scale.x = 1.3;
+    links.push(l);
     g.add(l);
   }
+  // 펴짐(0) ↔ 접힘(1): 고리가 가운데로 모이며 잠금 몸통이 위·안쪽으로 돌고, 사슬은 그 사이 위로 접혀 올라간다
+  const SPREAD = [[-0.0195, 0.004, 0], [-0.0065, 0.004, 0], [0.0065, 0.004, 0], [0.0195, 0.004, 0]];
+  const FOLDED = [[-0.0085, 0.0235, 0.9], [-0.003, 0.031, 0.35], [0.003, 0.031, -0.35], [0.0085, 0.0235, -0.9]];
+  const setFold = (k) => {
+    const x = 0.047 + (0.0205 - 0.047) * k;
+    const rz = D(46) * k;
+    left.position.x = -x;
+    left.rotation.set(0, 0, rz);
+    right.position.x = x;
+    right.rotation.set(0, Math.PI, rz); // 좌우 대칭 (잠금 몸통이 서로 사슬 쪽)
+    links.forEach((l, i) => {
+      const a0 = SPREAD[i];
+      const a1 = FOLDED[i];
+      l.position.set(a0[0] + (a1[0] - a0[0]) * k, a0[1] + (a1[1] - a0[1]) * k, i % 2 ? 0.0006 * k : -0.0006 * k);
+      l.rotation.set(0, i % 2 ? Math.PI / 2 : 0, 0);
+      l.rotateOnWorldAxis(new THREE.Vector3(0, 0, 1), a1[2] * k);
+    });
+    g.userData.fold = k;
+  };
   g.userData = {
     restRot: [Math.PI / 2, 0, 0],
     restY: 0.005,
@@ -340,7 +394,9 @@ function makeCuffs() {
     setOpen(i, k) {
       pivots[i].rotation.z = -1.7 * k;
     },
+    setFold,
   };
+  setFold(1);
   return g;
 }
 
@@ -1117,12 +1173,12 @@ function makePill() {
   g.add(mesh(new THREE.BoxGeometry(0.03, 0.0003, 0.0012), ink, 0.006, Hh + 0.0008, 0.012));
   // 속 서랍 (+x 로 밀면 나온다)
   const tray = new THREE.Group();
-  const trayMat = M(0xd5cdb6, { roughness: 0.85 });
+  const trayMat = new THREE.MeshStandardMaterial({ color: 0x6e6e6e, roughness: 0.9 }); // (38차 사용자) 서랍 속은 겉 종이 무늬 없이 그냥 회색
   tray.add(mesh(new THREE.BoxGeometry(W * 0.96, 0.001, D * 0.92), trayMat, 0, 0.0018, 0));
   for (const sx of [-1, 1]) tray.add(mesh(new THREE.BoxGeometry(0.001, Hh * 0.75, D * 0.92), trayMat, (sx * W * 0.96) / 2, Hh * 0.4, 0));
   for (const sz of [-1, 1]) tray.add(mesh(new THREE.BoxGeometry(W * 0.96, Hh * 0.75, 0.001), trayMat, 0, Hh * 0.4, (sz * D * 0.92) / 2));
   // 은박 판 + 흰 알약 4x3 = 12알 (30차 사용자: 알약을 작게, 서랍을 빼면 9알쯤 보이고 나머지 3알은 상자에 가려짐)
-  tray.add(mesh(new THREE.BoxGeometry(W * 0.86, 0.0012, D * 0.8), M(0xbfc3c8, { metalness: 0.7, roughness: 0.35 }), 0, 0.003, 0));
+  tray.add(mesh(new THREE.BoxGeometry(W * 0.86, 0.0012, D * 0.8), new THREE.MeshStandardMaterial({ color: 0x7c7c7c, roughness: 0.85 }), 0, 0.003, 0));
   const pillMat = M(0xf1eee6, { roughness: 0.45 });
   let pill = null;
   for (let r = 0; r < 3; r++) {
