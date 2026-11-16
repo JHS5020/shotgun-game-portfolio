@@ -179,6 +179,77 @@ export function makeGun() {
   chamber.visible = false;
   g.add(chamber);
 
+  // ── (41차 디테일) 덧붙이는 부품들: 치수·움직이는 부품은 그대로 ──
+  const steelLt = M(0x6c6c74, { metalness: 0.92, roughness: 0.24 }, 'metal'); // 모서리가 닳아 드러난 쇠
+  const screw = (x, y, z, r = 0.0028) => {
+    const s = mesh(new THREE.CylinderGeometry(r, r, 0.0012, 10), steelLt, x, y, z);
+    s.rotation.z = Math.PI / 2;
+    g.add(s);
+    const slot = mesh(new THREE.BoxGeometry(0.0005, r * 1.6, 0.0006), dark, x + Math.sign(x) * 0.0006, y, z);
+    slot.rotation.x = (x * 913 + z * 77) % 3;
+    g.add(slot);
+  };
+  // 몸통 왼쪽 면: 새긴 테두리 + 나사 셋 + 작은 번호판(글자 대신 줄)
+  for (const [h, l, y, z] of [
+    [0.0008, 0.15, 0.014, 0],
+    [0.0008, 0.15, -0.028, 0],
+    [0.042, 0.0008, -0.007, -0.075],
+    [0.042, 0.0008, -0.007, 0.075],
+  ]) g.add(mesh(new THREE.BoxGeometry(0.0005, h, l), dark, -0.0252, y, z));
+  screw(-0.0256, 0.006, -0.062);
+  screw(-0.0256, -0.02, 0.062);
+  screw(-0.0256, 0.006, 0.06, 0.0022);
+  g.add(mesh(new THREE.BoxGeometry(0.0006, 0.011, 0.034), steelLt, -0.0254, -0.004, 0.0));
+  for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.0004, 0.0011, 0.026 - i * 0.006), dark, -0.0258, -0.001 - i * 0.003, -0.002 + i * 0.003));
+  // 오른쪽 면: 약실 뒤쪽 나사 둘
+  screw(0.0256, 0.008, 0.07);
+  screw(0.0256, -0.022, 0.03, 0.0022);
+  // 몸통 윗등의 납작한 줄(빛 반사를 막는 홈)과 닳은 어깨 모서리
+  g.add(mesh(new THREE.BoxGeometry(0.009, 0.0012, 0.19), steel, 0, 0.0462, 0));
+  for (let i = 0; i < 12; i++) g.add(mesh(new THREE.BoxGeometry(0.0092, 0.0006, 0.0018), dark, 0, 0.047, -0.085 + i * 0.0145));
+  for (const sx of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.0012, 0.0012, 0.198), steelLt, sx * 0.0248, 0.0208, 0));
+  // 아래쪽 탄 넣는 구멍(어두운 홈) + 탄 받침 쇠판
+  g.add(mesh(new THREE.BoxGeometry(0.03, 0.0012, 0.07), dark, 0, -0.0374, -0.058));
+  g.add(mesh(new THREE.BoxGeometry(0.022, 0.0012, 0.05), steel, 0, -0.0381, -0.052));
+  // 방아쇠 뭉치: 가로지르는 안전 단추(붉은 띠) + 펌프 풀림 쇠
+  const safe = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.034, 10), steelLt, 0, -0.043, 0.083);
+  safe.rotation.z = Math.PI / 2;
+  g.add(safe);
+  const safeRed = mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.0022, 10), M(0x8e1512, { roughness: 0.5 }), -0.0152, -0.043, 0.083);
+  safeRed.rotation.z = Math.PI / 2;
+  g.add(safeRed);
+  g.add(mesh(new THREE.BoxGeometry(0.0034, 0.006, 0.014), steelLt, -0.0163, -0.052, 0.008));
+  // 손잡이의 미끄럼 방지 무늬 (양쪽): 어두운 판 + 빗금
+  for (const sx of [-1, 1]) {
+    const pnl = new THREE.Group();
+    pnl.add(mesh(new THREE.BoxGeometry(0.0006, 0.05, 0.032), woodDark));
+    for (let i = 0; i < 9; i++) {
+      for (const dir of [-1, 1]) {
+        const ln = mesh(new THREE.BoxGeometry(0.0004, 0.0007, 0.03), M(0x1e100a, { roughness: 0.9 }), sx * 0.0004, -0.022 + i * 0.0055, 0);
+        ln.rotation.x = dir * 0.75;
+        pnl.add(ln);
+      }
+    }
+    pnl.position.set(sx * 0.0213, -0.058, 0.133);
+    pnl.rotation.x = -0.28;
+    g.add(pnl);
+  }
+  // 개머리판 끝: 밝은 사이판 + 받침 나사 둘, 아래 멜빵 고리
+  g.add(mesh(new THREE.BoxGeometry(0.044, 0.122, 0.0018), M(0xb7b09c, { roughness: 0.8 }), 0, -0.1075, 0.4142));
+  for (const y of [-0.068, -0.148]) {
+    const ps = mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.0012, 10), steel, 0, y, 0.4274);
+    ps.rotation.x = Math.PI / 2;
+    g.add(ps);
+  }
+  g.add(mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.008, 8), steelLt, 0, -0.148, 0.345));
+  const sling = mesh(new THREE.TorusGeometry(0.0062, 0.0012, 6, 14), steelLt, 0, -0.157, 0.345);
+  sling.rotation.y = Math.PI / 2;
+  g.add(sling);
+  // 총열 뿌리의 고정 고리 (몸통 바로 앞)
+  const collar = mesh(new THREE.CylinderGeometry(0.0172, 0.0172, 0.01, 16), steel, 0, 0.02, -0.105);
+  collar.rotation.x = Math.PI / 2;
+  g.add(collar);
+
   // 총구 + 섬광 + 총구 구멍
   const muzzle = new THREE.Object3D();
   muzzle.position.set(0, 0.02, -0.62);
@@ -1670,6 +1741,53 @@ export function makeDealer() {
     frown.visible = t;
     for (const b of brows) b.visible = t;
   };
+  // (41차 딜러 디자인 1안) 오래된 도자기 가면처럼 가는 금: 이마에서 내 기준 왼쪽 눈으로 내려오는 금 + 갈라진 가지, 턱 옆의 짧은 금
+  {
+    const crackMat = M(0x2a211c, { roughness: 1 });
+    const crack = (pts, r = 0.0009) => {
+      const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, surf(x, y) + 0.0009)));
+      head.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, r, 4, false), crackMat));
+    };
+    crack([[-0.03, 0.2], [-0.041, 0.168], [-0.036, 0.142], [-0.052, 0.118], [-0.058, 0.094], [-0.07, 0.08]]);
+    crack([[-0.036, 0.142], [-0.02, 0.13], [-0.014, 0.112]], 0.0007);
+    crack([[-0.052, 0.118], [-0.072, 0.122], [-0.086, 0.112]], 0.0006);
+    crack([[0.118, -0.118], [0.104, -0.134], [0.108, -0.152], [0.092, -0.166]], 0.0008);
+    crack([[0.104, -0.134], [0.088, -0.13]], 0.0006);
+  }
+  // (41차 딜러 디자인 1안) 턱 아래 어둠 속에 보이는 건 흰 깃 두 장과 검은 나비넥타이뿐 (몸은 여전히 어둠)
+  {
+    const collarMat = new THREE.MeshStandardMaterial({ color: 0xcfc8ba, roughness: 0.8, side: THREE.DoubleSide });
+    const tieMat = new THREE.MeshStandardMaterial({ color: 0x0e0d0f, roughness: 0.55, side: THREE.DoubleSide });
+    const neck = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0);
+      sh.lineTo(sx * 0.062, 0.012);
+      sh.lineTo(sx * 0.07, -0.03);
+      sh.lineTo(sx * 0.02, -0.052);
+      sh.closePath();
+      const wing = new THREE.Mesh(new THREE.ShapeGeometry(sh), collarMat);
+      wing.rotation.set(-0.35, sx * 0.5, 0);
+      wing.position.set(sx * 0.006, 0, 0);
+      neck.add(wing);
+      // 나비넥타이 날개 (가운데가 잘록)
+      const bw = new THREE.Shape();
+      bw.moveTo(sx * 0.006, 0.006);
+      bw.lineTo(sx * 0.044, 0.02);
+      bw.quadraticCurveTo(sx * 0.05, 0, sx * 0.044, -0.02);
+      bw.lineTo(sx * 0.006, -0.006);
+      bw.closePath();
+      const bow = new THREE.Mesh(new THREE.ExtrudeGeometry(bw, { depth: 0.006, bevelEnabled: false }), tieMat);
+      bow.position.set(0, -0.03, 0.022);
+      bow.rotation.y = sx * 0.22;
+      neck.add(bow);
+    }
+    const knot = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.016, 0.012), tieMat);
+    knot.position.set(0, -0.03, 0.028);
+    neck.add(knot);
+    neck.position.set(0, -0.2, 0.075);
+    head.add(neck);
+  }
   // 콧방울 그림자 두 점
   [-0.012, 0.012].forEach((x) => {
     const n = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), ink);

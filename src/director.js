@@ -2834,13 +2834,18 @@ export class Director {
         valve.rotation.y = (Math.PI / 2) * a;
       }, ease.linear).then(() => (valve.rotation.y = Math.PI / 2));
       this.hud.caption('🔄 약실의 탄이 뒤집혔다', 'system');
+      // (41차 사용자) 멀어지는 건 천천히가 아니라 한 번에 "촥" — 손이 아주 빠르게 움직여 그 자리에 딱 멈춘다
       const w0 = wt;
-      await animate(460, (k, raw) => {
-        wt = w0 + raw * 0.46;
+      await animate(115, (k, raw) => {
+        wt = w0 + raw * 0.115;
         m.position.lerpVectors(near, pos, k);
         balance(1 - raw);
-      }, ease.inOut);
+      }, (t) => 1 - Math.pow(1 - t, 3));
       m.quaternion.copy(qF);
+      // 멈추는 순간의 아주 작은 반동 (지나치지 않고 제자리에서 툭)
+      const back = near.clone().sub(pos).normalize();
+      await animate(110, (k) => m.position.copy(pos).addScaledVector(back, -0.0022 * Math.sin(k * Math.PI) * (1 - k)), ease.linear);
+      m.position.copy(pos);
       await wait(260);
       // 내가 버리듯: 손목을 살짝 감았다가(오른쪽 위로 조금) 왼쪽 아래로 휙 뿌린다 — 손을 떠난 뒤엔 돌면서 중력으로 떨어진다
       st.unholdSway(m, true);

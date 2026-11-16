@@ -90,8 +90,10 @@ function makeFeltTexture() {
 
   // 바탕: 청록 + 가장자리 어둡게 + 펠트 잡티
   const grad = c.createRadialGradient(W / 2, H * 0.5, 50, W / 2, H / 2, H * 0.62);
-  grad.addColorStop(0, '#1f6b64');
-  grad.addColorStop(1, '#0c302d');
+  // (41차 사용자) 당구대 같은 선명한 녹색이 아니라, 햇빛·담배 연기에 바랜 오래된 천 (누르스름하게 빠진 녹색)
+  grad.addColorStop(0, '#33503f');
+  grad.addColorStop(0.6, '#2a4234');
+  grad.addColorStop(1, '#101a15');
   c.fillStyle = grad;
   c.fillRect(0, 0, W, H);
   for (let i = 0; i < 18000; i++) {
@@ -103,6 +105,48 @@ function makeFeltTexture() {
     c.beginPath();
     c.ellipse(Math.random() * W, Math.random() * H, 60 + Math.random() * 120, 30 + Math.random() * 60, Math.random() * 3, 0, Math.PI * 2);
     c.fill();
+  }
+  // (41차) 색이 고르지 않게 바랜 자리 (넓고 누르스름한 얼룩), 물 먹은 자국의 테두리
+  for (let i = 0; i < 16; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = 120 + Math.random() * 300;
+    const g = c.createRadialGradient(x, y, r * 0.2, x, y, r);
+    g.addColorStop(0, `rgba(150,142,96,${0.03 + Math.random() * 0.05})`);
+    g.addColorStop(1, 'rgba(150,142,96,0)');
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 5; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const rx = 70 + Math.random() * 130;
+    c.strokeStyle = `rgba(30,24,14,${0.1 + Math.random() * 0.08})`;
+    c.lineWidth = 2 + Math.random() * 3;
+    c.beginPath();
+    c.ellipse(x, y, rx, rx * (0.6 + Math.random() * 0.4), Math.random() * 3, 0, Math.PI * 2);
+    c.stroke();
+    c.fillStyle = 'rgba(40,34,20,0.05)';
+    c.fill();
+  }
+  // 손이 닿는 양 끝(내 쪽·딜러 쪽)과 칸 둘레는 올이 닳아 허옇게
+  for (const [y0, y1] of [[H, H - 0.13 * ppm], [0, 0.13 * ppm]]) {
+    const g = c.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, 'rgba(170,164,130,0.09)');
+    g.addColorStop(1, 'rgba(196,190,160,0)');
+    c.fillStyle = g;
+    c.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0));
+  }
+  // 컵 자국 (끊어진 고리)
+  for (let i = 0; i < 4; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    c.strokeStyle = `rgba(24,16,8,${0.14 + Math.random() * 0.1})`;
+    c.lineWidth = 3 + Math.random() * 3;
+    c.beginPath();
+    const a0 = Math.random() * 6;
+    c.arc(x, y, (0.03 + Math.random() * 0.008) * ppm, a0, a0 + 3.5 + Math.random() * 2.4);
+    c.stroke();
   }
   // 질감 (2026-11-13): 오래 쓴 펠트 — 손때로 닳아 번들거리는 자리, 쓸린 자국, 담배빵, 얼룩
   for (let i = 0; i < 26; i++) {
@@ -169,7 +213,7 @@ function makeFeltTexture() {
   c.rect(0, 0, W, H);
   c.rect(X(STRIP.x - STRIP_FRAME.hx - 0.012), Y(STRIP.z - STRIP_FRAME.hz - 0.012), (STRIP_FRAME.hx * 2 + 0.024) * ppm, (STRIP_FRAME.hz * 2 + 0.024) * ppm);
   c.clip('evenodd');
-  c.strokeStyle = 'rgba(238,236,226,0.7)';
+  c.strokeStyle = 'rgba(214,206,182,0.55)';
   c.lineWidth = 6;
   c.beginPath();
   c.arc(X(0), Y(0), CIRCLE_R * ppm, 0, Math.PI * 2);
@@ -177,7 +221,7 @@ function makeFeltTexture() {
   c.restore();
 
   // 흰 선: 아이템 칸 (칸을 가득 채우는 2x2) + "딜러"/"나" 칸
-  c.strokeStyle = 'rgba(238,236,226,0.88)';
+  c.strokeStyle = 'rgba(218,210,186,0.74)'; // (41차) 선도 누렇게 바램
   c.lineWidth = 6;
   c.lineJoin = 'round';
   const rect = (cx, cz, w, d) => c.strokeRect(X(cx - w / 2), Y(cz - d / 2), w * ppm, d * ppm);
@@ -201,6 +245,24 @@ function makeFeltTexture() {
   for (let i = 0; i < STRIP.n; i++) {
     const cx = STRIP.x - (STRIP.cell * STRIP.n) / 2 + STRIP.cell * (i + 0.5);
     rect(cx, STRIP.z, STRIP.cell * 0.78, STRIP.w * 0.8);
+  }
+
+  // (41차) 그려진 선이 군데군데 벗겨지고 긁혔다: 천 색의 작은 조각을 온 면에 흩뿌린다 (천 위에서는 안 보이고 선 위에서만 벗겨져 보인다)
+  for (let i = 0; i < 26000; i++) {
+    c.fillStyle = Math.random() < 0.5 ? 'rgba(46,70,56,0.5)' : 'rgba(38,58,46,0.42)';
+    c.fillRect(Math.random() * W, Math.random() * H, 2 + Math.random() * 6, 1 + Math.random() * 2.5);
+  }
+  for (let i = 0; i < 150; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const a = Math.random() * Math.PI;
+    const l = 20 + Math.random() * 70;
+    c.strokeStyle = 'rgba(42,64,51,0.55)';
+    c.lineWidth = 2 + Math.random() * 3;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    c.stroke();
   }
 
   // 탄 막대 윗면은 펠트의 같은 자리를 그대로 잘라 쓴다 (이음매가 안 보이게)
