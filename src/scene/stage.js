@@ -6,7 +6,7 @@ import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor,
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { withGrit } from './grit.js';
-import { buildHall, HALL } from './hall.js';
+import { buildHall } from './hall.js';
 import { TUNE } from '../tune.js';
 
 // 딜러 장갑(바깥 묶음) 기준 주먹 속 자리: 손바닥 쪽(-Y)·손가락 쪽(+Z) (안쪽 손 크기 1.08 포함)
@@ -3316,79 +3316,110 @@ export class Stage {
       await this.fade(0, 900);
       await wait(400);
     } else {
+      // (49차, 사용자 사진 `스샷모음/오프닝`) 화장실 오른쪽 구석에서 대각선 왼쪽(세면대·깨진 거울·기계) — 앞 벽 오른쪽에 문
+      const I = H.info;
       const bh = H.bathDoor.userData.hinge;
       bh.rotation.y = 0;
       sound.setMood('bath'); // 화장실 안: 클럽 음악이 벽 두 겹 너머로 아주 먹먹하게
-      this.camPos.copy(HALL.start);
-      this.camLook.set(0.0, 1.38, HALL.bathZ);
+      this.camPos.copy(I.start);
+      this.camLook.copy(I.startLook);
       this.snapCam();
       await this.fade(0, 1100);
-      await this._tapOn(H.bathDoor, H.st);
-      // 문으로 걸어가 밀어 열고(먹먹함이 걷힘) → 복도를 따라 걷다 → 난간의 흡연자와 푸른 불빛을 힐끗 → 게임 방 문 앞
-      const sz = HALL.smoker.z;
-      const path = new THREE.CatmullRomCurve3([
-        HALL.start.clone(),
-        V(0.02, 1.62, HALL.bathZ + 0.6),
-        V(-0.12, 1.62, HALL.bathZ - 0.6),
-        V(-0.32, 1.62, sz + 0.9),
-        V(-0.3, 1.62, sz),
-        V(-0.04, 1.62, DOOR_Z + 1.5),
-      ]);
-      const doorLook = V(0, 1.38, HALL.bathZ);
-      const fwdLook = V(-0.04, 1.45, DOOR_Z);
-      const glance = V(2.6, 1.15, sz + 0.2);
-      const sm = (a, b, x) => {
-        const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
-        return u * u * (3 - 2 * u);
+      await this._tapOn(H.bathDoor); // 문 전체가 살짝 반짝반짝 (누를 수 있는 것)
+      H.st.shine = 0;
+      const walkBob = (phase, w) => {
+        this.bob.y = -Math.abs(Math.sin(phase * Math.PI)) * 0.03 * w;
+        this.bob.x = Math.sin(phase * Math.PI) * 0.01 * w;
+        this.roll = Math.sin(phase * Math.PI) * 0.018 * w;
       };
-      const A = 0.1; // 처음 10% 동안 걸음을 뗀다 (가속), 그 뒤는 같은 빠르기
-      const STEPS = 12;
-      let pushed = false;
-      let lastStep = 0;
-      const look = new THREE.Vector3();
-      await animate(
-        6200,
-        (k, raw) => {
-          const s = raw < A ? (raw * raw) / (2 * A) / (1 - A / 2) : (raw - A / 2) / (1 - A / 2);
-          path.getPointAt(Math.min(1, s), this.camPos);
-          look.lerpVectors(doorLook, fwdLook, sm(0.14, 0.34, s));
-          look.lerp(glance, sm(0.36, 0.52, s) * (1 - sm(0.66, 0.86, s)) * 0.72);
-          this.camLook.copy(look);
-          const phase = s * STEPS * (1 - A / 2) + 0.25;
-          this.bob.y = -Math.abs(Math.sin(phase * Math.PI)) * 0.035 * Math.min(1, raw * 8);
-          this.bob.x = Math.sin(phase * Math.PI) * 0.012;
-          this.roll = Math.sin(phase * Math.PI) * 0.02 * Math.min(1, raw * 6);
-          if (!pushed && this.camPos.z < HALL.bathZ + 0.75) {
-            pushed = true;
-            sound.creak();
-            if (sound.clack) sound.clack();
-            sound.setMood('hall'); // 문이 열리며 먹먹함이 사라진다
-            animate(650, (t) => (bh.rotation.y = -1.7 * t), ease.out);
-          }
-          const step = Math.floor(phase + 0.5);
-          if (step !== lastStep && raw > 0.02) {
-            lastStep = step;
+      const stepper = () => {
+        let last = 0;
+        return (phase) => {
+          const st = Math.floor(phase + 0.5);
+          if (st !== last) {
+            last = st;
             sound.footstep();
           }
-        },
-        ease.linear,
-      );
+        };
+      };
+      // 1) 문으로 걸어가며 고개를 문 쪽으로
+      {
+        const p0 = this.camPos.clone();
+        const l0 = this.camLook.clone();
+        const dl = V(0, 1.42, I.bathZ - 1);
+        const step = stepper();
+        await animate(1300, (k, raw) => {
+          this.camPos.lerpVectors(p0, I.doorAt, k);
+          this.camLook.lerpVectors(l0, dl, Math.min(1, k * 1.25));
+          const ph = raw * 3.2;
+          walkBob(ph, Math.sin(raw * Math.PI));
+          if (raw > 0.05 && raw < 0.95) step(ph);
+        }, ease.inOut);
+      }
+      // 2) 밀어 연다 → 먹먹함이 걷힘 → 문턱으로 한 걸음, 시선은 사진 구도(통로를 따라 살짝 오른쪽)
+      sound.creak();
+      if (sound.clack) sound.clack();
+      sound.setMood('hall');
+      animate(700, (t) => (bh.rotation.y = -1.75 * t), ease.out);
+      {
+        const p1 = this.camPos.clone();
+        const l1 = this.camLook.clone();
+        const thr = V(-0.06, 1.6, I.bathZ - 0.3);
+        await animate(900, (k, raw) => {
+          this.camPos.lerpVectors(p1, thr, k);
+          this.camLook.lerpVectors(l1, I.outLook, k);
+          walkBob(raw * 2, Math.sin(raw * Math.PI) * 0.7);
+        }, ease.inOut);
+      }
+      this.bob.set(0, 0, 0);
+      this.roll = 0;
+      await wait(450);
+      // 3) 긴 통로를 걷는다 — 잠깐 걷다가 오른쪽(난간 너머 어둠·철골·푸른 불빛)을 보고 다시 앞 → 게임 방 문 앞
+      {
+        const p2 = this.camPos.clone();
+        const end = V(-0.3, 1.6, I.doorZ + 1.15);
+        const l2 = this.camLook.clone();
+        const fwd = V(-0.08, 1.45, I.doorZ);
+        const sm = (a, b2, x) => {
+          const u = Math.max(0, Math.min(1, (x - a) / (b2 - a)));
+          return u * u * (3 - 2 * u);
+        };
+        const look = new THREE.Vector3();
+        const right = new THREE.Vector3();
+        const A = 0.08;
+        const DUR = 7600;
+        const STEPS = 15;
+        const step = stepper();
+        await animate(DUR, (k, raw) => {
+          const s = raw < A ? (raw * raw) / (2 * A) / (1 - A / 2) : (raw - A / 2) / (1 - A / 2);
+          this.camPos.lerpVectors(p2, end, Math.min(1, s));
+          look.lerpVectors(l2, fwd, sm(0.0, 0.12, s));
+          right.set(this.camPos.x + 3.2, 1.75, this.camPos.z - 1.4);
+          look.lerp(right, sm(0.16, 0.27, s) * (1 - sm(0.42, 0.55, s)) * 0.85);
+          this.camLook.copy(look);
+          const ph = s * STEPS;
+          walkBob(ph, Math.min(1, raw * 8));
+          if (raw > 0.02) step(ph);
+        }, ease.linear);
+      }
     }
     // 걸어가면서 문을 박차고, 멈추지 않고 그대로 안으로 들어간다
     const start = this.camPos.clone();
-    const end = V(0.0, 1.62, 1.75);
+    const end = V(0.0, 1.45, 1.38);
     const lookStart = this.camLook.clone();
     const lookEnd = V(0, 1.0, -0.6);
-    const KICK = 0.2; // 걸음 중 문을 차는 순간 (전체 진행의 비율)
+    const KICK = 0.3; // (49차, GIF) 걸음 중 문을 차는 순간 (전체 진행의 비율)
     let kicked = false;
     let entered = false;
     let lastStep = -1;
     await animate(
-      3900,
+      1900,
       (k, raw) => {
-        this.camPos.lerpVectors(start, end, k);
-        this.camLook.lerpVectors(lookStart, lookEnd, Math.min(1, k * 1.15));
-        const phase = raw * 8;
+        // 문까지는 걸음 그대로, 차고 나면 빨려 들어가듯 빠르게 테이블 앞으로
+        const u = raw < KICK ? raw * 0.45 : 0.45 * KICK + (1 - 0.45 * KICK) * (1 - Math.pow(1 - (raw - KICK) / (1 - KICK), 2.2));
+        this.camPos.lerpVectors(start, end, u);
+        this.camLook.lerpVectors(lookStart, lookEnd, Math.min(1, Math.max(0, (raw - KICK + 0.05) / 0.4)));
+        const phase = raw * 5;
         this.bob.y = -Math.abs(Math.sin(phase * Math.PI)) * 0.035;
         this.bob.x = Math.sin(phase * Math.PI) * 0.012;
         // (17차 사용자, GIF) 걸을 때 화면도 걸음마다 좌우로 살짝 기운다 (고개 흔들림)
@@ -3401,7 +3432,7 @@ export class Stage {
           sound.doorKick();
           this.shake(0.07);
           this.spawnBits(V(0, 1.2, DOOR_Z - 0.1), { count: 30, color: 0x6a5a4a, size: 0.015, speed: 1.4, gravity: 0.6 });
-          animate(260, (t) => (hinge.rotation.y = -1.85 * t), ease.out).then(() => animate(300, (t) => (hinge.rotation.y = -1.85 + 0.25 * t)));
+          animate(220, (t) => (hinge.rotation.y = -1.85 * t), ease.out).then(() => animate(300, (t) => (hinge.rotation.y = -1.85 + 0.25 * t)));
         }
         const step = Math.floor(phase + 0.5);
         if (step !== lastStep && raw < 0.98) {
@@ -3418,12 +3449,11 @@ export class Stage {
     );
     this.bob.set(0, 0, 0);
     this.roll = 0;
-    await wait(100);
-    // 앉는다 (조금 빠르게) — (17차 사용자, GIF) 앉는 그때 딜러도 거의 같이 어둠에서 나온다 (손 먼저 → 얼굴)
+    // 앉는다 (49차 GIF: 들어서자마자 곧 앉음) — 앉는 그때 딜러도 거의 같이 어둠에서 나온다 (손 먼저 → 얼굴)
     sound.creak();
     const sit = this.view('sit');
-    const sitting = this.cameraTo({ pos: sit.pos.clone().add(V(0, -0.05, 0)), look: sit.look }, 750, ease.inOut).then(() => this.cameraTo(sit, 250, ease.out));
-    await wait(300);
+    const sitting = this.cameraTo({ pos: sit.pos.clone().add(V(0, -0.05, 0)), look: sit.look }, 480, ease.inOut).then(() => this.cameraTo(sit, 220, ease.out));
+    await wait(150);
     sound.drone();
     this.gazeAtPlayer();
     await Promise.all([sitting, this.dealerReturn(1900, sound, { threat: false })]);
