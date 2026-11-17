@@ -1943,7 +1943,11 @@ export function makeDealer() {
     knot.position.set(0, -0.03, 0.028);
     neck.add(knot);
     neck.position.set(0, -0.2, 0.075);
-    head.add(neck);
+    // (45차) 고개를 젖히거나 돌려도 깃과 나비넥타이는 턱에 붙어 딸려 가지 않고 제자리에 똑바로 서 있다 (머리의 회전만 되돌린다)
+    const neckPivot = new THREE.Group();
+    neckPivot.add(neck);
+    head.add(neckPivot);
+    knot.onBeforeRender = () => neckPivot.quaternion.copy(head.quaternion).invert();
   }
   // (42차 딜러 2안 — 더 섬뜩하고 신사답게) 도자기 위에 칠한 듯 반들거리는 검은 머리(가르마를 타 뒤로 넘김), 가는 콧수염, 외알 안경과 늘어진 줄
   {
