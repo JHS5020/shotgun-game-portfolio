@@ -46,15 +46,36 @@ describe('기본 규칙', () => {
     }
   });
 
-  it('실탄 비율은 반반에 묶이지 않고 무작위 (2R 6발이면 1발~5발 모두 나온다)', () => {
+  it('(50차) 실탄/공포탄은 비슷하게: 차이 최대 3, 한쪽 1발이면 다른 쪽 2발 이하', () => {
+    const seen = {};
+    for (let seed = 0; seed < 3000; seed++) {
+      const g = new Game({ seed });
+      g.round = 1 + (seed % 3);
+      g.debugReload();
+      const n = g.shells.length;
+      const live = g.shells.filter((s) => s.type === 'live').length;
+      const lo = Math.min(live, n - live);
+      const hi = n - lo;
+      expect(lo).toBeGreaterThanOrEqual(1);
+      expect(hi - lo).toBeLessThanOrEqual(3);
+      if (lo === 1) expect(hi).toBeLessThanOrEqual(2);
+      (seen[n] = seen[n] || new Set()).add(`${lo}:${hi}`);
+    }
+    expect([...seen[6]].sort()).toEqual(['2:4', '3:3']);
+    expect([...seen[7]].sort()).toEqual(['2:5', '3:4']);
+    expect([...seen[8]].sort()).toEqual(['3:5', '4:4']);
+    expect([...seen[4]]).toEqual(['2:2']);
+    expect([...seen[3]]).toEqual(['1:2']);
+  });
+  it('(50차) 2라운드는 3~7발', () => {
     const seen = new Set();
-    for (let seed = 0; seed < 2000; seed++) {
+    for (let seed = 0; seed < 600; seed++) {
       const g = new Game({ seed });
       g.round = 2;
       g.debugReload();
-      if (g.shells.length === 6) seen.add(g.shells.filter((s) => s.type === 'live').length);
+      seen.add(g.shells.length);
     }
-    expect([...seen].sort()).toEqual([1, 2, 3, 4, 5]);
+    expect([...seen].sort()).toEqual([3, 4, 5, 6, 7]);
   });
 
   it('상대에게 실탄: 피해 1, 턴 넘어감', () => {
@@ -124,7 +145,7 @@ describe('라운드 진행', () => {
     g.continueAfterRound();
     expect(g.round).toBe(2);
     expect(g.hp).toEqual({ player: 4, dealer: 4 });
-    expect(g.itemCount('player')).toBe(2);
+    expect(g.itemCount('player')).toBeGreaterThanOrEqual(1);
   });
 
   it('1라운드에서 지면 같은 라운드 재시작', () => {
@@ -314,7 +335,7 @@ describe('아이템', () => {
 describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
   it('라운드별 탄 수 범위와 체력', () => {
     expect(ROUND_CONFIG[1]).toMatchObject({ maxHp: 3, minShells: 2, maxShells: 5 });
-    expect(ROUND_CONFIG[2]).toMatchObject({ maxHp: 4, minShells: 4, maxShells: 7 });
+    expect(ROUND_CONFIG[2]).toMatchObject({ maxHp: 4, minShells: 3, maxShells: 7 });
     expect(ROUND_CONFIG[3]).toMatchObject({ maxHp: 6, minShells: 5, maxShells: 8 });
   });
   it('아이템 보급량은 탄 수에 비례 (±1은 10%씩)', () => {
@@ -323,7 +344,8 @@ describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
     expect(itemsForLoad(1, 3, mid)).toBe(1);
     expect(itemsForLoad(1, 4, mid)).toBe(2);
     expect(itemsForLoad(2, 7, mid)).toBe(2);
-    expect(itemsForLoad(3, 5, mid)).toBe(2);
+    expect(itemsForLoad(3, 5, mid)).toBe(3);
+    expect(itemsForLoad(3, 5, () => 0.15)).toBe(3); // 3R 최소 3개
     expect(itemsForLoad(3, 6, mid)).toBe(3);
     expect(itemsForLoad(3, 8, mid)).toBe(4);
     expect(itemsForLoad(3, 8, () => 0.05)).toBe(5);

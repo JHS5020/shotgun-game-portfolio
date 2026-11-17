@@ -55,6 +55,7 @@ const shuffled = (arr) => {
 export class Director {
   constructor(stage, sound, hud) {
     this.stage = stage;
+    stage._dealerCuffMesh = () => this.cuffMesh.dealer; // (50차) 수갑 찬 채 복귀할 때 stage 가 수갑을 찾는다
     this.sound = sound;
     this.hud = hud;
     stage.sfx = sound; // 펌프 철컥-착은 stage.pump 가 당기고 미는 순간에 맞춰 직접 낸다
@@ -149,6 +150,16 @@ export class Director {
     }
     this.drawLed();
   }
+  /** (50차) 꺼진 전광판에 양쪽 목숨이 바깥 끝부터 하나씩 띡 띡 켜진다 */
+  async ledFill() {
+    await wait(150);
+    for (let i = 1; i <= this.maxHp; i++) {
+      this.drawLed(null, true, { player: i, dealer: i });
+      this.sound.beep();
+      await wait(130);
+    }
+    this.drawLed();
+  }
   async blinkLed(side, index, times = 4) {
     for (let i = 0; i < times; i++) {
       this.drawLed({ side, index }, false);
@@ -186,7 +197,8 @@ export class Director {
     this.maxHp = e.maxHp;
     this.hp = { player: e.maxHp, dealer: e.maxHp };
     this.tally = null;
-    this.drawLed();
+    // (50차 사용자) 라운드 시작: 전광판은 꺼진 채 → 시점이 전광판으로 간 다음에 목숨 불이 하나씩 들어온다
+    this.drawLed(null, true, { player: 0, dealer: 0 });
     if (this.dead) {
       // 쓰러졌다가 정신을 차린다
       st.resetAll({ keepDealer: true });
@@ -204,7 +216,14 @@ export class Director {
     st.gazeAtPlayer();
     this.hud.title(`ROUND ${e.round}`);
     this.hud.caption(`${e.round}라운드 — 체력 ${e.maxHp}`, 'round');
-    await this.peekBoard(() => this.blinkLed('player', -1, 2));
+    await this.peekBoard(() => this.ledFill());
+    // (50차 사용자) 라이프 확인 뒤, 아이템을 받기 전에: 지난 라운드 아이템이 남아 있으면 칸 묶음 판째 바뀐다
+    const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
+    if (any) {
+      await st.look('base', 500);
+      await st.swapGrids();
+      await wait(250);
+    }
   }
 
   async on_reload(e) {
@@ -645,7 +664,7 @@ export class Director {
         st.flash('#fff4d0', 350);
         // 펑 — 딜러가 어둠 속으로 흩어진다
         st.shake(0.03);
-        await st.dealerVanish();
+        await st.dealerVanish(st.dealerCuffed ? this.cuffMesh.dealer : null);
         await wait(500);
       }
     } else {
@@ -679,7 +698,7 @@ export class Director {
           ];
           const soft = (t) => 0.5 * t + 0.5 * (0.5 - 0.5 * Math.cos(Math.PI * t));
           await Promise.all([st.gunPath(keys, 1050, soft), wait(840).then(() => st.look('gunHeld', 320, ease.inOut))]); // (35차) 총 돌리기가 80%쯤 됐을 때 고개가 돌아온다
-          st.follow(st.gun, 1);
+          st.follow(null); // (50차 사용자) 펌프 때 시선이 따라가던 것 삭제 — 큰 시점(기본·딜러 보기)만 움직인다
           await st.pump({ eject: e.shell });
           countOut();
           await wait(250); // (36차 사용자) 펌프 뒤 총을 내려놓기까지 0.4 → 0.25초
@@ -859,11 +878,10 @@ export class Director {
       this.sound.drone();
       if (!st.dealerGone()) {
         await st.look('sit', 500);
-        await st.dealerVanish();
+        await st.dealerVanish(st.dealerCuffed ? this.cuffMesh.dealer : null);
       }
       await wait(600);
       await st.look('base', 600);
-      await st.vanishSlots();
     } else {
       this.dead = true;
       this.hud.caption('…', 'live');
@@ -2687,7 +2705,7 @@ export class Director {
       st.toss(m, V(0.15, -0.5, 0.5), 5, 1.2);
       await wait(180);
       // 탄 빼기: 총을 집을 때와 똑같이 들어서(기본 시선, 든 자세) 펌프를 당긴다 — 딜러를 쏜 뒤 탄피를 뺄 때와 같은 손 모양
-      st.follow(st.gun, 1);
+      st.follow(null); // (50차 사용자) 맥주 뒤 펌프도 시선이 따라가지 않는다
       const gTilt = this._gk('pickTilt');
       const held = st.gunPose('held');
       const gmid = { pos: gTilt.pos.clone().lerp(held.pos, 0.5).add(V(0, 0.05, 0)), quat: gTilt.quat.clone().slerp(held.quat, 0.5) };

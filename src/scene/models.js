@@ -27,14 +27,17 @@ export function makeShell(type = 'unknown') {
   const g = new THREE.Group();
   const bodyMat = M(SHELL_COLORS[type], { roughness: 0.4, emissive: SHELL_COLORS[type], emissiveIntensity: 0.12 });
   g.add(mesh(new THREE.CylinderGeometry(0.0115, 0.0115, 0.046, 14), bodyMat, 0, 0.035, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.012, 14), M(0xc9a24a, { metalness: 0.85, roughness: 0.3 }), 0, 0.006, 0));
+  // (50차) 황동은 거친 질감(범프) 없이 매끈하게 — 반짝이는 쇠에 잔 질감이 있으면 화면이 아주 살짝만 흔들려도
+  // 반사광이 픽셀마다 켜졌다 꺼졌다 하며 "울렁울렁 떨리는" 것처럼 보였다 (탄 확인·약실 확인)
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.8, roughness: 0.42 });
+  g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.012, 20), brass, 0, 0.006, 0));
   // (44차 디테일) 황동 밑동의 턱과 가는 홈, 뇌관, 몸통의 가는 주름 세 줄, 윗면의 별 모양 접힌 자국
-  const brassDk = M(0x8a6c2c, { metalness: 0.85, roughness: 0.4 });
+  const brassDk = new THREE.MeshStandardMaterial({ color: 0x8a6c2c, metalness: 0.8, roughness: 0.5 });
   const shade = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, opacity: 0.32, roughness: 0.8 });
-  g.add(mesh(new THREE.CylinderGeometry(0.0134, 0.0134, 0.0022, 14), M(0xc9a24a, { metalness: 0.85, roughness: 0.3 }), 0, 0.0011, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0134, 0.0134, 0.0022, 20), brass, 0, 0.0011, 0));
   g.add(mesh(new THREE.CylinderGeometry(0.01265, 0.01265, 0.0007, 14), brassDk, 0, 0.0088, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.0006, 10), M(0x9a958a, { metalness: 0.9, roughness: 0.35 }), 0, -0.0001, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.0008, 8), brassDk, 0, -0.0003, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.0006, 12), new THREE.MeshStandardMaterial({ color: 0x9a958a, metalness: 0.8, roughness: 0.45 }), 0, -0.0003, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.0004, 8), brassDk, 0, -0.0008, 0));
   for (const y of [0.0185, 0.0215, 0.0245]) g.add(mesh(new THREE.CylinderGeometry(0.01158, 0.01158, 0.0006, 14, 1, true), shade, 0, y, 0));
   for (let i = 0; i < 3; i++) {
     const cr = mesh(new THREE.BoxGeometry(0.02, 0.0004, 0.0007), shade, 0, 0.0582, 0);

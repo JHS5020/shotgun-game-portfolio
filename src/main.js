@@ -28,14 +28,16 @@ let mode = 'busy';
 let selectHandler = null;
 let introDone = false;
 let testMode = false;
+let skipIntro = false; // (50차) 시작 화면 [입장 연출 건너뛰기] — 화장실·통로 없이 문만 박차고 들어감
 
 // 테스트 모드: 모든 아이템을 써 볼 수 있게 칸을 채운다 (딜러 칸은 아드레날린으로 빼앗아 볼 아이템)
 const TEST_PLAYER = ['magnifier', 'saw', 'inverter', 'adrenaline', 'converter', 'phone', 'cuffs', 'beer'];
 const TEST_DEALER = ['cigarette', 'pill', 'magnifier', 'saw', 'beer', 'inverter', 'phone', 'cuffs'];
 
 const hud = new Hud(document.getElementById('hud'), {
-  onStart: async (test) => {
+  onStart: async (test, skip) => {
     testMode = !!test;
+    skipIntro = !!skip;
     hud.showTestPanel(testMode);
     hud.showSfxPanel(testMode, SFX, sound.sfxPick || {});
     if (testMode) tune.open();
@@ -186,6 +188,7 @@ async function resumeGame() {
   stage.camLook.copy(v.look);
   stage.gazeAtPlayer();
   sound.setRound(game.round);
+  stage.precompile();
   await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
   updateDev();
   if (dealerTurn) return runDealer(); // 딜러 차례 시작점에서 이어 간다
@@ -212,7 +215,8 @@ async function playBatch(events) {
   const turned = events.some((e) => e.type === 'turn'); // 차례가 새로 시작됐다 → 이어하기 저장 시점
   if (sound.mood !== 'normal') sound.setMood('normal');
   stage.vignette(null);
-  stage.syncSlots(game);
+  // (50차) 라운드가 끝난 상태에선 칸을 맞추지 않는다 — 예전엔 사라진 아이템이 [라운드 승리] 때 다시 생겼다가 장전 즈음 없어졌다
+  if (game.phase === 'playing') stage.syncSlots(game);
   updateDev();
   if (game.phase !== 'playing') {
     saveSnap(); // 판이 끝났으면 저장한 것을 지운다
@@ -359,9 +363,11 @@ async function startGame() {
     stage.camPos.copy(sit.pos);
     stage.camLook.copy(sit.look);
     stage.gazeAtPlayer();
+    stage.precompile();
     await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
   } else if (!introDone) {
     introDone = true;
+    if (skipIntro) stage.dropHall();
     await stage.intro(sound);
   }
   beginGame();

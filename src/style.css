@@ -335,11 +335,135 @@ button.mini {
   font-size: 13px;
 }
 
+/* (50차) 시작 화면: 분홍 네온 대신 — 어두운 지하, 낡은 형광등 같은 흰 글자 + 피 같은 붉은 기, 필름 잡음 */
 .start-layer {
-  background: radial-gradient(ellipse at center, rgba(40, 10, 40, 0.6), rgba(0, 0, 0, 0.95));
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(120, 22, 14, 0.22), rgba(0, 0, 0, 0) 70%),
+    radial-gradient(ellipse at center, rgba(14, 11, 9, 0.88), rgba(0, 0, 0, 0.98) 75%);
+  overflow: hidden;
+}
+.start-layer::before {
+  content: '';
+  position: absolute;
+  inset: -50%;
+  pointer-events: none;
+  opacity: 0.09;
+  background-image: repeating-radial-gradient(circle at 17% 32%, #fff 0 1px, transparent 1px 3px), repeating-radial-gradient(circle at 73% 61%, #fff 0 1px, transparent 1px 4px);
+  animation: st-grain 0.5s steps(4) infinite;
+}
+.start-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px);
+}
+@keyframes st-grain {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-3%, 2%); }
+  50% { transform: translate(2%, -3%); }
+  75% { transform: translate(-1%, -2%); }
 }
 .start-box {
+  position: relative;
+  z-index: 1;
   text-align: center;
+  max-width: 560px;
+}
+.st-kicker {
+  font-size: 12px;
+  letter-spacing: 6px;
+  color: #8a6b5e;
+  margin-bottom: 6px;
+}
+.start-box h1.st-title {
+  margin: 0 0 14px;
+  font-family: Impact, 'Arial Black', 'Malgun Gothic', sans-serif;
+  font-size: 64px;
+  line-height: 0.92;
+  letter-spacing: 6px;
+  color: #e9dfcf;
+  text-shadow: 0 0 2px #fff6e0, 0 0 18px rgba(255, 230, 190, 0.25), 3px 3px 0 rgba(140, 20, 12, 0.85);
+  animation: st-flicker 6s infinite;
+}
+.st-title span {
+  display: block;
+  font-size: 0.5em;
+  letter-spacing: 15px;
+  color: #b8392c;
+  text-shadow: 0 0 12px rgba(200, 40, 25, 0.6);
+}
+@keyframes st-flicker {
+  0%, 18%, 22%, 61%, 63%, 100% { opacity: 1; }
+  19%, 21% { opacity: 0.35; }
+  62% { opacity: 0.6; }
+}
+.start-box p.st-story {
+  color: #b9aea2;
+  font-size: 15px;
+  line-height: 1.75;
+  margin: 0 0 22px;
+}
+.st-story b {
+  color: #d0574a;
+  font-weight: normal;
+  letter-spacing: 1px;
+}
+.st-buttons {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.st-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+button.st-start,
+button.st-resume {
+  font-family: Impact, 'Arial Black', sans-serif;
+  letter-spacing: 6px;
+  background: rgba(12, 9, 8, 0.7);
+  color: #efe5d4;
+  border: 1px solid rgba(239, 229, 212, 0.55);
+  border-radius: 2px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+button.st-start {
+  font-size: 26px;
+  padding: 12px 44px;
+}
+button.st-resume {
+  font-family: inherit;
+  letter-spacing: 1px;
+  font-size: 15px;
+  padding: 9px 22px;
+  border-color: rgba(208, 87, 74, 0.6);
+  color: #e3b3a9;
+}
+button.st-start:hover,
+button.st-resume:hover {
+  background: rgba(140, 24, 14, 0.75);
+  border-color: #d0574a;
+  color: #fff;
+}
+.st-skip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #a39789;
+  cursor: pointer;
+  user-select: none;
+}
+.st-skip input {
+  accent-color: #b8392c;
+  width: 17px;
+  height: 17px;
+}
+.start-layer .hint {
+  margin-top: 26px;
 }
 /* 시작 화면 오른쪽 위: 음악 고르기 */
 .music-pick {
@@ -363,7 +487,7 @@ button.mini {
 }
 .wall-pick input {
   width: 120px;
-  accent-color: var(--accent);
+  accent-color: #b8392c;
 }
 .test-wall {
   display: flex;
@@ -377,34 +501,28 @@ button.mini {
   width: 100%;
 }
 .music-pick select {
-  background: rgba(20, 10, 24, 0.9);
+  background: rgba(14, 11, 9, 0.9);
   color: #f2e9f7;
-  border: 1px solid rgba(255, 43, 214, 0.5);
+  border: 1px solid rgba(239, 229, 212, 0.25);
   border-radius: 6px;
   padding: 6px 8px;
   font-size: 14px;
   max-width: 46vw;
 }
-.start-box h1 {
-  font-size: 46px;
-  margin: 0 0 10px;
-  letter-spacing: 4px;
-  color: var(--accent);
-  text-shadow: 0 0 16px var(--accent), 0 0 40px rgba(255, 43, 214, 0.5);
-}
-.start-box p {
-  color: #cfc5d8;
-  line-height: 1.6;
-}
 .start-box .hint {
-  color: var(--muted);
-  font-size: 13px;
+  color: #6f655c;
+  font-size: 12px;
 }
 button.test-btn {
-  display: block;
-  margin: 12px auto 0;
-  font-size: 15px;
-  padding: 10px 22px;
+  position: absolute;
+  z-index: 2;
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  font-size: 13px;
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #9d9384;
+  border-radius: 4px;
 }
 
 /* 테스트 모드 패널 */
@@ -1037,7 +1155,7 @@ button.test-btn {
 }
 .wall-pick input {
   width: 120px;
-  accent-color: var(--accent);
+  accent-color: #b8392c;
 }
 .test-wall {
   display: flex;
@@ -1054,22 +1172,28 @@ button.test-btn {
     font-size: 13px;
     padding: 5px 6px;
   }
-  .start-box h1 {
-    font-size: 32px;
-    margin: 0 0 4px;
+  .start-box h1.st-title {
+    font-size: 38px;
+    margin: 0 0 6px;
   }
-  .start-box p {
-    margin: 6px 0;
-    font-size: 13px;
+  .start-box p.st-story {
+    margin: 4px 0 10px;
+    font-size: 12px;
     line-height: 1.45;
+  }
+  button.st-start {
+    font-size: 20px;
+    padding: 9px 30px;
+  }
+  .start-layer .hint {
+    margin-top: 8px;
   }
   button.big {
     font-size: 16px;
     padding: 11px 24px;
   }
   button.test-btn {
-    margin-top: 8px;
-    padding: 9px 20px;
+    padding: 7px 12px;
   }
   /* 설명창 */
   .modal-layer {

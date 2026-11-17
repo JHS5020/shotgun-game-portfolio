@@ -62,7 +62,7 @@ const DEALER_SELF_DIR = V(0, 0.2, -0.95).normalize();
 // (2026-11-15 사용자) 수갑에 묶인 손을 좀 더 뒤로 (8cm)
 // (2026-11-15 사용자) 거의 주먹으로 접은 두 손이 서로 마주 본다 (손등은 바깥, 손가락은 내 쪽·살짝 위)
 const cuffHandRot = (sx) => {
-  const Z = V(0.12 * sx, 0.45, 1).normalize(); // 손가락 (sx: -1 = 내 기준 왼쪽 손)
+  const Z = V(0, 0.45, 1).normalize(); // 손가락 (sx: -1 = 내 기준 왼쪽 손). (50차 사용자) 바깥으로 벌어진 V 자 → 두 손이 나란히
   const Y = V(sx, 0.15, 0).addScaledVector(Z, -V(sx, 0.15, 0).dot(Z)).normalize(); // 손등 = 바깥
   const X = new THREE.Vector3().crossVectors(Y, Z);
   return new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
@@ -999,6 +999,7 @@ export class Stage {
     p.needsUpdate = true;
 
     if (this.hall) this.hall.update(t, dt, this.camera.position);
+    this.table.led.tick(t);
     // 깜빡이는 전구
     const fl = Math.random() < 0.06 ? Math.random() * 0.2 : 0.5;
     this.badBulb.light.intensity = fl;
@@ -1070,7 +1071,17 @@ export class Stage {
     }
     const s = this.shakeAmt;
     // 시선 이동을 아주 짧게 늦게 따라간다 (연달아 움직일 때 뚝 멈췄다 출발하지 않게). 순간 이동(컷)은 바로
-    if (!this.camDirect && (this._eyeP.distanceTo(this.camPos) > 0.3 || this._eyeL.distanceTo(this.camLook) > 0.45)) this.snapCam();
+    // (50차) 컷 판정: 목표 시선이 "한 프레임에" 크게 바뀌었을 때만 순간 이동. 예전엔 따라가는 거리(0.3/0.45)로 판정해서
+    // 빠른 시점 이동(딜러 수갑 확인 등) 도중 거리가 넘을 때마다 툭툭 순간 이동 → 끊김처럼 보였다.
+    if (!this._tgtP) {
+      this._tgtP = this.camPos.clone();
+      this._tgtL = this.camLook.clone();
+    }
+    const jumpP = this._tgtP.distanceTo(this.camPos);
+    const jumpL = this._tgtL.distanceTo(this.camLook);
+    this._tgtP.copy(this.camPos);
+    this._tgtL.copy(this.camLook);
+    if (!this.camDirect && (jumpP > 0.25 || jumpL > 0.5)) this.snapCam();
     const ke = this.camDirect ? 1 : 1 - Math.exp(-dt * 14); // camDirect = 아주 빠른 시점 이동을 늦지 않게 그대로 따라감
     this._eyeP.lerp(this.camPos, ke);
     this._eyeL.lerp(this.camLook, ke);
@@ -1462,6 +1473,34 @@ export class Stage {
     this.slots[side][slot] = m;
     return m;
   }
+  /** (50차) 점들이 모두 화면 안(가장자리 margin)에 들어오도록, pitch 도 숙여 내려다보는 시점을 계산 (내 자리 쪽에서, 가운데 정렬) */
+  _fitView(pts, pitchDeg, margin = 0.9) {
+    const box = new THREE.Box3().setFromPoints(pts);
+    const C = box.getCenter(new THREE.Vector3());
+    const a = THREE.MathUtils.degToRad(pitchDeg);
+    const dir = V(0, -Math.sin(a), -Math.cos(a));
+    const cam = this.camera.clone();
+    const v = new THREE.Vector3();
+    let pos = null;
+    for (let d = 0.3; d < 3; d += 0.01) {
+      cam.position.copy(C).addScaledVector(dir, -d);
+      cam.lookAt(C);
+      cam.updateMatrixWorld();
+      let ok = true;
+      let cy = 0;
+      for (const p of pts) {
+        v.copy(p).project(cam);
+        if (Math.abs(v.x) > margin || Math.abs(v.y) > margin) ok = false;
+        cy += v.y;
+      }
+      if (ok) {
+        pos = cam.position.clone();
+        break;
+      }
+    }
+    pos = pos || C.clone().addScaledVector(dir, -1.2);
+    return { pos, look: C.clone() };
+  }
   /** 아이템 보급 상자: 검은 쇠판 위에 얹힌 상자 (테이블 밑 보이지 않는 곳에서 나타난다) */
   _makeSupply(side) {
     const p = rectPos(side);
@@ -1481,10 +1520,29 @@ export class Stage {
     const bw = RECT.w * 0.74;
     const bd = RECT.d * 0.78;
     const bh = 0.07;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), wood);
-    base.position.y = bh / 2;
-    const band = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.004, 0.012, bd + 0.004), iron);
-    band.position.y = bh * 0.55;
+    // (50차 사용자) 상자는 속이 뚫려 있다 — 네 벽만 있고, 안은 딜러 뒤처럼 끝이 안 보이는 완전한 암흑 (아이템은 그 어둠 속에서 떠오른다)
+    const base = new THREE.Group();
+    const WT = 0.008; // 벽 두께
+    for (const [w, d, x, z] of [[bw, WT, 0, bd / 2 - WT / 2], [bw, WT, 0, -bd / 2 + WT / 2], [WT, bd - WT * 2, bw / 2 - WT / 2, 0], [WT, bd - WT * 2, -bw / 2 + WT / 2, 0]]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, bh, d), wood);
+      wall.position.set(x, bh / 2, z);
+      base.add(wall);
+    }
+    const voidBox = new THREE.Mesh(new THREE.BoxGeometry(bw - WT * 2 - 0.0005, bh * 3, bd - WT * 2 - 0.0005), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide }));
+    voidBox.position.y = bh - bh * 1.5 - 0.0005; // 윗면은 상자 입구 바로 아래 (뚜껑 쪽 면은 뒷면이라 안 보임)
+    voidBox.renderOrder = -1;
+    base.add(voidBox);
+    // 입구를 덮는 검은 판 (안쪽 깊이가 어디인지 알 수 없게 — 위에서 보면 그냥 시커먼 구멍)
+    const mouth = new THREE.Mesh(new THREE.PlaneGeometry(bw - WT * 2, bd - WT * 2), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    mouth.rotation.x = -Math.PI / 2;
+    mouth.position.y = bh * 0.55;
+    base.add(mouth);
+    const band = new THREE.Group(); // 상자를 두른 쇠띠 (네 변만 — 입구를 막지 않게)
+    for (const [w, d, x, z] of [[bw + 0.004, 0.003, 0, bd / 2 + 0.0005], [bw + 0.004, 0.003, 0, -bd / 2 - 0.0005], [0.003, bd + 0.004, bw / 2 + 0.0005, 0], [0.003, bd + 0.004, -bw / 2 - 0.0005, 0]]) {
+      const b2 = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, d), iron);
+      b2.position.set(x, bh * 0.55, z);
+      band.add(b2);
+    }
     crate.add(base, band);
     const lidPivot = new THREE.Group();
     lidPivot.position.set(0, bh, -dir * (bd / 2)); // 테이블 가운데 쪽 경첩
@@ -1579,13 +1637,17 @@ export class Stage {
         let back = null;
         if (side === 'player' && !this.portrait) {
           back = { pos: this.camPos.clone(), look: this.camLook.clone() };
-          const eye = V(0, T + 0.495, 0.98);
-          const a = THREE.MathUtils.degToRad(50);
-          this.cameraTo({ pos: eye, look: eye.clone().add(V(0, -Math.sin(a), -Math.cos(a))) }, 650, ease.inOut);
+          // (50차 사용자) 내 아이템 8칸이 화면 안에 빠짐없이 다 보이게: 8칸의 네 귀를 화면에 맞춰 시점을 계산
+          const pts = [];
+          for (let i = 0; i < 8; i++) {
+            const c = slotPos('player', i);
+            for (const sx of [-1, 1]) for (const sz of [-1, 1]) pts.push(V(c.x + sx * CELL_X * 0.5, T, c.z + sz * CELL_Z * 0.5));
+          }
+          this.cameraTo(this._fitView(pts, 56, 0.9), 650, ease.inOut);
         }
         // ③ 상자가 열리고, 아이템이 하나씩 떠올라 보여 준 뒤 빈 칸으로
         await animate(300, (k) => (sup.lidPivot.rotation.x = sup.dir * -1.95 * k), ease.out);
-        const origin = P.clone().add(V(0, sup.bh * 0.6, 0));
+        const origin = P.clone().add(V(0, sup.bh * 0.2, 0)); // (50차) 상자 속 어둠(입구 판 아래)에서 떠오른다
         const show = P.clone().add(V(0, 0.15, side === 'player' ? 0.02 : 0));
         for (const { slot, id } of given[side]) {
           onItem?.(side);
@@ -1597,9 +1659,16 @@ export class Stage {
           const o = new THREE.Object3D();
           o.position.copy(show);
           o.lookAt(this.camPos);
-          o.rotateY(-0.6);
-          o.rotateZ(0.55);
-          o.rotateX(-0.3);
+          if (id === 'inverter') {
+            // (50차 사용자) 인버터는 윗면(스위치·표시등)이 나를 보게 — 예전엔 뒤집힌 옆면이 보였다. 앞이 보이게 비스듬히
+            o.rotateX(Math.PI / 2);
+            o.rotateZ(0.35);
+            o.rotateX(-0.25);
+          } else {
+            o.rotateY(-0.6);
+            o.rotateZ(0.55);
+            o.rotateX(-0.3);
+          }
           const qShow = o.quaternion.clone();
           const SS = ITEM_SCALE * 1.05;
           m.position.copy(origin);
@@ -1691,6 +1760,52 @@ export class Stage {
         this.slots[side][i] = null;
       }
     }
+  }
+  /**
+   * (50차 사용자) 라운드가 바뀔 때 지난 아이템을 치우는 방법: 아이템 칸 묶음(2x2) 네 판이 한꺼번에 살짝 가라앉아
+   * 테이블 가운데 쪽 밑으로 빠져 사라지고(위에 놓인 아이템도 판과 함께), 바깥쪽 밑에서 새 판이 들어와 올라와 끼워진다.
+   */
+  async swapGrids() {
+    const grids = this.table.grids;
+    const TZc = TZ;
+    this.sfx?.clack?.();
+    await Promise.all(
+      grids.map(async (gd, gi) => {
+        const p = gd.panel;
+        const home = gd.home; // 테이블 그룹 기준
+        const slots = gd.left ? [0, 1, 2, 3] : [4, 5, 6, 7];
+        const items = slots.map((i) => this.slots[gd.side][i]).filter(Boolean);
+        for (const m of items) this._dropHit(m);
+        const wp0 = p.getWorldPosition(new THREE.Vector3());
+        const offs = items.map((m) => m.position.clone().sub(wp0));
+        const follow = () => {
+          const wp = p.getWorldPosition(new THREE.Vector3());
+          items.forEach((m, j) => m.position.copy(wp).add(offs[j]));
+        };
+        const toC = V(-home.x, 0, -home.z).normalize().multiplyScalar(0.34); // 테이블 가운데 쪽
+        await wait(gi * 60);
+        // ① 살짝 가라앉는다
+        await animate(240, (k) => {
+          p.position.y = home.y - 0.022 * k;
+          follow();
+        }, ease.inOut);
+        // ② 가운데 쪽 밑으로 쓱 빠져 사라진다 (펠트 밑으로 숨음)
+        await animate(460, (k) => {
+          p.position.set(home.x + toC.x * k, home.y - 0.022, home.z + toC.z * k);
+          follow();
+        }, ease.in);
+        for (const m of items) this.scene.remove(m);
+        for (const i of slots) if (items.includes(this.slots[gd.side][i])) this.slots[gd.side][i] = null;
+        // ③ 새 판: 바깥쪽 밑에서 들어와 → 올라와 딱 끼워진다
+        p.position.set(home.x - toC.x * 0.55, home.y - 0.026, home.z - toC.z * 0.55);
+        await wait(140);
+        await animate(400, (k) => p.position.set(home.x - toC.x * 0.55 * (1 - k), home.y - 0.026, home.z - toC.z * 0.55 * (1 - k)), ease.out);
+        await animate(200, (k) => (p.position.y = home.y - 0.026 * (1 - k)), ease.out);
+        p.position.copy(home);
+      }),
+    );
+    this.sfx?.thud?.();
+    void TZc;
   }
   /** 칸 모두 흔들며 사라지기 (라운드 끝) */
   async vanishSlots() {
@@ -2092,7 +2207,36 @@ export class Stage {
     const vel = land.clone().sub(p0).setY(0).divideScalar(t);
     vel.y = vy0;
     sh.rotation.set(Math.random() * 6, Math.random() * 6, Math.PI / 2);
-    this.particles.push({ mesh: sh, vel, spin: 13 + Math.random() * 5, gravity: 1, life: Infinity, floorY: T + 0.012, settle: true });
+    // (50차 사용자) 탄피가 쌓여 겹쳐 보이지 않게: 새 탄피가 떨어질 즈음, 같은 쪽에 남아 있던 탄피는 스르륵 사라진다 (한쪽에 하나만)
+    const old = this.particles.filter((q) => q.settle && q.side === by);
+    if (old.length) {
+      wait(t * 1000 * 0.8).then(() => {
+        for (const q of old) {
+          const i = this.particles.indexOf(q);
+          if (i < 0) continue;
+          this.particles.splice(i, 1);
+          this._fadeAway(q.mesh, 450);
+        }
+      });
+    }
+    this.particles.push({ mesh: sh, vel, spin: 13 + Math.random() * 5, gravity: 1, life: Infinity, floorY: T + 0.012, settle: true, side: by });
+  }
+  /** 물체를 ms 동안 옅게 해서 없앤다 (재질은 복제해서 다른 물체에 영향 없게) */
+  _fadeAway(mesh, ms) {
+    const mats = [];
+    mesh.traverse((o) => {
+      if (o.isMesh) {
+        o.material = o.material.clone();
+        o.material.transparent = true;
+        mats.push([o.material, o.material.opacity]);
+      }
+    });
+    return animate(ms, (k) => {
+      for (const [m, o0] of mats) m.opacity = o0 * (1 - k);
+    }).then(() => {
+      this.scene.remove(mesh);
+      for (const [m] of mats) m.dispose();
+    });
   }
   /** 테이블에 남은 탄피를 치운다. ms > 0 이면 그동안 스르륵 옅어지며 사라진다 */
   clearShells(ms = 0) {
@@ -2148,32 +2292,48 @@ export class Stage {
   }
   /** (17차 사용자, GIF 2) 실탄을 쏘면 섬광 뒤 총구에서 회색 연기가 뭉게뭉게 퍼지며 천천히 올라가 사라진다 */
   muzzleSmoke() {
-    if (!this._smokeTex) {
-      const c = document.createElement('canvas');
-      c.width = c.height = 64;
-      const g = c.getContext('2d');
-      const grd = g.createRadialGradient(32, 32, 2, 32, 32, 32);
-      grd.addColorStop(0, 'rgba(255,255,255,0.9)');
-      grd.addColorStop(0.45, 'rgba(255,255,255,0.35)');
-      grd.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grd;
-      g.fillRect(0, 0, 64, 64);
-      this._smokeTex = new THREE.CanvasTexture(c);
+    // (50차 사용자) 동그란 덩어리 → 진짜 연기처럼: 불규칙한 결의 연기 조각들이 처음엔 앞으로 확 퍼졌다가,
+    // 곧 느려지며 화면 오른쪽 위로 흐르고(살짝 꼬이며 길게 늘어짐), 총구에서는 가는 연기 줄기가 잠시 더 피어오른다
+    if (!this._smokeTexs) {
+      this._smokeTexs = [];
+      for (let v = 0; v < 3; v++) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const g = c.getContext('2d');
+        for (let i = 0; i < 26; i++) {
+          const r = 10 + Math.random() * 26;
+          const x = 64 + (Math.random() - 0.5) * 70;
+          const y = 64 + (Math.random() - 0.5) * 50;
+          const grd = g.createRadialGradient(x, y, 0, x, y, r);
+          grd.addColorStop(0, `rgba(255,255,255,${0.12 + Math.random() * 0.18})`);
+          grd.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = grd;
+          g.fillRect(0, 0, 128, 128);
+        }
+        // 가장자리가 둥근 원이 아니게: 바깥으로 갈수록 지운다
+        g.globalCompositeOperation = 'destination-in';
+        const m = g.createRadialGradient(64, 64, 20, 64, 64, 64);
+        m.addColorStop(0, 'rgba(0,0,0,1)');
+        m.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = m;
+        g.fillRect(0, 0, 128, 128);
+        this._smokeTexs.push(new THREE.CanvasTexture(c));
+      }
     }
-    const m0 = this.muzzleWorld();
-    const dir = V(0, 0, -1).applyQuaternion(this.gun.quaternion).normalize();
-    for (let i = 0; i < 9; i++) {
-      const mat = new THREE.SpriteMaterial({ map: this._smokeTex, color: 0xa9a49c, transparent: true, opacity: 0, depthWrite: false });
+    const camR = V(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const camU = V(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const drift = camR.clone().multiplyScalar(0.11).addScaledVector(camU, 0.09).add(V(0, 0.05, 0)); // 화면 오른쪽 위로 흐름
+    const puff = (pos, vel, { delay = 0, life = 2.2, s0 = 0.03, s1 = 0.3, op = 0.3 } = {}) => {
+      const mat = new THREE.SpriteMaterial({ map: this._smokeTexs[(Math.random() * 3) | 0], color: 0xb3ada4, transparent: true, opacity: 0, depthWrite: false });
+      mat.rotation = Math.random() * 6.28;
       const sp = new THREE.Sprite(mat);
-      const p = m0.clone().addScaledVector(dir, 0.02 + Math.random() * 0.05);
-      sp.position.copy(p);
+      sp.position.copy(pos);
+      sp.scale.setScalar(0.001);
       this.scene.add(sp);
-      const vel = dir.clone().multiplyScalar(0.25 + Math.random() * 0.35).add(V((Math.random() - 0.5) * 0.08, 0.04 + Math.random() * 0.05, (Math.random() - 0.5) * 0.08));
-      const life = 1.8 + Math.random() * 1.2;
-      const delay = i * 0.03;
       let age = -delay;
-      const s0 = 0.04 + Math.random() * 0.03;
-      const s1 = 0.28 + Math.random() * 0.22;
+      const ph = Math.random() * 6.28;
+      const stretch = 1.2 + Math.random() * 0.6;
+      const spin = (Math.random() - 0.5) * 0.6;
       this.particles.push({
         mesh: sp,
         disposeMat: true,
@@ -2181,16 +2341,36 @@ export class Stage {
         update: (dt) => {
           age += dt;
           if (age < 0) return;
-          const k = age / life;
-          vel.multiplyScalar(Math.exp(-dt * 2.2)); // 금방 느려지고
-          vel.y += dt * 0.05; // 아주 천천히 떠오름
+          const k = Math.min(1, age / life);
+          vel.multiplyScalar(Math.exp(-dt * 3.0)); // 처음 힘은 금방 빠지고
+          vel.addScaledVector(drift, dt * 1.1); // 오른쪽 위로 흘러간다
           sp.position.addScaledVector(vel, dt);
-          sp.scale.setScalar(s0 + (s1 - s0) * (1 - Math.pow(1 - Math.min(1, k), 2)));
-          mat.opacity = 0.32 * Math.min(1, k * 8) * (1 - k);
-          mat.rotation += dt * 0.3;
+          sp.position.addScaledVector(camR, Math.sin(age * 2.3 + ph) * 0.012 * dt); // 꼬이며
+          const sc = s0 + (s1 - s0) * (1 - Math.pow(1 - k, 2.2));
+          sp.scale.set(sc * stretch, sc, 1); // 옆으로 길게 늘어진 연기 결
+          mat.opacity = op * Math.min(1, k * 10) * Math.pow(1 - k, 1.4);
+          mat.rotation += dt * spin;
         },
       });
+    };
+    const m0 = this.muzzleWorld();
+    const dir = V(0, 0, -1).applyQuaternion(this.gun.quaternion).normalize();
+    // 1) 쏘는 순간 앞으로 터지는 연기
+    for (let i = 0; i < 10; i++) {
+      const p = m0.clone().addScaledVector(dir, 0.02 + Math.random() * 0.06);
+      const v = dir.clone().multiplyScalar(0.35 + Math.random() * 0.5).add(V((Math.random() - 0.5) * 0.12, (Math.random() - 0.3) * 0.1, (Math.random() - 0.5) * 0.12));
+      puff(p, v, { delay: i * 0.02, life: 1.8 + Math.random() * 1.2, s0: 0.04, s1: 0.22 + Math.random() * 0.2, op: 0.26 });
     }
+    // 2) 총구에서 가는 연기 줄기가 1.3초쯤 더 피어오른다 (총이 움직이면 총구를 따라감)
+    (async () => {
+      await wait(120);
+      for (let i = 0; i < 16; i++) {
+        const p = this.muzzleWorld();
+        const v = V(0, 0.03, 0).addScaledVector(drift, 0.4);
+        puff(p, v, { life: 1.6 + Math.random() * 0.8, s0: 0.012, s1: 0.07 + Math.random() * 0.05, op: 0.22 * (1 - i / 18) });
+        await wait(80);
+      }
+    })();
   }
   setCut(cut) {
     this.gun.userData.setCut(cut);
@@ -2887,13 +3067,27 @@ export class Stage {
     );
   }
   /** 실탄에 맞은 딜러 (2026-11-13 사용자·GIF): 검은 파편 같은 효과 없이, 섬광 속에서 뒤의 암흑으로 순식간에 사라진다 */
-  async dealerVanish() {
+  async dealerVanish(cuff = null) {
     const d = this.dealer.userData;
     this.gloveFollow = null;
     this.gazeOn = false;
     const gl = d.gloves;
     const g0 = { r: gl.r.position.clone(), l: gl.l.position.clone() };
     const q0 = { r: gl.r.quaternion.clone(), l: gl.l.quaternion.clone() };
+    // (50차 사용자) 수갑을 찬 채 맞으면: 수갑도 같이 날아간다 — 한쪽 고리가 풀려 내 기준 왼쪽 손(r)에만 매달린 채
+    let cuffOff = null;
+    if (cuff) {
+      cuff.userData.setOpen?.(1, 1);
+      gl.r.updateMatrixWorld();
+      cuffOff = new THREE.Matrix4().copy(gl.r.matrixWorld).invert().multiply(cuff.matrixWorld);
+      this._cuffMats(cuff);
+    }
+    const followCuff = (a) => {
+      if (!cuff) return;
+      gl.r.updateMatrixWorld();
+      new THREE.Matrix4().multiplyMatrices(gl.r.matrixWorld, cuffOff).decompose(cuff.position, cuff.quaternion, cuff.scale);
+      this._cuffOpacity(cuff, a);
+    };
     // (2026-11-13 사용자) 손은 평소 모양 그대로 밀려나지 않는다 — 조금 위로 들리며 손바닥이 일부 보이게 젖혀진 채 날아간다.
     // 너무 많이 들지 않는다 (조금씩 늘려 가며 맞출 값: VANISH_HAND_UP 높이, VANISH_HAND_TILT 젖힘)
     const tilt = {
@@ -2912,9 +3106,11 @@ export class Stage {
           gl[kk].position.set(g0[kk].x + sx * 0.04 * k, g0[kk].y + VANISH_HAND_UP * Math.sin(k * Math.PI * 0.5), g0[kk].z - 0.45 * k);
           gl[kk].quaternion.slerpQuaternions(q0[kk], tilt[kk], Math.min(1, k * 1.6));
         }
+        followCuff(1 - k);
       },
       (t) => 1 - (1 - t) * (1 - t),
     );
+    if (cuff) cuff.visible = false;
     d.setOpacity(0);
     d.head.position.z = hz0;
     for (const kk of ['r', 'l']) {
@@ -3039,6 +3235,23 @@ export class Stage {
     // (28차 사용자) 손 모양 'edge' — 손바닥이 테두리 윗면에 얹히고 손가락이 펠트 쪽으로 굽어 내려앉는다 (_edgeGrip).
     // 테두리를 잡은 동안은 이 손, 다 나타나 테이블에서 뗄 때는 평소 손(idle)으로 바뀌며 제자리로
     const edge = this._edgeGrip();
+    // (50차 사용자) 수갑을 찬 채 돌아올 땐 평소보다 두 손을 모아 테두리를 잡는다 (수갑이 손목 사이에)
+    const cuff = this.dealerCuffed ? this._dealerCuffMesh?.() : null;
+    if (this.dealerCuffed) {
+      edge.r.pos.x = -0.085;
+      edge.l.pos.x = 0.085;
+    }
+    const cuffAt = () => {
+      if (!cuff) return;
+      cuff.position.copy(gl.r.position).lerp(gl.l.position, 0.5).add(V(0, 0.012, -0.05));
+      cuff.rotation.set(0, 0, 0);
+    };
+    if (cuff) {
+      cuff.userData.setOpen?.(0, 0);
+      cuff.userData.setOpen?.(1, 0);
+      this._cuffMats(cuff);
+      cuff.visible = true;
+    }
     const from = {
       r: edge.r.pos.clone().add(V(-0.04, 0.1, -0.5)),
       l: edge.l.pos.clone().add(V(0.04, 0.1, -0.5)),
@@ -3061,6 +3274,8 @@ export class Stage {
           gl[s].quaternion.slerpQuaternions(q0[s], q1[s], k);
           d.setPartOpacity(s, Math.min(1, k * 1.5));
         }
+        cuffAt();
+        if (cuff) this._cuffOpacity(cuff, Math.min(1, k * 1.5));
       },
       ease.out,
     );
@@ -3103,10 +3318,39 @@ export class Stage {
     this.headDrop = 0;
     d.setOpacity(1);
     await wait(lookUp ? 650 : 300); // 고개가 천장에서 나를 보도록 내려오는 동안
-    // 3) 테이블에서 손을 떼며 평소 손 모양으로 (한 프레임에) → 제자리로
+    // 3) 테이블에서 손을 떼며 평소 손 모양으로 (한 프레임에) → 제자리로 (수갑을 찼으면 묶인 손 자리, 수갑도 따라감)
     this.handPose.r = null;
     this.handPose.l = null;
+    if (cuff) {
+      const c0 = cuff.position.clone();
+      await Promise.all([this.glovesRest(ms * 0.35), animate(ms * 0.35, (k) => cuff.position.lerpVectors(c0, CUFF_POINT, k), ease.inOut)]);
+      this._cuffOpacity(cuff, 1);
+      return;
+    }
     await this.glovesRest(ms * 0.35);
+  }
+  /** (50차) 수갑 재질을 이 수갑만의 것으로 (투명도를 따로 바꿀 수 있게) */
+  _cuffMats(cuff) {
+    if (cuff.userData._ownMats) return;
+    cuff.userData._ownMats = true;
+    const map = new Map();
+    cuff.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!map.has(o.material)) {
+        const m = o.material.clone();
+        m.transparent = true;
+        map.set(o.material, m);
+      }
+      o.material = map.get(o.material);
+    });
+  }
+  _cuffOpacity(cuff, a) {
+    cuff.traverse((o) => {
+      if (o.isMesh) {
+        o.material.opacity = a;
+        o.material.depthWrite = a > 0.98;
+      }
+    });
   }
   /**
    * (2026-11-15 사용자) 딜러 왼손 쪽 테이블 밑 서랍 (딜러가 대포폰을 넣는다). 닫혀 있으면 앞판이 테이블 옆판과 같은 면.
@@ -3272,6 +3516,37 @@ export class Stage {
     this.hall.dispose();
     this.hall = null;
   }
+  /**
+   * (50차) 셰이더를 미리 만들어 둔다 — 문을 박차고 방이 처음 보일 때, 그리고 복도를 없애 조명 수가 바뀔 때
+   * 모든 재질의 셰이더를 그 자리에서 새로 만드느라 크게 멈추던(렉) 것을 없앤다.
+   * 숨겨 둔 물체(딜러 등)도 잠깐 보이게 해서 같이 만든다. 화면이 검을 때(입장 전) 부른다.
+   */
+  precompile() {
+    const r = this.renderer;
+    const hidden = [];
+    this.scene.traverse((o) => {
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+    });
+    const prevRT = r.getRenderTarget();
+    if (this.retro && this.post) r.setRenderTarget(this.post.rt);
+    try {
+      if (this.hall) {
+        // 복도가 없는 게임 중 조명 구성으로 한 번
+        this.scene.remove(this.hall.group);
+        r.compile(this.scene, this.camera);
+        this.scene.add(this.hall.group);
+      }
+      // 지금 구성(복도 포함)으로 한 번 — 화면 밖에 있는 게임 방 물체까지
+      r.compile(this.scene, this.camera);
+    } catch (e) {
+      console.warn('precompile', e);
+    }
+    r.setRenderTarget(prevRT);
+    for (const o of hidden) o.visible = false;
+  }
   /** (48차) 화면에서 obj 를 누를 때까지 기다린다. 2.5초가 지나면 hintSt.hint 가 서서히 1 (문손잡이가 은은히 빛남) */
   _tapOn(obj, hintSt) {
     return new Promise((resolve) => {
@@ -3309,6 +3584,7 @@ export class Stage {
     const hinge = this.door.userData.hinge;
     hinge.rotation.y = 0;
     this.hideDealer();
+    this.precompile();
     const H = this.hall;
     if (!H) {
       this.camPos.set(0, 1.62, DOOR_Z + 1.5);
@@ -3387,15 +3663,15 @@ export class Stage {
         const look = new THREE.Vector3();
         const right = new THREE.Vector3();
         const A = 0.08;
-        const DUR = 7600;
-        const STEPS = 15;
+        const DUR = 8600;
+        const STEPS = 17;
         const step = stepper();
         await animate(DUR, (k, raw) => {
           const s = raw < A ? (raw * raw) / (2 * A) / (1 - A / 2) : (raw - A / 2) / (1 - A / 2);
           this.camPos.lerpVectors(p2, end, Math.min(1, s));
           look.lerpVectors(l2, fwd, sm(0.0, 0.12, s));
-          right.set(this.camPos.x + 3.2, 1.75, this.camPos.z - 1.4);
-          look.lerp(right, sm(0.16, 0.27, s) * (1 - sm(0.42, 0.55, s)) * 0.85);
+          right.set(this.camPos.x + 3.2, -0.2, this.camPos.z - 1.2); // 난간 너머 맞은편 4·3·2층과 아래서 번쩍이는 빛
+          look.lerp(right, sm(0.16, 0.27, s) * (1 - sm(0.54, 0.67, s)) * 0.85); // (50차) 난간 너머를 30% 더 오래
           this.camLook.copy(look);
           const ph = s * STEPS;
           walkBob(ph, Math.min(1, raw * 8));

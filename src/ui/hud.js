@@ -122,13 +122,19 @@ const TEMPLATE = `
       <label class="wall-pick" title="배경음악이 벽 너머에서 들리는 정도">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /><b class="wall-num" data-wall-num></b></label>
     </div>
     <div class="start-box">
-      <h1>샷건 룰렛</h1>
-      <p>지하 클럽 끝방. 테이블 하나, 총 한 자루.<br />살아서 나가려면 세 판을 버텨라.</p>
-      <button class="primary big hidden" data-act="resume">▶ 하던 판 이어하기</button>
-      <button class="primary big" data-act="start">테이블에 앉기</button>
-      <button class="big test-btn" data-act="start-test">🧪 테스트 모드</button>
-      <p class="hint">🔊 소리를 켜고 플레이하세요<br />테이블 위 물건과 샷건을 직접 눌러서 조작합니다</p>
+      <div class="st-kicker">— 4F · 끝방 —</div>
+      <h1 class="st-title">SHOTGUN<span>ROULETTE</span></h1>
+      <p class="st-story">큰돈이 필요한 사람만 이 문을 두드린다.<br />딜러를 이기면 돈가방을 들고 걸어 나간다.<br /><b>지면, 나가는 길은 없다.</b></p>
+      <div class="st-buttons">
+        <button class="st-resume hidden" data-act="resume">▶ 하던 판 이어하기</button>
+        <div class="st-row">
+          <button class="st-start" data-act="start">START</button>
+          <label class="st-skip"><input type="checkbox" data-skip-intro /> 입장 연출 건너뛰기</label>
+        </div>
+      </div>
+      <p class="hint">🔊 소리를 켜고 플레이하세요 · 테이블 위 물건과 샷건을 직접 눌러서 조작합니다</p>
     </div>
+    <button class="test-btn" data-act="start-test">🧪 테스트 모드</button>
   </div>
 `;
 
@@ -293,10 +299,15 @@ export class Hud {
         this.h.onResume?.();
         break;
       case 'start':
-      case 'start-test':
+      case 'start-test': {
         this.$('.start-layer').classList.add('hidden');
-        this.h.onStart(el.dataset.act === 'start-test');
+        const skip = this.$('[data-skip-intro]').checked;
+        try {
+          localStorage.setItem('skipIntro', skip ? '1' : '0');
+        } catch {}
+        this.h.onStart(el.dataset.act === 'start-test', skip);
         break;
+      }
       case 'test-reset':
         this.h.onTestReset?.();
         break;
@@ -458,6 +469,9 @@ export class Hud {
 
   showStart(canResume = false) {
     this.$('[data-act="resume"]').classList.toggle('hidden', !canResume);
+    try {
+      this.$('[data-skip-intro]').checked = localStorage.getItem('skipIntro') === '1';
+    } catch {}
     this.$('.start-layer').classList.remove('hidden');
   }
 
@@ -593,6 +607,8 @@ export class Hud {
 
   // ───────── 자막 / 제목 ─────────
   caption(text, tone = '') {
+    // (50차 사용자) 자막은 모두 없앤다 — 테스트 모드의 [장면 고정] 안내만 남김
+    if (text && !String(text).startsWith('⏸')) text = '';
     const el = this.$('.caption');
     el.className = `caption ${tone}`;
     el.textContent = text ?? '';

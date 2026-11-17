@@ -72,6 +72,10 @@ export const GUN_REST = {
 // 탄 막대가 들어가는 구멍
 // (펠트와 틈이 거의 없게: 평소엔 그냥 테이블에 그려진 그림처럼 보인다)
 const HOLE = { hx: (STRIP.cell * STRIP.n) / 2 + 0.0003, hz: STRIP.w / 2 + 0.0003 };
+// (50차) 아이템 2x2 칸 묶음 네 곳은 따로 떼어 낸 판 — 라운드가 바뀌면 판째 내려가 가운데 밑으로 빠지고 새 판이 올라와 끼워진다
+const GHOLE = { hx: CELL_X + 0.003, hz: CELL_Z + 0.003 };
+const GRIDS = [];
+for (const side of ['player', 'dealer']) for (const gx of GRID_X) GRIDS.push({ side, x: gx, z: SIDE_Z[side], left: gx < 0 });
 // "딜러"/"나" 칸의 뚜껑 판: 흰 테두리 선까지 통째로 (보급 때 테이블 아래로 내려가 옆으로 빠진다)
 export const RHOLE = { hx: RECT.w / 2 + 0.004, hz: RECT.d / 2 + 0.004 };
 // 탄 막대를 둘러싼 큰 직사각형 (펠트 위에 그려진다). 가운데 원은 이 안에는 그리지 않는다
@@ -310,6 +314,16 @@ function makeFeltGeometry() {
   h.lineTo(cx + HOLE.hx, cy - HOLE.hz);
   h.closePath();
   s.holes.push(h);
+  for (const gd of GRIDS) {
+    const gh = new THREE.Path();
+    const gy = -gd.z;
+    gh.moveTo(gd.x - GHOLE.hx, gy - GHOLE.hz);
+    gh.lineTo(gd.x - GHOLE.hx, gy + GHOLE.hz);
+    gh.lineTo(gd.x + GHOLE.hx, gy + GHOLE.hz);
+    gh.lineTo(gd.x + GHOLE.hx, gy - GHOLE.hz);
+    gh.closePath();
+    s.holes.push(gh);
+  }
   for (const side of ['player', 'dealer']) {
     const rp = lRect(side);
     const rh = new THREE.Path();
@@ -363,6 +377,28 @@ export function buildTable(scene) {
   felt.position.y = T;
   felt.receiveShadow = true;
   group.add(felt);
+
+  // (50차) 칸 묶음 판 네 개: 펠트와 같은 재질·같은 그림 자리(UV 를 테이블 좌표로) → 이음매 없이 붙어 보인다. 밑은 얕은 암흑 구덩이
+  const grids = [];
+  for (const gd of GRIDS) {
+    const pg = new THREE.Group();
+    pg.position.set(gd.x, T, gd.z);
+    const geo = new THREE.PlaneGeometry(GHOLE.hx * 2, GHOLE.hz * 2);
+    const pp = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pp.count; i++) uv.setXY(i, (gd.x + pp.getX(i) + HALF_W) / (HALF_W * 2), (-gd.z + pp.getY(i) + HALF_D) / (HALF_D * 2));
+    const top = new THREE.Mesh(geo, felt.material);
+    top.rotation.x = -Math.PI / 2;
+    top.receiveShadow = true;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(GHOLE.hx * 2 - 0.0005, 0.008, GHOLE.hz * 2 - 0.0005), new THREE.MeshStandardMaterial({ color: 0x1e1f1a, roughness: 0.9 }));
+    slab.position.y = -0.0042;
+    pg.add(top, slab);
+    group.add(pg);
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(GHOLE.hx * 2 + 0.004, 0.035, GHOLE.hz * 2 + 0.004), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide }));
+    pit.position.set(gd.x, T - 0.0175, gd.z);
+    group.add(pit);
+    grids.push({ ...gd, panel: pg, home: pg.position.clone() });
+  }
 
   // 얇은 검은 테두리 (가죽 덧댄 고무 느낌)
   const rimMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x24221f, roughness: 0.55, metalness: 0.25 }, 'rubber'));
@@ -468,7 +504,7 @@ export function buildTable(scene) {
     const outer = dir * (HALF_D + RIM_W - 0.022);
     const pit = new THREE.Mesh(
       new THREE.BoxGeometry(RHOLE.hx * 2 + 0.01, 0.11, Math.abs(outer - inner)),
-      new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 1, side: THREE.BackSide }),
+      new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide }), // (50차 사용자) 테이블 속은 완전한 암흑
     );
     pit.position.set(rp.x, T - 0.0555, (inner + outer) / 2);
     group.add(pit);
@@ -488,7 +524,7 @@ export function buildTable(scene) {
   const plen = STRIP.cell * STRIP.n;
   const well = new THREE.Mesh(
     new THREE.BoxGeometry(HOLE.hx * 2, 0.11, HOLE.hz * 2),
-    new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1, side: THREE.BackSide }),
+    new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide }), // (50차 사용자) 탄 막대가 뒤집힐 때 보이는 속도 완전한 암흑
   );
   well.position.set(STRIP.x, T - 0.055, STRIP.z);
   group.add(well);
@@ -670,6 +706,7 @@ export function buildTable(scene) {
     showLabels,
     pickRects: [pickRects.dealer, pickRects.player],
     rects,
+    grids,
   };
 }
 

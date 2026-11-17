@@ -27,7 +27,9 @@ export class Led {
   }
 
   /** 상태 전체를 다시 그린다. blink = {side, index} 이면 그 번개만 on 값대로 켜거나 끈다 (hp 와 상관없이) */
-  draw({ round, hp, maxHp, blink = null, on = true }) {
+  draw(args) {
+    this._last = args;
+    const { round, hp, maxHp, blink = null, on = true } = args;
     const c = this.ctx;
     c.fillStyle = '#010302';
     c.fillRect(0, 0, W, H);
@@ -71,7 +73,9 @@ export class Led {
       for (let i = 0; i < maxHp; i++) {
         const lit = blink && blink.side === side && blink.index === i ? on : i < hp[side];
         // (44차 사용자) 꺼진 목숨은 테두리도 남기지 않는다
-        if (lit) this._bolt(side === 'dealer' ? 50 + i * GAP : W - 50 - i * GAP, 250, true);
+        // (50차) 3라운드(목숨 6): 양쪽 끝 2개(마지막 목숨 2개)는 잡음 낀 번개 — 여기부터는 회복이 안 된다는 암시
+        const cx = side === 'dealer' ? 50 + i * GAP : W - 50 - i * GAP;
+        if (lit) maxHp >= 6 && i < 2 ? this._noisyBolt(cx, 250) : this._bolt(cx, 250, true);
       }
     }
     c.shadowBlur = 0;
@@ -123,6 +127,55 @@ export class Led {
     c.fillStyle = lit ? 'rgba(80,255,120,0.55)' : 'rgba(0,0,0,0)';
     c.fill();
     c.stroke();
+  }
+
+  /** (50차) 잡음 낀 번개: 꼭짓점이 매번 조금씩 튀고, 선이 끊기고, 주변에 잡음 점·가로 줄이 깜빡인다 */
+  _noisyBolt(cx, cy) {
+    const c = this.ctx;
+    const s = 4.4;
+    const pts = [[1, -7], [-3, 1], [0, 1], [-1, 7], [3, -1], [0, -1]];
+    const j = () => (Math.random() - 0.5) * 2.2 * s * 0.5;
+    const shift = Math.random() < 0.25 ? (Math.random() - 0.5) * 14 : 0; // 가끔 옆으로 확 밀림
+    const bright = Math.random() < 0.15 ? 0.35 : 0.75 + Math.random() * 0.25;
+    c.save();
+    c.globalAlpha = bright;
+    c.beginPath();
+    pts.forEach(([x, y], k) => {
+      const px = cx + shift + x * s + j();
+      const py = cy + y * s + j();
+      k ? c.lineTo(px, py) : c.moveTo(px, py);
+    });
+    c.closePath();
+    c.fillStyle = 'rgba(80,255,120,0.35)';
+    c.fill();
+    c.setLineDash([6 + Math.random() * 8, 3 + Math.random() * 5]);
+    c.lineWidth = 3.5;
+    c.strokeStyle = BRIGHT;
+    c.shadowBlur = 12;
+    c.stroke();
+    c.setLineDash([]);
+    c.shadowBlur = 0;
+    // 잡음 점
+    c.fillStyle = BRIGHT;
+    for (let k = 0; k < 26; k++) {
+      c.globalAlpha = Math.random() * 0.8;
+      c.fillRect(cx - 22 + Math.random() * 44, cy - 34 + Math.random() * 68, 1.5 + Math.random() * 2.5, 1.5);
+    }
+    // 가로로 찢어진 줄
+    for (let k = 0; k < 2; k++) {
+      if (Math.random() < 0.5) continue;
+      c.globalAlpha = 0.25 + Math.random() * 0.4;
+      c.fillRect(cx - 26, cy - 30 + Math.random() * 60, 52, 2 + Math.random() * 3);
+    }
+    c.restore();
+  }
+  /** (50차) 잡음 번개가 있으면 매 순간 조금씩 다시 그린다 (stage 가 매 프레임 부름, 약 15번/초) */
+  tick(t) {
+    const a = this._last;
+    if (!a || !(a.maxHp >= 6)) return;
+    if (t - (this._tickT || 0) < 0.066) return;
+    this._tickT = t;
+    this.draw(a);
   }
 
   flush() {

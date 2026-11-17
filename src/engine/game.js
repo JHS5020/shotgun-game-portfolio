@@ -9,23 +9,53 @@ import { ITEM_IDS } from './items.js';
 
 export const ROUND_CONFIG = {
   1: { maxHp: 3, minShells: 2, maxShells: 5, revealCounts: true },
-  2: { maxHp: 4, minShells: 4, maxShells: 7, revealCounts: true },
+  // (50차) 2라운드 3~7발, 3·7발은 덜 나옴 (shellWeights)
+  2: { maxHp: 4, minShells: 3, maxShells: 7, revealCounts: true, shellWeights: { 3: 0.45, 7: 0.45 } },
   // 3라운드: 총 개수는 공개, 실탄/공포탄 개수는 비공개
   3: { maxHp: 6, minShells: 5, maxShells: 8, revealCounts: false },
 };
 /**
  * 장전할 때마다 양쪽에 주는 아이템 개수. 탄이 적으면 아이템도 적게 준다.
- * 1·2R: 탄 3발 이하 1개 / 4발 이상 2개.  3R: 5발 2개 / 6발 3개 / 7~8발 4개.
- * 거기에 10% 확률로 +1, 10% 확률로 -1 (최소 1개). 양쪽에 같은 개수.
+ * 1·2R: 탄 3발 이하 1개 / 4발 이상 2개.  3R: 5~6발 3개 / 7~8발 4개 (3R 최소 3개, 50차).
+ * 거기에 10% 확률로 +1, 10% 확률로 -1 (1·2R 최소 1개, 3R 최소 3개). 양쪽에 같은 개수.
  */
 export function itemsForLoad(round, total, rng) {
   let n;
-  if (round === 3) n = total <= 5 ? 2 : total === 6 ? 3 : 4;
+  if (round === 3) n = total <= 6 ? 3 : 4;
   else n = total <= 3 ? 1 : 2;
   const r = rng();
   if (r < 0.1) n += 1;
   else if (r < 0.2) n -= 1;
-  return Math.max(1, n);
+  return Math.max(round === 3 ? 3 : 1, n);
+}
+
+/**
+ * (50차 사용자 규칙) 실탄/공포탄 나누기 — 최대한 비슷하게.
+ *  - 둘 다 최소 1발. 한쪽이 1발이면 다른 쪽은 2발까지 (1:3, 1:4 … 금지).
+ *  - 차이는 최대 3발. 차이 0~1 = 자주, 2 = 가끔, 3 = 드물게.
+ *  예) 4발 = 2:2 / 5발 = 2:3 / 6발 = 3:3, 가끔 2:4 / 7발 = 3:4, 드물게 2:5 / 8발 = 4:4, 가끔 3:5 (2:6 금지)
+ * 돌려주는 값: [{small, big, w}] — small 쪽이 실탄인지 공포탄인지는 반반.
+ */
+const SPLIT_WEIGHT = { 0: 1, 1: 1, 2: 0.4, 3: 0.15 };
+export function shellSplits(total) {
+  const out = [];
+  for (let small = 1; small * 2 <= total; small++) {
+    const big = total - small;
+    const diff = big - small;
+    if (diff > 3) continue;
+    if (small === 1 && big > 2) continue;
+    out.push({ small, big, w: SPLIT_WEIGHT[diff] });
+  }
+  return out;
+}
+function pickWeighted(rng, list) {
+  const sum = list.reduce((a, x) => a + x.w, 0);
+  let r = rng() * sum;
+  for (const x of list) {
+    r -= x.w;
+    if (r < 0) return x;
+  }
+  return list[list.length - 1];
 }
 export const FINAL_ROUND = 3;
 export const MAX_ITEMS = 8;
@@ -404,9 +434,13 @@ export class Game {
   _reload() {
     const cfg = this.config;
     const rng = this.rng;
-    const total = randInt(rng, cfg.minShells, cfg.maxShells);
-    // 실탄/공포탄 각 최소 1발, 나머지 비율은 완전 무작위 (반반 맞추지 않는다)
-    const live = randInt(rng, 1, total - 1);
+    const totals = [];
+    for (let n = cfg.minShells; n <= cfg.maxShells; n++) totals.push({ n, w: (cfg.shellWeights && cfg.shellWeights[n]) || 1 });
+    const total = pickWeighted(rng, totals).n;
+    // (50차) 실탄/공포탄은 최대한 비슷하게 (shellSplits)
+    const sp = pickWeighted(rng, shellSplits(total));
+    const smallIsLive = rng() < 0.5;
+    const live = smallIsLive ? sp.small : sp.big;
     const blank = total - live;
 
     const types = [...Array(live).fill('live'), ...Array(blank).fill('blank')];
