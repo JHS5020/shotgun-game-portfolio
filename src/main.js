@@ -4,6 +4,7 @@ import './style.css';
 import { Game } from './engine/game.js';
 import { decideDealerAction, runDealerAction } from './engine/dealerAi.js';
 import { Stage } from './scene/stage.js';
+import { HALL_TUNE } from './scene/hall.js';
 import { SPEED, PAUSE, cancelAll, getEpoch, animNow } from './scene/anim.js';
 import { Sound, TRACKS } from './audio/sound.js';
 import { SFX } from './audio/sfxVariants.js';
@@ -98,6 +99,12 @@ const hud = new Hud(document.getElementById('hud'), {
     mode = 'idle';
   },
   // (53차 사용자) 테스트: 화장실 / 복도 / 게임 방으로 이동. 화장실·복도에서는 자유 카메라로 둘러본다
+  hallTune: HALL_TUNE,
+  // (55차) 복도 조정: 공간 치수가 바뀌면 지금 시점 그대로 복도를 다시 만든다 (불빛·환하게는 매 프레임 읽으므로 그대로)
+  onHallTune: (key) => {
+    if (!testMode || !stage.hall) return;
+    if (key === 'front' || key === 'right' || key === 'bathR') stage.rebuildHall();
+  },
   onTestGoto: (where) => {
     if (!testMode || mode === 'busy') return;
     stage.testGoto(where, sound);

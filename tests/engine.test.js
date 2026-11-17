@@ -271,6 +271,20 @@ describe('아이템', () => {
     expect(r3.shell).toBe('live');
   });
 
+  it('대포폰: 탄 개수가 그대로면 두 번 써도 같은 정보', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const g = new Game({ seed });
+      setup(g, { shells: ['live', 'blank', 'live', 'blank', 'live', 'blank'], playerItems: ['phone', 'phone', 'phone'] });
+      const a = g.useItem('player', 0).find((e) => e.type === 'reveal');
+      const b = g.useItem('player', 1).find((e) => e.type === 'reveal');
+      expect(b.position).toBe(a.position);
+      expect(b.shell).toBe(a.shell);
+      // 한 발 쏘면(개수가 바뀌면) 새로 뽑는다 — 이전 기억은 쓰지 않음
+      g.shoot('player', 'self');
+      expect(g.phoneMemo.player.count).toBe(6);
+    }
+  });
+
   it('아드레날린: 딜러 아이템을 빼앗아 즉시 사용, 아드레날린/변환기는 못 뺏음', () => {
     const g = new Game({ seed: 1 });
     setup(g, {

@@ -269,9 +269,10 @@ export class Stage {
   _buildRoom() {
     const s = this.scene;
     const floorMat = new THREE.MeshStandardMaterial(withGrit({ map: noiseTexture('#26221f', 30, 256, 6), roughness: 0.95 }, 'wall'));
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 9), floorMat);
+    // (55차 사용자) 예전 바닥(6x9m)이 방 밖 복도 난간 너머까지 튀어나와 흡연자 앞에 "검은 바닥"으로 보였다 → 방 크기에 딱 맞춤
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(1.45 * 2, DOOR_Z + 1.75), floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.z = 0.6;
+    floor.position.z = (DOOR_Z - 1.75) / 2;
     floor.receiveShadow = false; // (52차 사용자) 테이블 밑 바닥에 아이템 그림자가 비쳐 보이던 것 — 그림자는 테이블 위에만
     s.add(floor);
 
@@ -3807,6 +3808,19 @@ export class Stage {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
     if (this.freeCam?.active) this.freeCam.jumpTo({ pos: this.camPos.clone(), look: this.camLook.clone() });
+  }
+  /** (55차) 테스트: 복도 치수를 바꿨을 때 다시 만든다 (문 열린 정도·반짝임 상태는 이어 받음) */
+  rebuildHall() {
+    const old = this.hall;
+    if (!old) return;
+    const doorRot = old.bathDoor.userData.hinge.rotation.y;
+    const shine = old.st.shine;
+    const age = old.st.age;
+    old.dispose();
+    this.hall = buildHall(this.scene, DOOR_Z);
+    this.hall.bathDoor.userData.hinge.rotation.y = doorRot;
+    this.hall.st.shine = shine;
+    this.hall.st.age = age;
   }
   /** (48차) 화장실·복도를 없앤다 (입장이 끝났거나, 테스트 모드·이어하기로 건너뛸 때) */
   dropHall() {

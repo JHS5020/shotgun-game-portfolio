@@ -2830,7 +2830,7 @@ export class Director {
       await st.flow([{ obj: m, keys: [{ pos, quat: qF, scale: 1.5 }] }], 380, ease.out);
       // (37차 사용자) 쓰는 동안 천천히 얼굴 쪽으로 다가오며 조금 들어 올린다 — 떨림 없이, 두 손으로 기계를 잡고 균형을 잡듯
       // 앞뒤·좌우로 느리고 고르게 기운다. 스위치 양옆의 흰 표시등 네 개가 한꺼번에 삑 삑 삑 삑
-      const near = st.viewPointOf(base, 0.21, 0.0, -0.028);
+      const near = st.viewPointOf(base, 0.22, 0.0, -0.006); // (55차 사용자) 화면 가운데 가까이까지 올라와서 작동
       const tq = new THREE.Quaternion();
       const te = new THREE.Euler();
       let wt = 0; // 균형 잡는 움직임의 시간(초) — 다가올 때와 멀어질 때가 끊기지 않게 이어 쓴다

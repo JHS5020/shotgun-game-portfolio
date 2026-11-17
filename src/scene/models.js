@@ -1307,20 +1307,21 @@ function makePhone() {
   // (43차 사용자) 각진 네모가 아니라 옛 폴더폰처럼 둥글게: 바깥 끝은 크게 둥글고, 두께 모서리도 조약돌처럼 굴렸다
   bottom.add(mesh(pebbleSlab(PHONE_W, PHONE_HALF, PHONE_T, 0.0155, 0.006), body, 0, PHONE_HALF / 2, 0));
   // 키패드 판(살짝 들어간 검은 판) + 작은 숫자 키 4x3 + 통화·종료 키
-  bottom.add(mesh(pebbleSlab(PHONE_W * 0.8, PHONE_HALF * 0.6, 0.0012, 0.0095, 0.003), dark, 0, PHONE_HALF * 0.39, PHONE_T / 2 + 0.0002));
+  // (55차 사용자) 버튼이 많이 튀어나와 있었다 → 판·키를 거의 겉면 높이로 낮춤 (판 +0.15mm, 키 윗면 +0.45mm)
+  bottom.add(mesh(pebbleSlab(PHONE_W * 0.8, PHONE_HALF * 0.6, 0.0003, 0.0095, 0.003), dark, 0, PHONE_HALF * 0.39, PHONE_T / 2));
   const keyMat = M(0x5d626a, { roughness: 0.55, emissive: 0x0e2a1c, emissiveIntensity: 0.5 });
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 3; c++) {
-      bottom.add(mesh(roundSlab(0.0095, 0.0055, 0.0012, 0.0018), keyMat, -0.0115 + c * 0.0115, 0.0112 + r * 0.0068, PHONE_T / 2 + 0.0012));
+      bottom.add(mesh(roundSlab(0.0095, 0.0055, 0.0012, 0.0018), keyMat, -0.0115 + c * 0.0115, 0.0112 + r * 0.0068, PHONE_T / 2 - 0.00015));
     }
   }
-  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0018, 0.0018), M(0x2f6b3c, { roughness: 0.5 }), -0.0135, 0.0395, PHONE_T / 2 + 0.0009));
-  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0012, 0.0018), M(0x7a2a24, { roughness: 0.5 }), 0.0135, 0.0395, PHONE_T / 2 + 0.0012));
+  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0012, 0.0018), M(0x2f6b3c, { roughness: 0.5 }), -0.0135, 0.0395, PHONE_T / 2 - 0.00015));
+  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0012, 0.0018), M(0x7a2a24, { roughness: 0.5 }), 0.0135, 0.0395, PHONE_T / 2 - 0.00015));
   // 둥근 방향키
-  bottom.add(mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.002, 20), trim, 0, 0.047, PHONE_T / 2 + 0.001).rotateX(Math.PI / 2));
-  bottom.add(mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.0026, 12), keyMat, 0, 0.047, PHONE_T / 2 + 0.0012).rotateX(Math.PI / 2));
+  bottom.add(mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.0012, 20), trim, 0, 0.047, PHONE_T / 2 - 0.0003).rotateX(Math.PI / 2));
+  bottom.add(mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.0012, 12), keyMat, 0, 0.047, PHONE_T / 2 - 0.0001).rotateX(Math.PI / 2));
   // 아래 끝 마이크 구멍
-  bottom.add(mesh(new THREE.BoxGeometry(0.006, 0.0012, 0.001), dark, 0, 0.0034, PHONE_T / 2 + 0.0004));
+  bottom.add(mesh(new THREE.BoxGeometry(0.006, 0.0012, 0.001), dark, 0, 0.0034, PHONE_T / 2 + 0.0001));
   g.add(bottom);
 
   // 화면 (알 수 없는 패턴이 지지직)
@@ -1495,7 +1496,7 @@ function makePhone() {
   bottom.add(mesh(new THREE.BoxGeometry(0.008, 0.001, 0.0028), dark, 0, 0.0002, 0));
   hinge.add(top);
   g.add(hinge);
-  const CLOSED = Math.PI * 0.985;
+  const CLOSED = Math.PI * 0.996; // (55차 사용자) 더 꼭 닫히게 (버튼을 낮춰서 가능)
   // 옛날 폴더폰처럼 일자로 다 펴지지 않고 넓은 V 자에서 멈춘다 (약 160도)
   const OPEN = 0.33;
   hinge.rotation.x = CLOSED;

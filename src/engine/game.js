@@ -363,8 +363,13 @@ export class Game {
         break;
       case 'phone': {
         // 대포폰: 지금 탄을 뺀 남은 탄 중 무작위 1발의 위치와 종류 (항상 알려 준다)
-        const position = randInt(this.rng, 1, this.shells.length - 1);
+        // (54차 사용자) 탄 개수가 바뀌기 전(아무도 쏘거나 빼지 않았으면)에 또 쓰면 같은 정보 — 같은 차례에 두 번 써도 의미 없다
+        this.phoneMemo ??= {};
+        const memo = this.phoneMemo[side];
+        let position = memo && memo.count === this.shells.length ? this.shells.findIndex((x) => x.id === memo.id) : -1;
+        if (position < 1) position = randInt(this.rng, 1, this.shells.length - 1);
         const shell = this.shells[position];
+        this.phoneMemo[side] = { count: this.shells.length, id: shell.id };
         this.knowledge[side].set(shell.id, shell.type);
         this._emit({ type: 'reveal', side, position, shell: shell.type, by: 'phone' });
         break;
