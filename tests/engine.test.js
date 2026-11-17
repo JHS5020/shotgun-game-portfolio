@@ -500,3 +500,20 @@ describe('이어하기 (snapshot / restore)', () => {
     expect(r.shoot('player', 'opponent').length).toBeGreaterThan(0);
   });
 });
+
+describe('(51차) 딜러 알약', () => {
+  it('딜러는 체력 1칸이면 알약을 쓰지 않는다 (자기 것이든 아드레날린으로 뺏든)', async () => {
+    const { decideDealerAction } = await import('../src/engine/dealerAi.js');
+    for (let seed = 0; seed < 300; seed++) {
+      const g = new Game({ seed });
+      g.round = 1 + (seed % 3);
+      g.debugReload();
+      g.hp.dealer = 1;
+      g.debugSetItems('dealer', ['pill', 'adrenaline', 'pill']);
+      g.debugSetItems('player', ['pill']);
+      g.debugSetTurn('dealer');
+      const a = decideDealerAction(g, () => 0.5);
+      if (a.kind === 'item') expect(['pill', 'adrenaline']).not.toContain(g.items.dealer[a.index]);
+    }
+  });
+});

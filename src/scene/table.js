@@ -422,7 +422,7 @@ export function buildTable(scene) {
   {
     const brass = new THREE.MeshStandardMaterial(withGrit({ color: 0x8f733a, metalness: 0.85, roughness: 0.42 }, 'metal'));
     const pts = [];
-    const STEP = 0.0575;
+    const STEP = 0.135; // (51차 사용자) 너무 많았다 → 절반 아래로 줄임
     for (let x = -HALF_W + 0.03; x <= HALF_W - 0.03 + 1e-6; x += STEP) for (const sz of [-1, 1]) pts.push([x, sz * (HALF_D + RW * 0.24)]);
     for (let z = -HALF_D + 0.03; z <= HALF_D - 0.03 + 1e-6; z += STEP) for (const sx of [-1, 1]) pts.push([sx * (HALF_W + RW * 0.24), z]);
     const tacks = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0034, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), brass, pts.length);

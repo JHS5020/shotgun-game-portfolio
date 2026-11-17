@@ -126,39 +126,20 @@ export class Director {
   drawLed(blink = null, on = true, hp = this.hp) {
     this.stage.table.led.draw({ round: this.round, hp, maxHp: this.maxHp, blink, on });
   }
-  /** (43차 사용자) 목숨이 바뀔 때: 한꺼번에 사라지거나 생기지 않고, 바뀌는 칸이 하나씩 띡 띡 띡 소리에 맞춰 깜빡이며 꺼지거나 켜진다 */
+  /** (51차 사용자) 목숨이 바뀔 때: 깜빡이지 않고 시점이 간 뒤 잠깐 있다가 "띵" 한 번에 바뀐다 (여러 칸도 한꺼번에) */
   async ledChange(side, from, to) {
-    const disp = { ...this.hp, [side]: from };
-    this.drawLed(null, true, disp);
-    await wait(180);
-    const step = to < from ? -1 : 1;
-    for (let v = from; v !== to; v += step) {
-      const index = step < 0 ? v - 1 : v; // 꺼질 칸 / 켜질 칸
-      const end = step > 0; // 마지막 상태 (켜짐 = true)
-      for (let j = 0; j < 3; j++) {
-        this.drawLed({ side, index }, end, disp);
-        this.sound.beep();
-        await wait(120);
-        if (j < 2) {
-          this.drawLed({ side, index }, !end, disp);
-          await wait(120);
-        }
-      }
-      disp[side] = v + step;
-      this.drawLed(null, true, disp);
-      await wait(140);
-    }
+    this.drawLed(null, true, { ...this.hp, [side]: from });
+    await wait(700);
+    this.sound.ding();
     this.drawLed();
+    await wait(700);
   }
-  /** (50차) 꺼진 전광판에 양쪽 목숨이 바깥 끝부터 하나씩 띡 띡 켜진다 */
+  /** (51차 사용자) 라운드 시작: 시점이 전광판에 간 뒤 1초 → "띵" 하고 양쪽 목숨이 한꺼번에 켜짐 → 2초 뒤 시작 */
   async ledFill() {
-    await wait(150);
-    for (let i = 1; i <= this.maxHp; i++) {
-      this.drawLed(null, true, { player: i, dealer: i });
-      this.sound.beep();
-      await wait(130);
-    }
+    await wait(1000);
+    this.sound.ding();
     this.drawLed();
+    await wait(1500); // + peekBoard 의 0.5초 = 2초
   }
   async blinkLed(side, index, times = 4) {
     for (let i = 0; i < times; i++) {
@@ -237,10 +218,13 @@ export class Director {
     // 아이템 보급이 먼저: "딜러"/"나" 칸에서 상자가 올라와 빈 칸에 하나씩
     const gp = e.itemsGiven.player;
     const gd = e.itemsGiven.dealer;
-    if (gp.length || gd.length) {
+    if (gp.length || gd.length || e.itemsLost?.player?.length || e.itemsLost?.dealer?.length) {
       await st.look('base', 550);
       this.sound.whirr();
-      await st.supplyItems(e.itemsGiven, () => this.sound.insert());
+      await st.supplyItems(e.itemsGiven, () => this.sound.insert(), e.itemsLost, async (side) => {
+        if (side !== 'player') return wait(700);
+        await this.say('아쉽군... 이건 가질 수 없어.');
+      });
       await wait(400);
     }
     // 그다음 탄 개수 공개
@@ -282,7 +266,7 @@ export class Director {
         this.sound.shellLoad();
         // (2026-11-15 사용자) 탄 넣는 속도 조금 더 빠르게 (200+90 → 160+60ms) → (27차) 20% 더 빠르게 (128+48ms)
         await animate(
-          128,
+          77, // (51차 사용자) 40% 더 빠르게 (128 → 77ms, 48 → 29ms)
           (k) => {
             const a = Math.sin(k * Math.PI);
             tq.setFromAxisAngle(ax, -a * 0.32);
@@ -291,13 +275,13 @@ export class Director {
           ease.inOut,
         );
         st.gunJolt(0.004);
-        if (i < n - 1) await wait(48);
+        if (i < n - 1) await wait(29);
       }
       st.gloveFollow = held;
     } else {
       for (let i = 0; i < n; i++) {
         this.sound.shellLoad();
-        await wait(208);
+        await wait(125);
       }
     }
     // 마지막 탄을 넣으면 곧바로 총을 내려놓는다 (on_reload)
@@ -661,7 +645,7 @@ export class Director {
       } else {
         s.shot();
         st.fire(true);
-        st.flash('#fff4d0', 350);
+        st.flash('#fff4d0', 220, 0.28); // (51차) 화면 전체가 하얘지는 대신 앞으로 뻗는 섬광(fire)이 주인공
         // 펑 — 딜러가 어둠 속으로 흩어진다
         st.shake(0.03);
         await st.dealerVanish(st.dealerCuffed ? this.cuffMesh.dealer : null);
@@ -857,8 +841,9 @@ export class Director {
       this.hud.caption(`${e.side === 'player' ? '내' : '딜러'} 체력 +${e.amount}`, 'heal');
       await this.peekBoard(() => this.ledChange(e.side, e.hp - e.amount, e.hp));
     } else {
-      this.hud.caption('체력이 이미 가득하다', 'system');
-      await wait(500);
+      // 체력이 가득 → 전광판을 보러 가지 않는다
+      await wait(300);
+      await this.goHome(450);
     }
   }
   async on_healBlocked(e) {
@@ -2836,7 +2821,7 @@ export class Director {
       valve.rotation.y = 0; // 기본 = 세로
       const { setTop } = m.userData;
       st.holdSway(m, { amp: 0.8 });
-      await st.flow([{ obj: m, keys: [{ pos, quat: qF, scale: 1.5 }] }], 380, ease.out);
+      await st.flow([{ obj: m, keys: [{ pos, quat: qF, scale: 1.5 }] }], 250, ease.out);
       // (37차 사용자) 쓰는 동안 천천히 얼굴 쪽으로 다가오며 조금 들어 올린다 — 떨림 없이, 두 손으로 기계를 잡고 균형을 잡듯
       // 앞뒤·좌우로 느리고 고르게 기운다. 스위치 양옆의 흰 표시등 네 개가 한꺼번에 삑 삑 삑 삑
       const near = st.viewPointOf(base, 0.21, 0.0, -0.028);
@@ -2852,9 +2837,10 @@ export class Director {
         m.position.x += Math.sin(wt * 3.9 + 2.9) * 0.011 * u;
         m.position.y += Math.sin(wt * 5.2 + 0.6) * 0.0025 * u;
       };
-      const APP = 1450; // 다가오는 시간
-      const B0 = 380; // 첫 삑
-      const PER = 215; // 삑 주기 (36차 130 → 다시 길게)
+      // (51차 사용자) 다가오고 멀어지는 것 50% 빠르게
+      const APP = 870; // 다가오는 시간 (1450 → 870)
+      const B0 = 220; // 첫 삑
+      const PER = 150; // 삑 주기
       let blips = 0;
       await animate(APP, (k, raw) => {
         const ms = raw * APP;
@@ -2863,7 +2849,7 @@ export class Director {
         lift = k;
         balance(1);
         const bi = Math.floor((ms - B0) / PER);
-        const on = ms >= B0 && bi < 4 && (ms - B0) % PER < 105;
+        const on = ms >= B0 && bi < 4 && (ms - B0) % PER < 75;
         setTop(on);
         if (on && bi >= blips) {
           blips = bi + 1;
@@ -2872,17 +2858,15 @@ export class Director {
       }, ease.inOut);
       setTop(false);
       // 촥 — 다가옴이 끝나면 멀어지면서, 세로로 서 있던 손잡이가 반시계로 한 번에 돌아 가로에서 멈춘다 (막혀 있던 스프링이 튀듯, 살짝 지나쳤다 제자리)
-      s.clack();
-      s.mechClack?.();
+      s.latch(); // (51차 사용자) "쉬익" 대신 쇠 걸쇠가 걸리는 "철컥"
       animate(170, (k) => {
         const a = k < 0.24 ? (k / 0.24) * 1.13 : 1 + 0.13 * Math.cos(((k - 0.24) / 0.76) * Math.PI * 2.5) * (1 - (k - 0.24) / 0.76);
         valve.rotation.y = (Math.PI / 2) * a;
       }, ease.linear).then(() => (valve.rotation.y = Math.PI / 2));
-      this.hud.caption('🔄 약실의 탄이 뒤집혔다', 'system');
       // (41차 사용자) 멀어지는 건 천천히가 아니라 한 번에 "촥" — 손이 아주 빠르게 움직여 그 자리에 딱 멈춘다
       const w0 = wt;
-      await animate(115, (k, raw) => {
-        wt = w0 + raw * 0.115;
+      await animate(80, (k, raw) => {
+        wt = w0 + raw * 0.08;
         m.position.lerpVectors(near, pos, k);
         lift = 1 + 3.2 * k; // (44차 사용자) 멀어지면서 윗면이 천장 쪽으로 더 눕는다 (약 30도)
         balance(1 - raw);
@@ -3013,7 +2997,6 @@ export class Director {
           st.headYaw = YAW * (-0.25 + 1.25 * ease.inOut(kk));
         }, ease.linear);
       }
-      this.hud.caption('🔄 약실의 탄이 뒤집혔다', 'system');
       // 주먹은 천천히 기본 손 모양으로 제자리, 고개도 돌아옴 — 딜러는 찌그러진 기계를 0.8초쯤 내려다보고 아래로 툭 떨어뜨린다
       st.handPose[fist] = null;
       const rest = st.gloveRestPose()[fist];
@@ -3521,20 +3504,24 @@ export class Director {
       // 3) 라이터가 천천히 내려가며 철컥 닫히고 → 문 담배도 빠지며 끝 (곧바로 체력 +1)
       st.spawnBits(tipNow.clone(), { count: 4, color: 0xcfcfcf, size: 0.004, speed: 0.04, life: 1.2, gravity: -0.03 });
       animate(600, (k) => (wob.pull = 1 - k), ease.inOut);
-      await Promise.all([
-        moveTo(lp, { pos: lp.position.clone().add(V(0.02, -0.2, 0.03)) }, 750, ease.inOut),
-        animate(750, (k) => (lw.k = 1 - k), ease.inOut),
-        wait(250).then(() => {
-          s.zippoClose();
-          return animate(110, (k) => (zLid.rotation.z = Z_OPEN * (1 - k)), ease.in);
-        }),
-      ]);
-      lw.k = 0;
-      st.remove(lighter);
-      wob.on = false;
-      const cDown = cig.position.clone().add(V(0, -0.16, 0.05));
-      await Promise.all([moveTo(cig, { pos: cDown }, 320, ease.in), this.goHome(420)]);
-      st.remove(cig);
+      // (51차 사용자) 내리기 시작하면 기다리지 않고 바로 라이프 확인으로 — 내리는 동작은 뒤에서 이어진다
+      (async () => {
+        await Promise.all([
+          moveTo(lp, { pos: lp.position.clone().add(V(0.02, -0.2, 0.03)) }, 750, ease.inOut),
+          animate(750, (k) => (lw.k = 1 - k), ease.inOut),
+          wait(250).then(() => {
+            s.zippoClose();
+            return animate(110, (k) => (zLid.rotation.z = Z_OPEN * (1 - k)), ease.in);
+          }),
+        ]);
+        lw.k = 0;
+        st.remove(lighter);
+        wob.on = false;
+        const cDown = cig.position.clone().add(V(0, -0.16, 0.05));
+        await moveTo(cig, { pos: cDown }, 320, ease.in);
+        st.remove(cig);
+      })();
+      await wait(120);
       this.active = null;
       a.glove = null;
       return;
@@ -3909,12 +3896,19 @@ export class Director {
   }
 
   // ───────── 딜러 생각 중 ─────────
-  async dealerThink(game) {
+  async dealerThink(game, quick = false) {
     const st = this.stage;
     this.home = 'sit';
     // (2026-11-14 사용자 3차) 예전엔 생각하는 척 총(0.65초) → 자기 아이템(0.5초) → 나 순서로 고개를 돌려서,
     // 행동 직전에 딜러가 엉뚱한 곳을 잠깐 보는 것처럼 보였다 → 고개는 돌리지 않고 나를 본 채 잠깐 뜸만 들인다
     void game;
+    if (quick) {
+      // 아이템을 막 쓴 뒤: 시선만 맞추고 곧바로 다음 행동
+      st.look('sit', 350);
+      st.gazeAtPlayer();
+      await wait(200);
+      return;
+    }
     await st.look('sit', 500);
     st.gazeAtPlayer();
     await wait(1100);

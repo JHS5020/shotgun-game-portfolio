@@ -362,11 +362,44 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   plane(farX * 2, LEN + 10, black, farX / 2, 7, midZ, 0, Math.PI / 2);
   const slab = new THREE.MeshStandardMaterial(withGrit({ color: 0x24201f, roughness: 0.9 }, 'wall'));
   const across = [];
+  const railX2 = (x0, x1, y, r, z) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, x1 - x0, 8), metal);
+    m.rotation.z = Math.PI / 2;
+    m.position.set((x0 + x1) / 2, y, z);
+    g.add(m);
+    return m;
+  };
+  const balustersX = (x0, x1, y0, z, gap = 0.16) => {
+    const n = Math.floor((x1 - x0) / gap);
+    const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.008, 0.008, 0.9, 5), metal, n);
+    const mm = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) {
+      mm.makeTranslation(x0 + (i + 0.5) * gap, y0 + 0.57, z);
+      im.setMatrixAt(i, mm);
+    }
+    g.add(im);
+  };
+  const FRONT_D = 1.15; // (51차 사용자) 정면 먼 벽(게임 방 벽)에도 붙은 통로 깊이
   for (const [k, lv] of [[0, 4], [1, 3], [2, 2]]) {
     const y = -k * FL;
-    const len = LEN + 8;
-    const z0 = midZ + 0.4;
+    // (51차) 맞은편 통로가 게임 방 벽을 뚫고 지나가지 않게: 벽(DOOR_Z)에서 시작해 화장실 뒤까지
+    const zA = DOOR_Z;
+    const zB = bathZ + 4;
+    const len = zB - zA;
+    const z0 = (zA + zB) / 2;
     const ex = farX - 1.5; // 맞은편 통로 바깥 끝
+    // (51차 사용자) 정면 먼 벽에도 통로 + 난간: 우리 통로 난간 바깥에서 맞은편 통로까지 ㄷ 자로 이어진다
+    {
+      const fx0 = railX + 0.03;
+      box(ex - fx0, 0.28, FRONT_D, slab, (fx0 + ex) / 2, y - 0.14, DOOR_Z + FRONT_D / 2);
+      const rz = DOOR_Z + FRONT_D;
+      railX2(fx0, ex, y + 1.03, 0.022, rz);
+      railX2(fx0, ex, y + 0.12, 0.014, rz);
+      const np = Math.round((ex - fx0) / 1.5);
+      for (let i = 0; i <= np; i++) box(0.04, 1.04, 0.04, metal, fx0 + (i * (ex - fx0)) / np, y + 0.52, rz);
+      balustersX(fx0, ex, y, rz);
+    }
+    void lv;
     box(farX - ex, 0.28, len, slab, (farX + ex) / 2, y - 0.14, z0);
     rail(ex, y + 1.03, 0.022, len, z0);
     rail(ex, y + 0.12, 0.014, len, z0);
@@ -375,11 +408,29 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     balusters(ex, y, len, z0, 0.16);
     // 우리 층 바로 아래(3·2층)의 우리 쪽 통로 끝도 아래로 살짝 보인다
     if (k > 0) {
-      box(0.6, 0.22, LEN + 2, slab, railX - 0.25, y - 0.11, midZ);
-      rail(railX, y + 1.03, 0.02, LEN + 2);
-      balusters(railX, y, LEN + 2, midZ);
+      const zM = (DOOR_Z + bathZ + 2) / 2;
+      const lenM = bathZ + 2 - DOOR_Z;
+      box(0.6, 0.22, lenM, slab, railX - 0.25, y - 0.11, zM);
+      rail(railX, y + 1.03, 0.02, lenM, zM);
+      balusters(railX, y, lenM, zM);
     }
     across.push(y);
+  }
+  // (51차 사용자) 화장실에서 나와 보면 대각선 끝(오른쪽 맞은편 벽, 게임 방 벽과 만나는 구석)에 문 하나 — 뚫린 출입구, 안은 암흑
+  {
+    const dz = DOOR_Z + 0.75;
+    const dw = 1.0, dh = 2.25;
+    const jamb = new THREE.MeshStandardMaterial(withGrit({ color: 0x3a3230, roughness: 0.85, emissive: 0x120c0c, emissiveIntensity: 1 }, 'wall'));
+    const hole = new THREE.Mesh(new THREE.BoxGeometry(0.9, dh, dw), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    hole.position.set(farX + 0.44, dh / 2, dz);
+    g.add(hole);
+    box(0.14, dh + 0.12, 0.1, jamb, farX - 0.05, (dh + 0.12) / 2, dz - dw / 2 - 0.05);
+    box(0.14, dh + 0.12, 0.1, jamb, farX - 0.05, (dh + 0.12) / 2, dz + dw / 2 + 0.05);
+    box(0.14, 0.12, dw + 0.2, jamb, farX - 0.05, dh + 0.06, dz);
+    // 문 위의 꺼질 듯한 작은 표시등 (출입구가 있다는 것만 알 수 있게)
+    const exitLamp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.26), new THREE.MeshStandardMaterial({ color: 0x220806, emissive: 0xff4a2a, emissiveIntensity: 1.6 }));
+    exitLamp.position.set(farX - 0.04, dh + 0.25, dz);
+    g.add(exitLamp);
   }
   // 철골 트러스: 통로 위에서 먼 벽까지 가로지르는 보 + 사선 버팀
   const trussMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x4a4342, metalness: 0.5, roughness: 0.55, emissive: 0x2a2026, emissiveIntensity: 1 }, 'metal'));
@@ -469,6 +520,11 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     g.add(m);
     sweeps.push({ m, ph: i * 0.37 });
   }
+  // (51차 사용자) 흡연자가 너무 안 보임 → 1층 무대에서 위로 쏘는 불빛이 난간의 그 사람에게도 닿아 번쩍번쩍 보이게
+  const upLight = new THREE.SpotLight(0x4a6cff, 0, 9, 0.32, 0.5, 1.2);
+  upLight.position.set(railX + 1.6, -3.2, DOOR_Z + 1.9);
+  upLight.target.position.set(railX - 0.45, 1.15, DOOR_Z + 1.6);
+  g.add(upLight, upLight.target);
   const blue1 = new THREE.PointLight(0x2a5cff, 0, 16, 1.0);
   blue1.position.set(5.5, -2.2 * FL, DOOR_Z + 2.5);
   const blue2 = new THREE.PointLight(0x3a40ff, 0, 16, 1.0);
@@ -740,8 +796,10 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     glow.position.set(0, 0.13, -0.01);
     arrow.add(glow);
     arrow.userData.mats = [am, glow.material];
-    arrow.position.set(0.12, 1.55, bz0 + 0.18);
-    arrow.rotation.y = 0.45; // 시작 시점 쪽을 본다
+    // (51차 사용자) 종이 수건함 아래에서 문손잡이를 가리킨다 (끝이 오른쪽 = 손잡이 쪽)
+    arrow.position.set(-0.5, 1.02, bz0 + 0.1);
+    arrow.rotation.set(0, 0.35, Math.PI / 2);
+    arrow.scale.setScalar(0.75);
     arrow.renderOrder = 5;
     g.add(arrow);
   }
@@ -770,6 +828,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     blue1.intensity = 30 + flash(0) * 160 * (0.6 + swell * 0.4);
     blue2.intensity = 26 + flash(0.5) * 140 * (0.6 + (1 - swell) * 0.4);
     blue3.intensity = 1.5 + flash(0.25) * 9;
+    upLight.intensity = clean ? 0 : 3 + flash(0) * 55 * (0.7 + swell * 0.3);
     const flick = Math.sin(t * 37) > 0.97 || (Math.sin(t * 0.7) > 0.93 && Math.random() < 0.4);
     tubeMat.emissiveIntensity = flick ? 0.35 : 2.2;
     fluo.intensity = flick ? 1.2 : 7;
@@ -778,11 +837,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     // 문 전체가 살짝 반짝반짝 (은은한 숨 + 가끔 스치는 반짝임)
     // (50차) 다른 불빛에 묻히지 않게: 노란빛, 빠른 주기(약 0.9초), 더 세게 + 화살표 (문 연출 시작 1.2초 뒤부터)
     st.age = (st.age || 0) + dt;
-    const show = st.shine * Math.min(1, Math.max(0, (st.age - 1.2) / 0.6));
+    // (51차 사용자) 처음부터 빛나지 않고 5초쯤 기다렸다가 반짝 + 화살표 등장
+    const show = st.shine * Math.min(1, Math.max(0, (st.age - 5) / 0.6));
     const pulse = 0.5 + 0.5 * Math.sin(t * 7);
     const sh = show * (0.015 + 0.07 * pulse);
     for (const m of shine) m.emissiveIntensity = sh;
-    arrow.position.y = 1.5 + Math.abs(Math.sin(t * 3.5)) * 0.09;
+    arrow.position.x = -0.5 - Math.abs(Math.sin(t * 3.5)) * 0.06; // 손잡이 쪽으로 콕콕
     arrow.userData.mats[0].opacity = show * 0.95;
     arrow.userData.mats[1].opacity = show * (0.35 + 0.35 * pulse);
     if (smoker) smoker.update(t, dt, camPos);

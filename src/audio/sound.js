@@ -844,6 +844,36 @@ export class Sound {
       this._toneAt(t, { type: 'square', freq: 1980, gain: 0.012, attack: 0.002, decay: 0.05 });
     });
   }
+  /** (51차) 임시 일시정지: 배경음과 효과음(오디오 시계)을 멈춘다 */
+  setPaused(on) {
+    if (!this.ctx) return;
+    if (on) {
+      this.ctx.suspend?.();
+      this.bgmEl?.pause();
+    } else {
+      this.ctx.resume?.();
+      if (this.bgmEl?.src) this.bgmEl.play().catch(() => {});
+    }
+  }
+  /** (51차 사용자) 인버터 손잡이가 돌아 걸리는 "철컥": 쇠 걸쇠 두 번(척-컥) + 짧은 쇳소리, 울림 없이 바로 끝 */
+  latch() {
+    this._play((t) => {
+      this._noiseAt(t, { type: 'bandpass', freq: 3200, q: 2.2, gain: 0.32, attack: 0.001, decay: 0.022 });
+      this._toneAt(t, { type: 'square', freq: 210, gain: 0.07, attack: 0.001, decay: 0.03 });
+      this._noiseAt(t + 0.045, { type: 'bandpass', freq: 1900, q: 1.6, gain: 0.42, attack: 0.001, decay: 0.035 });
+      this._toneAt(t + 0.045, { type: 'triangle', freq: 140, gain: 0.12, attack: 0.001, decay: 0.05 });
+      for (const [f, g] of [[2480, 0.03], [3910, 0.018], [5230, 0.01]]) this._toneAt(t + 0.045, { type: 'sine', freq: f, gain: g, attack: 0.001, decay: 0.05 });
+    });
+  }
+  /** (51차 사용자) 전광판 목숨이 켜지거나 꺼질 때 한 번 "띵" — 전자식 맑은 한 음 (길게 울리지 않고 0.5초 안에 사라짐) */
+  ding() {
+    this._play((t) => {
+      this._toneAt(t, { type: 'sine', freq: 1568, gain: 0.11, attack: 0.002, decay: 0.42 });
+      this._toneAt(t, { type: 'sine', freq: 3136, gain: 0.03, attack: 0.002, decay: 0.2 });
+      this._toneAt(t, { type: 'triangle', freq: 784, gain: 0.03, attack: 0.002, decay: 0.3 });
+      this._toneAt(t, { type: 'square', freq: 1568, gain: 0.008, attack: 0.001, decay: 0.03 });
+    });
+  }
   /** 인버터 불빛이 깜빡일 때의 짧은 삐 (hi = 조금 높은 음) */
   blip(hi = 0) {
     this._play((t) => {

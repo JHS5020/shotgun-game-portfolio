@@ -9,7 +9,6 @@ import * as THREE from 'three';
 
 const W = 768;
 const H = 336;
-const FONT = 'bold 100px "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
 const BRIGHT = '#6dff8a';
 const DIM = '#16452150';
 const GLOW = '#3dff60';
@@ -54,17 +53,19 @@ export class Led {
     c.stroke();
 
     // 글자 (속은 어둡게, 테두리는 밝은 초록 선)
-    c.font = FONT;
-    c.textAlign = 'center';
+    // (51차 사용자) 더 가늘고 작은 글씨: 딜러 = 왼쪽 정렬, 나 = 오른쪽 정렬, 라운드 숫자도 작고 얇게 (나중에 바꿀 수 있게 자리만)
     c.textBaseline = 'middle';
-    c.lineWidth = 3.5;
+    c.lineWidth = 2;
     c.strokeStyle = BRIGHT;
-    c.fillStyle = 'rgba(40,160,70,0.28)';
-    c.shadowBlur = 14;
-    for (const [text, x] of [['딜러', 153], ['나', 619], [String(round), 384]]) {
-      c.fillText(text, x, 92);
-      c.strokeText(text, x, 92);
+    c.fillStyle = 'rgba(40,160,70,0.22)';
+    c.shadowBlur = 10;
+    for (const [text, x, align, px] of [['딜러', 34, 'left', 62], ['나', W - 34, 'right', 62], [String(round), 384, 'center', 64]]) {
+      c.font = `300 ${px}px "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
+      c.textAlign = align;
+      c.fillText(text, x, 96);
+      c.strokeText(text, x, 96);
     }
+    c.textAlign = 'center';
 
     // 목숨 번개
     // (43차 사용자) 가운데 정렬이 아니라 양쪽 끝으로 몬다: 딜러 목숨은 왼쪽 끝부터, 내 목숨은 오른쪽 끝부터 (한쪽 최대 6개)

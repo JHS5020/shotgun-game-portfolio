@@ -5,6 +5,7 @@ import { describeEvent } from './text.js';
 
 const TEMPLATE = `
   <div class="corner">
+    <button class="mini pause-btn" data-act="pause-any" title="(임시) 일시정지 — 모든 연출을 멈춤">⏸</button>
     <button class="mini" data-act="speed">1x</button>
     <button class="mini bgm-btn" data-act="bgm" title="배경음악 끄기/켜기">🎵</button>
   </div>
@@ -32,6 +33,7 @@ const TEMPLATE = `
       <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
     </div>
     <button class="mini test-wide" data-act="test-dealer-return" title="딜러가 어둠 속으로 사라졌다가 다시 나타나는 장면">👤 딜러 재등장</button>
+    <button class="mini test-wide" data-act="test-grid-swap" title="라운드가 바뀔 때 아이템 칸 판 네 장이 바뀌는 장면 (끝나면 아이템 다시 채움)">🔁 판 바꾸기 (라운드 전환)</button>
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
 
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
@@ -320,6 +322,9 @@ export class Hud {
       case 'test-reload':
         this.h.onTestReload?.();
         break;
+      case 'test-grid-swap':
+        this.h.onTestGridSwap?.();
+        break;
       case 'test-dealer-return':
         this.h.onTestDealerReturn?.();
         break;
@@ -357,6 +362,21 @@ export class Hud {
         const txt = this._sfxText();
         this.$('.sfx-out').textContent = txt;
         navigator.clipboard?.writeText(txt).catch(() => {});
+        break;
+      }
+      case 'pause-any': {
+        // (51차 사용자) 임시 일시정지: 실제 게임에서도(처음 화장실부터) 멈출 수 있게
+        const on = this.h.onPauseAny?.();
+        el.textContent = on ? '▶' : '⏸';
+        el.classList.toggle('on', !!on);
+        let veil = this.root.querySelector('.pause-veil');
+        if (!veil) {
+          veil = document.createElement('div');
+          veil.className = 'pause-veil';
+          veil.textContent = '일시정지';
+          this.root.appendChild(veil);
+        }
+        veil.classList.toggle('show', !!on);
         break;
       }
       case 'bgm':

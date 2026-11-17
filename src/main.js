@@ -71,6 +71,12 @@ const hud = new Hud(document.getElementById('hud'), {
     if (PAUSE.on) tune.refreshObjs(); // 지금 손에 든 물건도 목록에
     return PAUSE.on;
   },
+  // (51차 사용자) 임시 일시정지 (오른쪽 위 ⏸): 연출 시계 + 화장실·통로 움직임 + 배경음까지 멈춤
+  onPauseAny: () => {
+    PAUSE.on = !PAUSE.on;
+    sound.setPaused?.(PAUSE.on);
+    return PAUSE.on;
+  },
   onTune: (id, v) => tune.set(id, v),
   onTuneObjs: () => tune.refreshObjs(),
   onTuneObjReset: () => tune.objReset(),
@@ -89,6 +95,15 @@ const hud = new Hud(document.getElementById('hud'), {
     await new Promise((r) => setTimeout(r, 500));
     await stage.dealerReturn(1600, sound);
     stage.gazeAtPlayer();
+    mode = 'idle';
+  },
+  // (51차 사용자) 라운드 전환 때 판 네 장 바뀌는 장면을 테스트에서 바로 보기 → 끝나면 아이템 다시 채움
+  onTestGridSwap: async () => {
+    if (!testReady()) return;
+    mode = 'busy';
+    await stage.look('base', 500);
+    await stage.swapGrids();
+    await refillSlots();
     mode = 'idle';
   },
   onRetro: () => (stage.retro = !stage.retro),
@@ -239,12 +254,18 @@ async function playBatch(events) {
   mode = 'idle';
 }
 
+// (51차 사용자) 딜러가 아이템을 하나 쓰고 나면 길게 뜸 들이지 않고 바로 다음 행동
+let dealerChain = false;
 async function runDealer() {
   mode = 'busy';
   const ep = getEpoch();
-  await director.dealerThink(game);
+  const quick = dealerChain;
+  dealerChain = false;
+  await director.dealerThink(game, quick);
   if (getEpoch() !== ep) return;
-  await playBatch(runDealerAction(game, decideDealerAction(game)));
+  const action = decideDealerAction(game);
+  if (action.kind === 'item') dealerChain = true;
+  await playBatch(runDealerAction(game, action));
 }
 
 const myTurn = () => game && game.phase === 'playing' && game.turn === 'player';

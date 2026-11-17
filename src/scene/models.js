@@ -662,8 +662,7 @@ function makeSaw() {
     for (const s of [-1, 1]) {
       blade.add(mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.0004, 8), dark, 0.016, 0.003, s * 0.0009).rotateX(Math.PI / 2));
       for (let i = 0; i < 4; i++) blade.add(mesh(new THREE.BoxGeometry(i === 0 ? 0.008 : 0.004, 0.0011, 0.0002), etch, 0.03 + i * 0.0065 + (i ? 0.003 : 0), 0.0025, s * 0.00082));
-      for (const [x, y, r] of [[0.07, -0.004, 0.0028], [0.083, -0.002, 0.0017], [0.112, -0.004, 0.0022], [0.052, 0.006, 0.0015]])
-        blade.add(mesh(new THREE.CircleGeometry(r, 7), rust, x, y, s * 0.00082).rotateY(s < 0 ? Math.PI : 0));
+      void rust; // (51차 사용자) 녹 얼룩 삭제
     }
     const chip = M(0x3a1410, { roughness: 0.9 });
     for (const [x, y, w, h] of [[-0.022, 0.009, 0.006, 0.003], [-0.041, 0.0095, 0.004, 0.002], [-0.012, -0.009, 0.005, 0.0025], [-0.033, -0.01, 0.003, 0.002]])
@@ -2013,11 +2012,8 @@ export function makeDealer() {
       head.add(hat);
     }
     // 가는 콧수염: 인중에서 양쪽으로 가늘게 뻗어 끝이 살짝 말려 올라간다
-    for (const sx of [-1, 1]) {
-      const pts = [[sx * 0.004, -0.058], [sx * 0.022, -0.061], [sx * 0.04, -0.058], [sx * 0.05, -0.05]].map(([x, y]) => new THREE.Vector3(x, y, surf(x, y) + 0.0014));
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.0019, 5), hairMat);
-      head.add(tube);
-    }
+    // (51차 사용자) 콧수염 삭제
+    void hairMat;
     // 외알 안경 (내 기준 오른쪽 눈): 가는 금테(유리는 그리지 않는다 — 어둠 위에서는 희미한 유리도 눈을 가렸다), 줄은 볼 옆으로 늘어져 깃 쪽으로
     const gold = new THREE.MeshStandardMaterial({ color: 0xb6924a, roughness: 0.3, metalness: 0.9 });
     const ex = 0.078, ey = 0.039;

@@ -457,13 +457,17 @@ export class Game {
     this.turn = 'player';
 
     const given = { player: [], dealer: [] };
+    const lost = { player: [], dealer: [] }; // (51차) 칸이 꽉 차서 못 받은 아이템 (상자에서 보여 주기만 하고 도로 들어감)
     const count = itemsForLoad(this.round, total, rng);
     for (const side of ['player', 'dealer']) {
       for (let k = 0; k < count; k++) {
         // 빈 칸 중 무작위 한 칸에 놓는다 (칸이 다 차면 더 주지 않는다)
         const empties = [];
         for (let i = 0; i < MAX_ITEMS; i++) if (!this.items[side][i]) empties.push(i);
-        if (empties.length === 0) break;
+        if (empties.length === 0) {
+          for (let r = k; r < count; r++) lost[side].push(ITEM_IDS[randInt(rng, 0, ITEM_IDS.length - 1)]);
+          break;
+        }
         const slot = empties[randInt(rng, 0, empties.length - 1)];
         const id = ITEM_IDS[randInt(rng, 0, ITEM_IDS.length - 1)];
         this.items[side][slot] = id;
@@ -477,6 +481,7 @@ export class Game {
       live: cfg.revealCounts ? live : null,
       blank: cfg.revealCounts ? blank : null,
       itemsGiven: given,
+      itemsLost: lost,
     });
     this._emit({ type: 'turn', side: 'player' });
   }
