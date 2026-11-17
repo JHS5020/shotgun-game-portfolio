@@ -74,8 +74,10 @@ function limb(mesh, a, b) {
 function makeSmoker() {
   const g = new THREE.Group();
   // (60차 사용자) 거의 검정 계열 옷
-  const jacket = new THREE.MeshStandardMaterial(withGrit({ color: 0x17181b, roughness: 0.85 }, 'cloth'));
-  const hoodM = new THREE.MeshStandardMaterial(withGrit({ color: 0x1b1c1f, roughness: 0.95 }, 'cloth'));
+  // (61차) 몸통·팔·후드가 한 벌의 후드티 (같은 천)
+  const jacket = new THREE.MeshStandardMaterial(withGrit({ color: 0x1a1b1e, roughness: 0.95 }, 'cloth'));
+  const hoodM = new THREE.MeshStandardMaterial(withGrit({ color: 0x1a1b1e, roughness: 0.95, side: THREE.DoubleSide }, 'cloth'));
+  const hoodIn = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 1, side: THREE.BackSide });
   const jeans = new THREE.MeshStandardMaterial(withGrit({ color: 0x131417, roughness: 0.9 }, 'cloth'));
   const shoe = new THREE.MeshStandardMaterial({ color: 0x0d0d0d, roughness: 0.6 });
   const skin = new THREE.MeshStandardMaterial({ color: 0xc09378, roughness: 0.65 });
@@ -134,12 +136,28 @@ function makeSmoker() {
     band.quaternion.copy(torso.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
     band.scale.set(0.72, 1.18, 1);
     g.add(band);
-    // 목둘레의 후드 깃 (후드는 머리에 씀 — 아래 머리 쪽)
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.03, 10, 22), hoodM);
-    collar.position.copy(b).add(V(-0.01, -0.01, 0));
-    collar.quaternion.copy(torso.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
-    collar.scale.set(1, 1.25, 1);
-    g.add(collar);
+    // (61차 사용자) 후드는 몸통에서 이어져 올라감: 어깨·목 뒤를 감싸는 넉넉한 천(앞쪽 목만 트임) → 머리의 후드와 맞닿음
+    const nb = b.clone().add(V(-0.07, -0.1, 0)); // 등 위쪽 (몸통 속에서 시작)
+    const nt = b.clone().add(V(0.02, 0.15, 0)); // 머리 후드 안쪽까지
+    const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 1, 28, 1, true, Math.PI / 2 + 1.0, Math.PI * 2 - 2.0), hoodM);
+    limb(drape, nb, nt);
+    drape.scale.set(1.0, nb.distanceTo(nt), 1.3);
+    g.add(drape);
+    // 후드 끈 두 가닥 + 끝 쇠붙이, 배의 앞주머니
+    for (const sz of [-1, 1]) {
+      const a0 = b.clone().add(V(0.09, -0.02, sz * 0.035));
+      const a1 = a0.clone().add(V(0.035, -0.17, sz * 0.006));
+      const str = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 1, 6), new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.9 }));
+      limb(str, a0, a1);
+      g.add(str);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.018, 6), new THREE.MeshStandardMaterial({ color: 0x777066, metalness: 0.6, roughness: 0.5 }));
+      limb(tip, a1, a1.clone().add(V(0.004, -0.018, 0)));
+      g.add(tip);
+    }
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.13, 0.22), jacket);
+    pocket.position.copy(a).lerp(b, 0.24).add(V(0.105, 0, 0));
+    pocket.quaternion.copy(torso.quaternion);
+    g.add(pocket);
   }
   // ── 목 + 머리 (사람 얼굴: +x 쪽) ──
   const headBase = neckB.clone().add(V(0.05, 0.06, 0));
@@ -183,16 +201,20 @@ function makeSmoker() {
     const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.004, 0.03), dark);
     mouth.position.set(0.097, -0.05, 0);
     head.add(mouth);
-    // (60차 사용자) 후드를 씀: 얼굴 앞만 뚫린 두꺼운 천 껍질 (+x 가 얼굴, 구의 phi = π 쪽) + 얼굴 둘레 테
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.13, 36, 22, Math.PI + 0.9, Math.PI * 2 - 1.8, 0, Math.PI * 0.8), hoodM);
-    hood.material.side = THREE.DoubleSide;
-    hood.scale.set(1.08, 1.12, 1.0);
-    hood.position.set(-0.012, 0.0, 0);
+    // (61차 사용자) 머리에 딱 붙지 않는 넉넉하고 큰 후드: 머리보다 한참 큰 천 껍질(뒤로 늘어지며 처짐), 얼굴 앞만 크게 트임, 안쪽은 그늘
+    const hood = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.145, 40, 24, Math.PI + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.86), hoodM);
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.138, 40, 24, Math.PI + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.86), hoodIn);
+    hood.add(shell, inner);
+    hood.scale.set(1.18, 1.12, 1.06);
+    hood.position.set(-0.04, 0.018, 0);
+    hood.rotation.z = 0.12; // 뒤쪽이 아래로 처짐
     head.add(hood);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 8, 26, Math.PI * 1.45), hoodM);
-    rim.rotation.set(0, Math.PI / 2, Math.PI * 0.275 + Math.PI / 2);
-    rim.position.set(0.07, -0.005, 0);
-    rim.scale.set(1.05, 1.18, 1);
+    // 얼굴 둘레의 두툼한 테두리 (천이 접혀 겹친 단)
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.011, 10, 30, Math.PI * 1.5), hoodM);
+    rim.rotation.set(0, Math.PI / 2, Math.PI * 1.25);
+    rim.position.set(0.06, 0.006, 0);
+    rim.scale.set(1.08, 1.2, 1);
     head.add(rim);
   }
   head.rotation.z = -0.22; // 고개를 살짝 숙여 아래 어둠을 본다
@@ -236,10 +258,14 @@ function makeSmoker() {
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.07, 8), new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.8 }));
   stick.rotation.z = Math.PI / 2;
   stick.position.x = 0.035;
-  const emberMat = new THREE.MeshStandardMaterial({ color: 0x331000, emissive: 0xff5a14, emissiveIntensity: 2 });
-  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 8, 6), emberMat);
+  const emberMat = new THREE.MeshStandardMaterial({ color: 0x331000, emissive: 0xff6a20, emissiveIntensity: 4 });
+  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 10, 8), emberMat);
   ember.position.x = 0.071;
-  cig.add(stick, ember);
+  // (61차 사용자) 담뱃불을 더 밝게 — 불씨 둘레에 은은한 주황 빛 번짐
+  const emberGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xff7a30, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+  emberGlow.scale.setScalar(0.05);
+  emberGlow.position.x = 0.071;
+  cig.add(stick, ember, emberGlow);
   g.add(cig);
   const R = {
     shoulder: shR,
@@ -251,18 +277,19 @@ function makeSmoker() {
   // 연기
   const dot = softDot();
   const puffs = [];
-  for (let i = 0; i < 14; i++) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: 0x8a8f99, transparent: true, opacity: 0, depthWrite: false }));
+  for (let i = 0; i < 30; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: 0xc4c8cf, transparent: true, opacity: 0, depthWrite: false }));
     sp.visible = false;
     g.add(sp);
     puffs.push({ sp, life: 0, vel: V(0, 0, 0) });
   }
   let nextPuff = 0;
-  const spawn = (at, vel, size) => {
+  const spawn = (at, vel, size, alpha = 0.35) => {
     const p = puffs.find((q) => q.life <= 0);
     if (!p) return;
     p.life = 2.6;
     p.size = size;
+    p.alpha = alpha;
     p.vel.copy(vel);
     p.sp.position.copy(at);
     p.sp.visible = true;
@@ -286,7 +313,9 @@ function makeSmoker() {
     cig.position.copy(hand).add(V(0.03, 0.012, 0.012));
     cig.rotation.set(0, -0.5 - u * 0.6, 0.15 + u * 0.4);
     const draw = T >= 1.9 && T < 3.1 ? Math.sin(((T - 1.9) / 1.2) * Math.PI) : 0;
-    emberMat.emissiveIntensity = 1.6 + draw * 5 + Math.sin(t * 7) * 0.2;
+    emberMat.emissiveIntensity = 4 + draw * 9 + Math.sin(t * 7) * 0.4;
+    emberGlow.material.opacity = 0.45 + draw * 0.5 + Math.sin(t * 7) * 0.05;
+    emberGlow.scale.setScalar(0.045 + draw * 0.035);
     head.rotation.z = -0.22 + u * 0.14;
     // 끝에서 피어오르는 가는 연기
     nextPuff -= dt;
@@ -298,7 +327,7 @@ function makeSmoker() {
     }
     // 내쉬기
     if (T > 4.1 && T < 5.0 && Math.floor(T * 12) !== Math.floor((T - dt) * 12)) {
-      spawn(head.position.clone().add(V(0.14, -0.05, 0)), V(0.16 + rnd() * 0.05, 0.05, (rnd() - 0.5) * 0.06), 0.06);
+      spawn(head.position.clone().add(V(0.14, -0.05, 0)), V(0.2 + rnd() * 0.06, 0.06, (rnd() - 0.5) * 0.08), 0.08, 0.7); // (61차) 내뿜는 연기 진하게
     }
     for (const p of puffs) {
       if (p.life <= 0) continue;
@@ -308,7 +337,7 @@ function makeSmoker() {
       p.vel.y += dt * 0.02;
       const age = 2.6 - p.life;
       p.sp.scale.setScalar(p.size * (1 + age * 1.6));
-      p.sp.material.opacity = Math.max(0, Math.min(1, age * 4) * (p.life / 2.6) * 0.35);
+      p.sp.material.opacity = Math.max(0, Math.min(1, age * 4) * (p.life / 2.6) * p.alpha);
       if (p.life <= 0) p.sp.visible = false;
     }
     // 지나가는 사람을 힐끗 본다 (가까울 때만, 고개만 조금)
@@ -712,7 +741,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   };
   // (57차 사용자) 흰 빛이 동그랗게 딱 떨어져 볼품없음 → 가장자리를 완전히 흐리게(penumbra 1), 멀어질수록 빨리 약해지게(decay 2), 세기 낮춤
   // (58차 사용자) 흡연자 위 갓등은 예전처럼 밝게 — 이곳은 밝아야 함 (가장자리만 조금 부드럽게)
-  const keyNear = new THREE.SpotLight(0xdfe6ff, 22, 7, 0.95, 0.75, 1.4);
+  const keyNear = new THREE.SpotLight(0xdfe6ff, 11, 7, 0.95, 0.75, 1.4); // (61차 사용자) 너무 밝아 분위기가 안 삶 → 절반
   keyNear.position.set(0.25, CY - 0.1, DOOR_Z + 1.75);
   keyNear.target.position.set(0.45, 0, DOOR_Z + 1.55);
   keyNear.castShadow = true;
@@ -728,14 +757,14 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   const hiLights = [];
   {
     const x = colX - 1.4, z = FZ + 3.0;
-    const L = new THREE.SpotLight(0xd6defa, 9, 0, 1.0, 1, 2);
+    const L = new THREE.SpotLight(0xd6defa, 4.5, 0, 1.0, 1, 2);
     L.position.set(x, CE - 0.25, z);
     L.target.position.set(x + 0.2, -FL, z);
     g.add(L, L.target);
     fixture(x, CE - 0.18, z);
     hiLights.push(L);
   }
-  const moon = new THREE.DirectionalLight(0xc8d2ff, 0.12);
+  const moon = new THREE.DirectionalLight(0xc8d2ff, 0.06);
   moon.position.set(railX + 3, CE + 4, FZ - 2);
   moon.target.position.set(railX + 1, -FL, midZ);
   g.add(moon, moon.target);
@@ -1217,7 +1246,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     blue4.intensity = (3 + flash(0.75) * 150 * (0.6 + swell * 0.4)) * G;
     // 흰 작업등: 거의 그대로, 가까운 갓등은 가끔 지직
     const kf = Math.sin(t * 23) > 0.985 || (Math.sin(t * 0.41) > 0.96 && Math.random() < 0.3);
-    keyNear.intensity = kf ? 4 : 22;
+    keyNear.intensity = kf ? 2 : 11;
     for (const db of doorBulbs) {
       const f = Math.sin(t * 17 + db.ph * 7) > 0.992 ? 0.3 : 1;
       db.wash.material.opacity = db.base[0] * f;
