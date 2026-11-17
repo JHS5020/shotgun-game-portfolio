@@ -360,11 +360,13 @@ describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
     expect(itemsForLoad(2, 7, mid)).toBe(3);
     expect(itemsForLoad(1, 5, mid)).toBe(2);
     expect(itemsForLoad(2, 6, mid)).toBe(2);
-    expect(itemsForLoad(3, 5, mid)).toBe(3);
-    expect(itemsForLoad(3, 5, () => 0.15)).toBe(3); // 3R 최소 3개
-    expect(itemsForLoad(3, 6, mid)).toBe(3);
-    expect(itemsForLoad(3, 8, mid)).toBe(4);
-    expect(itemsForLoad(3, 8, () => 0.05)).toBe(5);
+    expect(itemsForLoad(3, 5, mid)).toBe(4);
+    expect(itemsForLoad(3, 5, () => 0.15)).toBe(3);
+    expect(itemsForLoad(3, 7, () => 0.05)).toBe(5);
+    expect(itemsForLoad(3, 6, mid)).toBe(4);
+    expect(itemsForLoad(3, 8, mid)).toBe(5);
+    expect(itemsForLoad(3, 8, () => 0.05)).toBe(5); // 8발은 ±1 없음
+    expect(itemsForLoad(3, 8, () => 0.15)).toBe(5);
     expect(itemsForLoad(1, 2, () => 0.15)).toBe(1); // 최소 1개
   });
   it('보급 아이템은 빈 칸 중 무작위 칸에 놓인다', () => {

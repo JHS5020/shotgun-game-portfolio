@@ -423,6 +423,8 @@ export class Sound {
     return SHOT_STYLES[0];
   }
   shot() {
+    // (60차 사용자) 총소리는 하나만 — 내가 맞을 때 들리던 그 소리(합성 묵직한 산탄총)를 모든 발사에
+    if (this.ctx) return this._play((t) => synthShot(this, t, 'heavy'));
     if (this._shotFile(this._shotOpts())) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09 });

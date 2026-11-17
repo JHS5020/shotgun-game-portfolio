@@ -73,11 +73,11 @@ function limb(mesh, a, b) {
  */
 function makeSmoker() {
   const g = new THREE.Group();
-  const jacket = new THREE.MeshStandardMaterial(withGrit({ color: 0x2b2f36, roughness: 0.85 }, 'cloth'));
-  const hoodM = new THREE.MeshStandardMaterial(withGrit({ color: 0x45484f, roughness: 0.95 }, 'cloth'));
-  const jeans = new THREE.MeshStandardMaterial(withGrit({ color: 0x2c3850, roughness: 0.9 }, 'cloth'));
-  const shoe = new THREE.MeshStandardMaterial({ color: 0x181818, roughness: 0.6 });
-  const sole = new THREE.MeshStandardMaterial({ color: 0xb8b4aa, roughness: 0.8 });
+  // (60차 사용자) 거의 검정 계열 옷
+  const jacket = new THREE.MeshStandardMaterial(withGrit({ color: 0x17181b, roughness: 0.85 }, 'cloth'));
+  const hoodM = new THREE.MeshStandardMaterial(withGrit({ color: 0x1b1c1f, roughness: 0.95 }, 'cloth'));
+  const jeans = new THREE.MeshStandardMaterial(withGrit({ color: 0x131417, roughness: 0.9 }, 'cloth'));
+  const shoe = new THREE.MeshStandardMaterial({ color: 0x0d0d0d, roughness: 0.6 });
   const skin = new THREE.MeshStandardMaterial({ color: 0xc09378, roughness: 0.65 });
   const hairM = new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.9 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x1a1210, roughness: 0.6 });
@@ -104,13 +104,19 @@ function makeSmoker() {
     const s = new THREE.Group();
     const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.16, 6, 12), shoe);
     up.rotation.z = Math.PI / 2;
-    up.position.y = 0.04;
-    const so = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.022, 0.095), sole);
-    so.position.y = 0.011;
-    s.add(up, so);
+    up.scale.set(1, 1, 1.05);
+    up.position.y = 0.042; // (60차 사용자) 밑의 흰 판 삭제 — 신발만
+    s.add(up);
     s.position.set(foot.x + 0.06, 0, foot.z);
     s.rotation.y = sd * 0.15;
     g.add(s);
+  }
+  // (60차 사용자) 엉덩이: 두 다리와 몸통을 확실히 잇는 골반 덩어리
+  {
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.1, 22, 16), jeans);
+    pelvis.position.copy(hip).add(V(-0.01, -0.025, 0));
+    pelvis.scale.set(1.15, 1.0, 1.85);
+    g.add(pelvis);
   }
   // ── 몸통: 회전체(허리 → 가슴 → 어깨 → 목) ──
   {
@@ -128,11 +134,12 @@ function makeSmoker() {
     band.quaternion.copy(torso.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
     band.scale.set(0.72, 1.18, 1);
     g.add(band);
-    // 목 뒤로 젖혀 둔 후드 (뭉친 천)
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), hoodM);
-    hood.scale.set(0.7, 0.75, 1.35);
-    hood.position.copy(b).add(V(-0.09, -0.03, 0));
-    g.add(hood);
+    // 목둘레의 후드 깃 (후드는 머리에 씀 — 아래 머리 쪽)
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.03, 10, 22), hoodM);
+    collar.position.copy(b).add(V(-0.01, -0.01, 0));
+    collar.quaternion.copy(torso.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
+    collar.scale.set(1, 1.25, 1);
+    g.add(collar);
   }
   // ── 목 + 머리 (사람 얼굴: +x 쪽) ──
   const headBase = neckB.clone().add(V(0.05, 0.06, 0));
@@ -176,6 +183,17 @@ function makeSmoker() {
     const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.004, 0.03), dark);
     mouth.position.set(0.097, -0.05, 0);
     head.add(mouth);
+    // (60차 사용자) 후드를 씀: 얼굴 앞만 뚫린 두꺼운 천 껍질 (+x 가 얼굴, 구의 phi = π 쪽) + 얼굴 둘레 테
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.13, 36, 22, Math.PI + 0.9, Math.PI * 2 - 1.8, 0, Math.PI * 0.8), hoodM);
+    hood.material.side = THREE.DoubleSide;
+    hood.scale.set(1.08, 1.12, 1.0);
+    hood.position.set(-0.012, 0.0, 0);
+    head.add(hood);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 8, 26, Math.PI * 1.45), hoodM);
+    rim.rotation.set(0, Math.PI / 2, Math.PI * 0.275 + Math.PI / 2);
+    rim.position.set(0.07, -0.005, 0);
+    rim.scale.set(1.05, 1.18, 1);
+    head.add(rim);
   }
   head.rotation.z = -0.22; // 고개를 살짝 숙여 아래 어둠을 본다
   g.add(head);
@@ -1164,7 +1182,17 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     doorZ: DOOR_Z,
   };
   const st = { shine: 1 };
+  // (60차 사용자) 게임 방 문을 차는 순간부터 복도의 모든 조명(클럽 푸른빛·달빛·작업등)이 게임 방까지 비추던 것 → 0.35초 만에 끔
+  // 고정 조명은 매 프레임 처음 세기로 되돌린 뒤(아래 update 끝에서) 줄이므로 겹쳐서 계속 줄지 않는다
+  const hallLights = [];
+  g.traverse((o) => {
+    if (o.isLight) {
+      o.userData.i0 = o.intensity;
+      hallLights.push(o);
+    }
+  });
   const update = (t, dt, camPos) => {
+    for (const L of hallLights) L.intensity = L.userData.i0;
     const beat = t * (124 / 60);
     const flash = (ph) => Math.exp(-(((beat + ph) % 1) * 7));
     const swell = 0.5 + 0.5 * Math.sin(t * 0.9);
@@ -1223,6 +1251,10 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     arrow.userData.mats[0].opacity = show * 0.95;
     arrow.userData.mats[1].opacity = show * (0.35 + 0.35 * pulse);
     if (smoker) smoker.update(t, dt, camPos);
+    if (st.roomMode) {
+      st.roomK = Math.min(1, (st.roomK || 0) + dt / 0.35);
+      for (const L of hallLights) L.intensity *= 1 - st.roomK;
+    }
   };
   // (57차 사용자) 게임 방에 들어간 뒤 복도를 지울 때 렉 → 장면에서는 바로 빼고, 모양·재질·그림 정리는 한 번에 조금씩 (프레임마다 나눠서)
   const dispose = () => {

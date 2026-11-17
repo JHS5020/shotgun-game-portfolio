@@ -2736,7 +2736,7 @@ export class Director {
       ]);
       // 입으로 들어 올리며 기울이고, 고개는 같이 젖혀진다 — 하나의 곡선 (중간에 멈추지 않는다)
       // (28차 사용자) 턱이 아니라 입에서 마시게: 예전보다 6cm 위
-      const mouth = st.headPos().add(V(0.02, -0.09, 0.25));
+      const mouth = st.headPos().add(V(0.02, -0.04, 0.25)); // (60차 사용자) 입 위치에 맞게 5cm 더 위
       st.gazeOn = false;
       const hq0 = d.head.rotation.x;
       const tilt = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -1.75).multiply(flip);
@@ -3741,11 +3741,12 @@ export class Director {
       // (52차 사용자) 빼앗은 것도 내 아이템과 똑같이: 암흑시야(가슴)로 먼저 가져온 뒤 그 아이템 연출 (방향도 내 쪽으로 맞음)
       const m = st.takeSlotItem('dealer', e.slot, e.item);
       st.gazeAt(m.position);
-      // (53차 사용자) 빼앗아 오는 순간 아드레날린 효과(배경음 선명·화면 테두리)는 끝
-      this.sound.setMood('normal');
-      st.vignette(null);
       if (e.item === 'cuffs' && m.userData.setFold) animate(300, (k) => m.userData.setFold(1 - k), ease.inOut);
       await this._playerFetch(m, e.item, true);
+      // (60차 사용자) 아드레날린 효과(배경음 선명·화면 테두리)는 빼앗아 가져온 뒤에도 잠깐 더 이어지다 꺼진다
+      await wait(700);
+      this.sound.setMood('normal');
+      st.vignette(null);
       this.active = { side: 'player', item: e.item, mesh: m, stolen: true };
       st.gazeAtPlayer();
     } else {

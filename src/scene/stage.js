@@ -4071,6 +4071,7 @@ export class Stage {
         // 차는 순간: 몸이 앞으로 확 실렸다가 돌아온다
         const kk = (raw - KICK + 0.05) / 0.12;
         this.bob.z = kk > 0 && kk < 1 ? -Math.sin(kk * Math.PI) * 0.12 : 0;
+        if (!kicked && raw >= KICK && this.hall) this.hall.st.roomMode = true; // (60차) 문을 차는 순간부터 복도 조명은 게임 방을 비추지 않게
         if (!kicked && raw >= KICK) {
           kicked = true;
           sound.doorKick();

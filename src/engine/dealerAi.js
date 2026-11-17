@@ -196,7 +196,8 @@ export function decideDealerAction(game, rng = Math.random) {
     () => (p > 0 && p < 1 ? tryItem('magnifier') : null),
     () => (p === 0 ? tryItem('inverter') : null),
     () => (p > 0.3 && p < 0.7 && atLeast2 ? tryItem('beer') : null),
-    () => (n >= 3 && rng() < 0.3 ? tryItem('phone') : null),
+    // (60차 사용자) 탄 개수가 그대로면(지난번 대포폰 뒤로 아무도 쏘거나 빼지 않았으면) 대포폰을 또 쓰지 않는다 — 같은 정보뿐
+    () => (n >= 3 && !(game.phoneMemo?.dealer && game.phoneMemo.dealer.count === game.shells.length) && rng() < 0.3 ? tryItem('phone') : null),
     () => (p >= 0.5 && atLeast2 ? tryItem('cuffs') : null),
     () => (p >= 0.67 ? tryItem('saw') : null),
   ];
