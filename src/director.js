@@ -2871,8 +2871,8 @@ export class Director {
       }, ease.linear).then(() => (valve.rotation.y = Math.PI / 2));
       // (41차 사용자) 멀어지는 건 천천히가 아니라 한 번에 "촥" — 손이 아주 빠르게 움직여 그 자리에 딱 멈춘다
       const w0 = wt;
-      await animate(80, (k, raw) => {
-        wt = w0 + raw * 0.08;
+      await animate(104, (k, raw) => { // (53차 사용자) 멀어지는 속도 30% 느리게 (80 → 104ms)
+        wt = w0 + raw * 0.104;
         m.position.lerpVectors(near, pos, k);
         lift = 1 + 3.2 * k; // (44차 사용자) 멀어지면서 윗면이 천장 쪽으로 더 눕는다 (약 30도)
         balance(1 - raw);

@@ -367,63 +367,78 @@ function makeMagnifier() {
   }
   g.add(mesh(new THREE.CylinderGeometry(0.0098, 0.0094, 0.0045, 12), brass, 0, -0.0648, 0));
   g.add(mesh(new THREE.SphereGeometry(0.0042, 10, 6), brassDk, 0, -0.068, 0));
-  const lower = mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 18, Math.PI), brass, 0, cy, 0);
-  lower.rotation.z = Math.PI;
-  const lowerGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 20, Math.PI, Math.PI), glassMat);
+  // (54차 사용자) 정확히 가로로 반이 아니라: 왼쪽(-x)이 덜 깨져 더 높이 남는다 — 남는 테·유리는 각도 π-BA ~ 2π
+  const BA = 0.42;
+  const lower = mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 22, Math.PI + BA), brass, 0, cy, 0);
+  lower.rotation.z = Math.PI - BA;
+  const lowerGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 24, Math.PI - BA, Math.PI + BA), glassMat);
   lowerGlass.position.y = cy;
   g.add(lower, lowerGlass);
-  // 테 안쪽의 어두운 턱 (유리를 무는 홈) — 아래 반쪽
-  const lowerIn = mesh(new THREE.TorusGeometry(0.0302, 0.0013, 5, 18, Math.PI), brassDk, 0, cy, 0);
-  lowerIn.rotation.z = Math.PI;
+  // 테 안쪽의 어두운 턱 (유리를 무는 홈)
+  const lowerIn = mesh(new THREE.TorusGeometry(0.0302, 0.0013, 5, 22, Math.PI + BA), brassDk, 0, cy, 0);
+  lowerIn.rotation.z = Math.PI - BA;
   g.add(lowerIn);
 
   const upper = new THREE.Group();
-  upper.add(mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 18, Math.PI), brass, 0, cy, 0));
-  const upperGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 20, 0, Math.PI), glassMat);
+  upper.add(mesh(new THREE.TorusGeometry(0.034, 0.0045, 8, 16, Math.PI - BA), brass, 0, cy, 0));
+  const upperGlass = new THREE.Mesh(new THREE.CircleGeometry(0.034, 18, 0, Math.PI - BA), glassMat);
   upperGlass.position.y = cy;
   upper.add(upperGlass);
-  upper.add(mesh(new THREE.TorusGeometry(0.0302, 0.0013, 5, 18, Math.PI), brassDk, 0, cy, 0));
+  upper.add(mesh(new THREE.TorusGeometry(0.0302, 0.0013, 5, 16, Math.PI - BA), brassDk, 0, cy, 0));
   g.add(upper);
 
-  // 깨진 뒤 드러나는 유리 (53차 사용자: 고르게 뾰족뾰족한 것 → 불규칙하게 깨진 모양)
-  // 렌즈 지름을 따라 남은 유리 조각의 윗변이 제멋대로 — 크고 뾰족한 이빨, 잘게 부서진 톱니, 움푹 빠진 곳이 섞인다.
-  // 두 겹(살짝 다른 모양)으로 겹쳐 두께가 있어 보이게, 남은 아래 유리에는 금이 방사형으로 뻗는다
+  // 깨진 뒤 남는 유리: 아래 둘레를 따라 돌다가, 왼쪽 위(높게 남은 곳)에서 오른쪽 끝까지 제멋대로 깨진 선으로 돌아온다.
+  // 깨진 선은 비스듬한 현을 따라가되 살짝 휘고(활 모양), 왼쪽일수록 더 높이 솟고, 큰 이빨·잔 톱니·움푹 빠진 곳이 섞인다.
   const spikes = new THREE.Group();
   const shardMat = glassMat.clone();
-  shardMat.opacity = 0.38;
-  const R0 = 0.0325;
-  const jagged = (seedAmp, z) => {
+  shardMat.opacity = 0.32;
+  const RG = 0.0335;
+  const Lp = new THREE.Vector2(Math.cos(Math.PI - BA) * RG, Math.sin(Math.PI - BA) * RG);
+  const Rp = new THREE.Vector2(RG, 0);
+  const chord = Rp.clone().sub(Lp).normalize();
+  const nUp = new THREE.Vector2(-chord.y, chord.x);
+  if (nUp.y < 0) nUp.negate();
+  const brokenGlass = (amp, z, opacity) => {
     const sh = new THREE.Shape();
-    sh.moveTo(-R0, -0.0004);
-    let x = -R0 + 0.002;
-    let up = false;
-    while (x < R0 - 0.002) {
-      const lim = Math.sqrt(Math.max(0, R0 * R0 - x * x)) * 0.92;
-      const big = Math.random() < 0.22; // 가끔 크게 솟은 이빨
-      const h = up ? Math.min(lim, (big ? 0.012 + Math.random() * 0.014 : 0.002 + Math.random() * 0.006) * seedAmp) : Math.random() * 0.0025;
-      sh.lineTo(x, h);
-      x += big ? 0.0025 + Math.random() * 0.003 : 0.0012 + Math.random() * 0.0045;
-      up = !up || Math.random() < 0.25;
+    sh.moveTo(Rp.x, Rp.y);
+    for (let a = Math.PI * 2; a >= Math.PI - BA; a -= 0.12) sh.lineTo(Math.cos(a) * RG, Math.sin(a) * RG);
+    sh.lineTo(Lp.x, Lp.y);
+    let t = 0.02;
+    const edge = [];
+    while (t < 0.98) {
+      const base = Lp.clone().lerp(Rp, t).addScaledVector(nUp, Math.sin(Math.PI * t) * 0.0024 * amp); // 살짝 휜 활 모양
+      const left = 1 - t; // 왼쪽일수록 높다
+      let h;
+      const r = Math.random();
+      if (r < 0.18) h = (0.006 + Math.random() * 0.01) * (0.4 + left) * amp; // 큰 이빨
+      else if (r < 0.32) h = -(0.001 + Math.random() * 0.003); // 움푹 빠진 곳
+      else h = (Math.random() * 0.004 + left * 0.003) * amp; // 잔 톱니
+      const pt = base.addScaledVector(nUp, h);
+      if (pt.length() > RG * 0.97) pt.multiplyScalar((RG * 0.97) / pt.length());
+      sh.lineTo(pt.x, pt.y);
+      edge.push(pt.clone());
+      t += 0.025 + Math.random() * 0.06;
     }
-    sh.lineTo(R0, -0.0004);
-    sh.lineTo(-R0, -0.0004);
-    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), shardMat);
+    sh.lineTo(Rp.x, Rp.y);
+    const mat = shardMat.clone();
+    mat.opacity = opacity;
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), mat);
     m.position.set(0, cy, z);
-    // 깨진 가장자리가 빛을 받아 하얗게 보이는 선
-    const edge = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(sh.getPoints().filter((p) => p.y > -0.0003)),
-      new THREE.LineBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.55 }),
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([Lp, ...edge, Rp].map((p) => new THREE.Vector3(p.x, p.y, 0))),
+      new THREE.LineBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.5 }),
     );
-    edge.position.copy(m.position);
-    spikes.add(m, edge);
+    line.position.copy(m.position);
+    spikes.add(m, line);
   };
-  jagged(1, 0.0006);
-  jagged(0.75, -0.0006);
-  // 남은 아래 유리에 뻗은 금 (지름 위의 깨진 점에서 테 쪽으로 구불구불)
-  const crackMat = new THREE.LineBasicMaterial({ color: 0xf0f8ff, transparent: true, opacity: 0.4 });
-  for (let k = 0; k < 6; k++) {
-    let px = (Math.random() - 0.5) * 0.05;
-    let py = 0;
+  brokenGlass(1, 0.0005, 0.2);
+  brokenGlass(0.8, -0.0005, 0.14);
+  // 남은 유리에 뻗은 금 (깨진 선 위의 점에서 테 쪽으로 구불구불)
+  const crackMat = new THREE.LineBasicMaterial({ color: 0xf0f8ff, transparent: true, opacity: 0.38 });
+  for (let k = 0; k < 7; k++) {
+    const st = Lp.clone().lerp(Rp, Math.random());
+    let px = st.x;
+    let py = st.y;
     const a0 = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
     const pts = [new THREE.Vector3(px, py, 0)];
     const n = 3 + Math.floor(Math.random() * 4);
@@ -439,6 +454,18 @@ function makeMagnifier() {
     ln.position.set(0, cy, 0.0002);
     spikes.add(ln);
   }
+  // 테가 끊긴 양 끝: 자로 잘린 듯 끝나지 않고, 조금 더 이어진 테 토막이 살짝 휘어 바깥으로 들려 있다
+  const bent = (a0, len, bendX, bendZ) => {
+    const piv = new THREE.Group();
+    piv.position.set(Math.cos(a0) * 0.034, cy + Math.sin(a0) * 0.034, 0);
+    const tor = mesh(new THREE.TorusGeometry(0.034, 0.0041, 7, 4, Math.abs(len)), brass, -Math.cos(a0) * 0.034, -Math.sin(a0) * 0.034, 0);
+    tor.rotation.z = len > 0 ? a0 : a0 + len;
+    piv.add(tor);
+    piv.rotation.set(bendX, 0, bendZ);
+    spikes.add(piv);
+  };
+  bent(Math.PI - BA, -0.16, 0.22, 0.05); // 왼쪽 위 끝: 위로 조금 더 이어져 앞으로 휨
+  bent(0, 0.09, -0.15, -0.04); // 오른쪽 끝: 짧게 남아 뒤로 살짝 휨
   spikes.visible = false;
   g.add(spikes);
 
@@ -450,6 +477,7 @@ function makeMagnifier() {
     /** 동그란 렌즈 절반이 떨어져 나간다. 떨어진 조각을 돌려준다 */
     breakOff() {
       spikes.visible = true;
+      lowerGlass.visible = false; // 깨진 유리 모양(spikes)이 대신한다
       g.updateMatrixWorld();
       const piece = upper;
       return piece;
@@ -1074,38 +1102,39 @@ function makeInverter() {
   const g = new THREE.Group();
   const W = 0.08;
   const D = 0.05;
-  const frame = M(0x86857f, { metalness: 0.6, roughness: 0.62 }, 'metal');
-  const frameDk = M(0x5c5b58, { metalness: 0.55, roughness: 0.68 }, 'metal');
+  const frame = M(0x8d8c88, { metalness: 0.85, roughness: 0.42 }, 'metal');
+  const frameDk = M(0x5c5b58, { metalness: 0.8, roughness: 0.5 }, 'metal');
   const dark = M(0x131211, { roughness: 0.8 });
   const chrome = M(0xd6d6d2, { metalness: 0.95, roughness: 0.16 });
-  // 바닥 판 + 벽 네 장
-  g.add(mesh(new THREE.BoxGeometry(W, 0.003, D), dark, 0, 0.0015, 0));
+  // (53차 사용자: 화면이 움직일 때 모서리가 지지직) 원인 = 긴 벽·짧은 벽·날개가 귀퉁이에서 같은 자리를 차지해
+  // 윗면·바깥면이 똑같은 평면에 겹쳐 있었다 → 부품끼리 서로 겹치지 않고 맞닿게만 (모양은 그대로)
   const WALL = 0.0026;
   const WH = 0.0125;
+  // 바닥 판 (벽 안쪽에만)
+  g.add(mesh(new THREE.BoxGeometry(W - WALL * 2, 0.003, D - WALL * 2), dark, 0, 0.0015, 0));
   for (const [w, d, x, z] of [
     [W, WALL, 0, D / 2 - WALL / 2],
     [W, WALL, 0, -D / 2 + WALL / 2],
-    [WALL, D, W / 2 - WALL / 2, 0],
-    [WALL, D, -W / 2 + WALL / 2, 0],
+    [WALL, D - WALL * 2, W / 2 - WALL / 2, 0], // 짧은 벽은 긴 벽 사이에 끼움
+    [WALL, D - WALL * 2, -W / 2 + WALL / 2, 0],
   ]) g.add(mesh(new THREE.BoxGeometry(w, WH, d), frame, x, WH / 2, z));
-  // 바깥으로 튀어나온 테두리 날개(위쪽 가장자리) + 아래쪽 받침 턱
+  // 바깥으로 튀어나온 테두리 날개(위쪽 가장자리) + 아래쪽 받침 턱 — 벽 바깥면에서 시작해 귀퉁이에서 서로 겹치지 않게
   const LIP = 0.0042;
   for (const [w, d, x, z] of [
-    [W + LIP * 2, LIP, 0, D / 2 + LIP / 2 - 0.0006],
-    [W + LIP * 2, LIP, 0, -D / 2 - LIP / 2 + 0.0006],
-    [LIP, D, W / 2 + LIP / 2 - 0.0006, 0],
-    [LIP, D, -W / 2 - LIP / 2 + 0.0006, 0],
+    [W + LIP * 2, LIP, 0, D / 2 + LIP / 2],
+    [W + LIP * 2, LIP, 0, -D / 2 - LIP / 2],
+    [LIP, D, W / 2 + LIP / 2, 0],
+    [LIP, D, -W / 2 - LIP / 2, 0],
   ]) {
-    // (53차 사용자: 모서리가 반질반질) 긴 변·짧은 변 날개가 귀퉁이에서 겹치고 벽 윗면과 같은 높이라 면이 겹쳐 번쩍였다 → 높이를 조금씩 달리함
-    const short = d === D;
-    g.add(mesh(new THREE.BoxGeometry(w, 0.0016, d), frame, x, WH - 0.0011 - (short ? 0.00025 : 0), z));
+    g.add(mesh(new THREE.BoxGeometry(w, 0.0016, d), frame, x, WH - 0.0008, z));
+    g.add(mesh(new THREE.BoxGeometry(w * 0.985, 0.0011, d * 0.7), frameDk, x, 0.0022, z));
   }
   // 테두리 날개의 볼트 (네 귀 + 긴 변 가운데)
   for (const [x, z] of [
     [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1],
   ]) {
-    const bx = x * (W / 2 + LIP / 2 - 0.0004);
-    const bz = z * (D / 2 + LIP / 2 - 0.0004);
+    const bx = x * (W / 2 + LIP / 2);
+    const bz = z * (D / 2 + LIP / 2);
     g.add(mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 0.0012, 6), frameDk, bx, WH + 0.0005, bz));
   }
   // 안쪽 벽을 따라 도는 보강 띠

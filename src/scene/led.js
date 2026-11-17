@@ -11,7 +11,7 @@ import * as THREE from 'three';
 const W = 768;
 const H = 336;
 const LOW = 1; // (53차 사용자) 화소가 거의 안 보이게 — 원래 해상도 그대로
-const INK = '#14e6c8'; // (53차 사용자) 진한 청록빛
+const INK = '#4dff7a'; // (54차 사용자) 청록 말고 예전처럼 녹색
 const INK_DIM = 'rgba(150,190,110,0.16)';
 const FONT = '"Lucida Console", "Consolas", "Courier New", monospace';
 
@@ -44,7 +44,7 @@ export class Led {
     cv.width = W;
     cv.height = H;
     const c = cv.getContext('2d');
-    c.fillStyle = '#04120f';
+    c.fillStyle = '#04110a';
     c.fillRect(0, 0, W, H);
     return cv;
   }
@@ -104,7 +104,7 @@ export class Led {
     l.lineJoin = 'miter';
 
     // 칸 나누는 선 (바랜 선)
-    l.strokeStyle = 'rgba(20,230,200,0.5)';
+    l.strokeStyle = 'rgba(77,255,122,0.5)';
     l.lineWidth = 4;
     l.beginPath();
     l.rect(14, 14, W - 28, H - 28);

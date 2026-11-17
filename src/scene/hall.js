@@ -257,7 +257,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   const BL = -1.55; // 화장실 왼쪽 벽 (세면대)
   const BR = 0.88; // 화장실 오른쪽 칸막이
   const BH = 2.7;
-  const farX = 6.5;
+  const farX = 11.5; // (54차 사용자) 공간 자체가 더 크다 (6.5 → 11.5)
+  // (54차 사용자) 정면 벽은 훨씬 멀리 — 딜러가 있는 게임 방만 상자처럼 따로 앞에 튀어나와 있다
+  const ROOM_BACK = -2.0; // 게임 방 상자의 뒤 (방 뒤 벽 -1.75 바로 뒤)
+  const FZ = DOOR_Z - 12; // 정면 먼 벽
+  const ALC = 2.6; // 화장실 문 앞 왼쪽으로 넓게 트인 자리(길이)
+  const ALX = -2.7; // 그 자리의 왼쪽 벽
   const midZ = (bathZ + DOOR_Z) / 2;
 
   const concrete = new THREE.MeshStandardMaterial(withGrit({ map: concreteTex('#2e2725', [4, 1.5]), roughness: 0.95, side }, 'wall'));
@@ -329,8 +334,21 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     roughness: 0.95,
     side,
   }, 'wall'));
-  plane(LEN, 3.4, plaster, -W, 1.6, midZ, Math.PI / 2);
-  box(0.5, 0.45, LEN, concrete, -W + 0.1, 3.05, midZ);
+  // (54차 사용자) 화장실 문 옆이 바로 벽이라 답답 → 화장실 앞 왼쪽을 넓게 틔움 (벽이 ALX 까지 물러남)
+  {
+    const zA = DOOR_Z;
+    const zB = bathZ - ALC;
+    plane(zB - zA, 3.4, plaster, -W, 1.6, (zA + zB) / 2, Math.PI / 2);
+    box(0.5, 0.45, zB - zA, concrete, -W + 0.1, 3.05, (zA + zB) / 2);
+    plane(ALC, 3.4, plaster, ALX, 1.6, bathZ - ALC / 2, Math.PI / 2); // 물러난 왼쪽 벽
+    plane(-W - ALX, 3.4, plaster, (ALX - W) / 2, 1.6, zB); // 꺾이는 벽
+    box(-W - ALX, 0.06, ALC, grateMat, (ALX - W) / 2, -0.032, bathZ - ALC / 2); // 이음매에서 윗면이 겹치지 않게 살짝 낮게 // 넓어진 바닥
+    // 화장실 앞 벽의 바깥(통로 쪽) 면: 타일이 아니라 통로와 같은 회벽 (문 구멍만 비움)
+    const zf = bathZ - 0.006;
+    plane(-0.5 - ALX, 3.4, plaster, (ALX - 0.5) / 2, 1.6, zf);
+    plane(railX + 0.02 - 0.5, 3.4, plaster, (railX + 0.52) / 2, 1.6, zf);
+    plane(1.0, 3.4 - 2.15 + 0.1, plaster, 0, (3.3 + 2.15) / 2, zf);
+  }
   // 난간: 굵은 기둥 + 위·아래 가로대 + 촘촘한 세로 살(쭉 이어짐) + 아래 발판 띠
   const posts = Math.round(LEN / 1.5);
   for (let i = 0; i <= posts; i++) box(0.045, 1.04, 0.045, metal, railX, 0.52, DOOR_Z + 0.03 + (i * (LEN - 0.06)) / posts);
@@ -357,9 +375,22 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   balusters(railX, 0, LEN, midZ);
   // 난간 너머: 큰 빈 공간. 맞은편 벽에 붙은 4·3·2층 통로(난간·바닥 끝)만 보이고, 그 아래(1층 쪽)는 칠흑
   const FL = 3.6; // 층 높이
-  plane(farX * 2, LEN + 10, black, farX / 2, -2.6 * FL, midZ, 0, -Math.PI / 2);
-  plane(LEN + 10, 40, darkWall, farX, -2, midZ, -Math.PI / 2);
-  plane(farX * 2, LEN + 10, black, farX / 2, 7, midZ, 0, Math.PI / 2);
+  const spanZ = bathZ + BD + 1 - FZ;
+  const spanMid = (bathZ + BD + 1 + FZ) / 2;
+  plane(farX * 2 + 6, spanZ, black, farX / 2, -2.6 * FL, spanMid, 0, -Math.PI / 2);
+  plane(spanZ, 40, darkWall, farX, -2, spanMid, -Math.PI / 2);
+  plane(farX * 2 + 6, spanZ, black, farX / 2, 7, spanMid, 0, Math.PI / 2);
+  // 정면 먼 벽 + 게임 방 앞(왼쪽) 막는 벽
+  plane(farX + W + 0.4, 40, darkWall, (farX - W - 0.4) / 2, -2, FZ);
+  plane(ROOM_BACK - FZ, 40, darkWall, -W - 0.4, -2, (ROOM_BACK + FZ) / 2, Math.PI / 2);
+  // 게임 방 상자: 오른쪽 옆면·윗면 (통로 끝에서 앞으로 튀어나온 따로 된 방)
+  {
+    const rx = railX + 0.06;
+    const depth = DOOR_Z - ROOM_BACK;
+    plane(depth, 3.6 + 3 * FL, darkWall, rx, (3.6 - 3 * FL) / 2, (DOOR_Z + ROOM_BACK) / 2, Math.PI / 2);
+    plane(rx + W + 0.4, 3.6 + 3 * FL, darkWall, (rx - W - 0.4) / 2, (3.6 - 3 * FL) / 2, ROOM_BACK);
+    plane(rx + W + 0.4, depth, darkWall, (rx - W - 0.4) / 2, 3.6, (DOOR_Z + ROOM_BACK) / 2, 0, Math.PI / 2);
+  }
   const slab = new THREE.MeshStandardMaterial(withGrit({ color: 0x24201f, roughness: 0.9 }, 'wall'));
   const across = [];
   const railX2 = (x0, x1, y, r, z) => {
@@ -383,16 +414,17 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   for (const [k, lv] of [[0, 4], [1, 3], [2, 2]]) {
     const y = -k * FL;
     // (51차) 맞은편 통로가 게임 방 벽을 뚫고 지나가지 않게: 벽(DOOR_Z)에서 시작해 화장실 뒤까지
-    const zA = DOOR_Z;
+    const zA = FZ;
     const zB = bathZ + 4;
     const len = zB - zA;
     const z0 = (zA + zB) / 2;
     const ex = farX - 1.5; // 맞은편 통로 바깥 끝
     // (51차 사용자) 정면 먼 벽에도 통로 + 난간: 우리 통로 난간 바깥에서 맞은편 통로까지 ㄷ 자로 이어진다
     {
-      const fx0 = railX + 0.03;
-      box(ex - fx0, 0.28, FRONT_D, slab, (fx0 + ex) / 2, y - 0.14, DOOR_Z + FRONT_D / 2);
-      const rz = DOOR_Z + FRONT_D;
+      // (54차) 정면 벽이 멀어졌으니 이 통로도 그 벽(FZ)에 붙는다 — 우리 바닥과 겹쳐 지지직하던 것도 사라짐
+      const fx0 = -W - 0.4;
+      box(ex - fx0, 0.28, FRONT_D, slab, (fx0 + ex) / 2, y - 0.14, FZ + FRONT_D / 2);
+      const rz = FZ + FRONT_D;
       railX2(fx0, ex, y + 1.03, 0.022, rz);
       railX2(fx0, ex, y + 0.12, 0.014, rz);
       const np = Math.round((ex - fx0) / 1.5);
@@ -416,32 +448,25 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     }
     across.push(y);
   }
-  // (51차 사용자) 화장실에서 나와 보면 대각선 끝(오른쪽 맞은편 벽, 게임 방 벽과 만나는 구석)에 문 하나 — 뚫린 출입구, 안은 암흑
+  // (51차 사용자) 대각선 끝(오른쪽 맞은편 벽과 정면 벽이 만나는 구석)에 뚫린 출입구 — (54차 사용자) 테두리·붉은 등 없이 구멍만, 안은 암흑
   {
-    const dz = DOOR_Z + 0.75;
-    const dw = 1.0, dh = 2.25;
-    const jamb = new THREE.MeshStandardMaterial(withGrit({ color: 0x3a3230, roughness: 0.85, emissive: 0x120c0c, emissiveIntensity: 1 }, 'wall'));
+    const dz = FZ + 1.6;
+    const dw = 1.1, dh = 2.3;
     const hole = new THREE.Mesh(new THREE.BoxGeometry(0.9, dh, dw), new THREE.MeshBasicMaterial({ color: 0x000000 }));
-    hole.position.set(farX + 0.44, dh / 2, dz);
+    hole.position.set(farX + 0.42, dh / 2, dz);
     g.add(hole);
-    box(0.14, dh + 0.12, 0.1, jamb, farX - 0.05, (dh + 0.12) / 2, dz - dw / 2 - 0.05);
-    box(0.14, dh + 0.12, 0.1, jamb, farX - 0.05, (dh + 0.12) / 2, dz + dw / 2 + 0.05);
-    box(0.14, 0.12, dw + 0.2, jamb, farX - 0.05, dh + 0.06, dz);
-    // 문 위의 꺼질 듯한 작은 표시등 (출입구가 있다는 것만 알 수 있게)
-    const exitLamp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.26), new THREE.MeshStandardMaterial({ color: 0x220806, emissive: 0xff4a2a, emissiveIntensity: 1.6 }));
-    exitLamp.position.set(farX - 0.04, dh + 0.25, dz);
-    g.add(exitLamp);
   }
   // 철골 트러스: 통로 위에서 먼 벽까지 가로지르는 보 + 사선 버팀
   const trussMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x4a4342, metalness: 0.5, roughness: 0.55, emissive: 0x2a2026, emissiveIntensity: 1 }, 'metal'));
-  for (let z = DOOR_Z + 0.6; z < bathZ + 1; z += 2.1) {
+  for (let z = FZ + 1.2; z < bathZ + 1; z += 2.1) {
     const y0 = 3.4, y1 = 4.3;
-    beam(V(-W + 0.3, y0, z), V(farX, y0, z), 0.07, trussMat);
-    beam(V(-W + 0.3, y1, z), V(farX, y1, z), 0.06, trussMat);
-    for (let x = 0; x < farX - 0.8; x += 0.8) beam(V(x, y0, z), V(x + 0.8, y1, z), 0.035, trussMat);
+    const x0 = z < DOOR_Z + 0.2 ? railX + 0.3 : -W + 0.3; // 게임 방 상자 위는 피한다
+    beam(V(x0, y0, z), V(farX, y0, z), 0.07, trussMat);
+    beam(V(x0, y1, z), V(farX, y1, z), 0.06, trussMat);
+    for (let x = Math.ceil(x0 / 0.8) * 0.8; x < farX - 0.8; x += 0.8) beam(V(x, y0, z), V(x + 0.8, y1, z), 0.035, trussMat);
   }
-  for (const [y, x] of [[3.4, 1.8], [4.3, 1.8], [3.4, 4.2], [4.3, 4.2]]) beam(V(x, y, DOOR_Z - 0.5), V(x, y, bathZ + 1.5), 0.06, trussMat);
-  for (let z = DOOR_Z + 0.6; z < bathZ - 1; z += 2.1) beam(V(1.8, 3.4, z), V(1.8, 4.3, z + 2.1), 0.035, trussMat);
+  for (const x of [1.8, 4.6, 7.4, 10.2]) for (const y of [3.4, 4.3]) beam(V(x, y, FZ + 0.5), V(x, y, bathZ + 1.5), 0.06, trussMat);
+  for (let z = FZ + 1.2; z < bathZ - 1; z += 2.1) beam(V(1.8, 3.4, z), V(1.8, 4.3, z + 2.1), 0.035, trussMat);
   // 문 쪽 벽 (게임 방 문): 붉은 벽돌 — 문 양옆·위를 빈틈없이 막는다 (방 안이 들여다보이던 구멍 수정)
   const brickTex = canvasTex(256, 256, (c, w, h) => {
     c.fillStyle = '#1a0e0c';
@@ -470,9 +495,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   brickPlane(0.5, railX + 0.06, -0.06, 3.6, DOOR_Z + 0.005);
   brickPlane(-0.5, 0.5, 2.15, 3.6, DOOR_Z + 0.005);
   // 난간 바깥쪽: 게임 방 벽은 어두운 콘크리트로 위아래 끝까지 (방 안이 보이지 않게)
-  plane(farX - railX, 40, darkWall, (farX + railX) / 2, -2, DOOR_Z + 0.004);
-  plane(W + 0.4 + railX, 3.6, darkWall, (railX - W - 0.4) / 2, 5.4, DOOR_Z + 0.004);
-  plane(farX + W, 40, darkWall, (farX - W) / 2, -2, bathZ + BD + 0.5, Math.PI);
+  plane(farX - ALX + 1, 40, darkWall, (farX + ALX) / 2, -2, bathZ + BD + 0.5, Math.PI);
 
   // 조명: 통로 왼쪽 벽 위의 흐린 붉은 등, 문 위의 등
   const redLamp = new THREE.PointLight(0xff5a40, 6, 8, 1.3);
@@ -494,27 +517,27 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   });
   reflTex.wrapS = reflTex.wrapT = THREE.ClampToEdgeWrapping;
   const beams = []; // 벽에 비친 세로 빛줄기
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 40; i++) {
     const w = 0.15 + rnd() * 0.5;
     const h = 5 + rnd() * 6;
     const mat = new THREE.MeshBasicMaterial({ map: reflTex, color: rnd() < 0.75 ? 0x2f5cff : 0x7a3cff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    m.position.set(farX - 0.03, -2.3 * FL + h / 2 - 0.5, DOOR_Z - 2 + rnd() * (LEN + 4));
+    m.position.set(farX - 0.03, -2.3 * FL + h / 2 - 0.5, FZ + 1 + rnd() * (bathZ + 3 - FZ));
     m.rotation.set(0, -Math.PI / 2, (rnd() - 0.5) * 0.5);
     g.add(m);
     beams.push({ m, ph: rnd() * 8, grp: i % 3 });
   }
   const pools = []; // 아래쪽 벽의 넓은 빛 번짐
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 9; i++) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 7), new THREE.MeshBasicMaterial({ map: glowTex, color: 0x2050ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    m.position.set(farX - 0.06, -2.1 * FL + rnd() * 1.5, DOOR_Z - 1 + i * (LEN / 4.5));
+    m.position.set(farX - 0.06, -2.1 * FL + rnd() * 1.5, FZ + 2 + i * ((bathZ - FZ) / 8));
     m.rotation.y = -Math.PI / 2;
     g.add(m);
     pools.push({ m, ph: i * 1.7 });
   }
   // 우리 쪽 왼쪽 벽에도 오른쪽 아래에서 올라온 빛이 비스듬히 스친다
   const sweeps = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 4; i++) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.6), new THREE.MeshBasicMaterial({ map: reflTex, color: 0x2a50ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.position.set(-W + 0.01, 1.2, DOOR_Z + 0.8 + i * (LEN / 5));
     m.rotation.set(0, Math.PI / 2, 0.35);
@@ -526,10 +549,10 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   upLight.position.set(railX + 1.6, -3.2, DOOR_Z + 1.9);
   upLight.target.position.set(railX - 0.45, 1.15, DOOR_Z + 1.6);
   g.add(upLight, upLight.target);
-  const blue1 = new THREE.PointLight(0x2a5cff, 0, 16, 1.0);
-  blue1.position.set(5.5, -2.2 * FL, DOOR_Z + 2.5);
-  const blue2 = new THREE.PointLight(0x3a40ff, 0, 16, 1.0);
-  blue2.position.set(5.0, -2.2 * FL, DOOR_Z + 7.0);
+  const blue1 = new THREE.PointLight(0x2a5cff, 0, 24, 1.0);
+  blue1.position.set(farX - 1, -2.2 * FL, DOOR_Z + 2.5);
+  const blue2 = new THREE.PointLight(0x3a40ff, 0, 24, 1.0);
+  blue2.position.set(farX - 1.5, -2.2 * FL, DOOR_Z + 7.0);
   const blue3 = new THREE.PointLight(0x3050ff, 0, 7, 1.4); // 우리 통로까지 은은히 올라오는 빛
   blue3.position.set(railX + 1.2, -1.2, midZ);
   g.add(blue1, blue2, blue3);

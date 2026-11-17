@@ -97,7 +97,9 @@ export class FreeCam {
 
   update(dt) {
     const k = this.keys;
-    const sp = (this._slow() ? this.slow : this.speed) * dt;
+    // (54차 사용자) 화장실·복도는 넓어서 테이블용 속도(0.6m/초)로는 답답하다 → 4배
+    const big = this.stage.hall ? 4 : 1;
+    const sp = (this._slow() ? this.slow : this.speed) * big * dt;
     const fw = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); // 바닥과 나란한 앞
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     if (k.has('KeyW')) this.pos.addScaledVector(fw, sp);

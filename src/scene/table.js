@@ -679,7 +679,7 @@ export function buildTable(scene) {
   const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.05), housingMat);
   foot.position.y = 0.015;
   board.add(tilt, foot);
-  const boardLight = new THREE.PointLight(0x20e8c8, 0.12, 0.4, 2);
+  const boardLight = new THREE.PointLight(0x40ff70, 0.12, 0.4, 2);
   boardLight.position.set(0, 0.06, 0.08);
   board.add(boardLight);
   group.add(board);
