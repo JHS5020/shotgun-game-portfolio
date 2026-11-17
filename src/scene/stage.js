@@ -6,6 +6,7 @@ import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor,
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { withGrit } from './grit.js';
+import { buildHall, HALL } from './hall.js';
 import { TUNE } from '../tune.js';
 
 // 딜러 장갑(바깥 묶음) 기준 주먹 속 자리: 손바닥 쪽(-Y)·손가락 쪽(+Z) (안쪽 손 크기 1.08 포함)
@@ -222,6 +223,7 @@ export class Stage {
         c.matrixAutoUpdate = false;
       });
     }
+    this.hall = buildHall(scene, DOOR_Z);
     this.table = buildTable(scene);
     this.drawer = this._makeDrawer(scene);
 
@@ -302,21 +304,7 @@ export class Stage {
     ceil.rotation.x = Math.PI / 2;
     ceil.position.set(0, CH, midZ);
     s.add(ceil);
-    // 문 밖 복도
-    const cor = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.6), floorMat);
-    cor.rotation.x = -Math.PI / 2;
-    cor.position.set(0, 0.001, DOOR_Z + 1.3);
-    s.add(cor);
-    wall(2.6, 3, -0.7, 1.5, DOOR_Z + 1.3, Math.PI / 2);
-    wall(2.6, 3, 0.7, 1.5, DOOR_Z + 1.3, -Math.PI / 2);
-    wall(1.4, 3, 0, 1.5, DOOR_Z + 2.6, Math.PI);
-    const corCeil = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.6), wallMat);
-    corCeil.rotation.x = Math.PI / 2;
-    corCeil.position.set(0, 2.6, DOOR_Z + 1.3);
-    s.add(corCeil);
-    this.corridorLight = new THREE.PointLight(0xff5a30, 3, 3.5, 2);
-    this.corridorLight.position.set(0.2, 2.4, DOOR_Z + 1.2);
-    s.add(this.corridorLight);
+    // (48차) 문 밖 = 화장실 → 2층 복도 (hall.js, 입장 연출이 끝나면 통째로 없앤다)
 
     this.door = makeDoor();
     this.door.position.set(0, 0, DOOR_Z);
@@ -485,8 +473,8 @@ export class Stage {
       return l;
     };
     this.lights = [spot(0xffe0b0, -0.8, 26, false), spot(0xe6eeff, 0.8, 26, true)];
-    // 펠트에서 튕긴 청록빛이 딜러 얼굴 아래를 비춘다
-    const bounce = new THREE.PointLight(0x5fb3a6, 0.7, 1.6, 2);
+    // 펠트에서 튕긴 빛이 딜러 얼굴 아래를 비춘다 (48차: 펠트가 잿빛이 되어 빛도 누르스름한 잿빛)
+    const bounce = new THREE.PointLight(0xa8a48a, 0.7, 1.6, 2);
     bounce.position.set(0, 0.95, -0.4);
     s.add(bounce);
     // 방 벽·소품이 어둠 속에 희미하게 보이도록 (GIF: 붉고 어두운 지하)
@@ -1010,6 +998,7 @@ export class Stage {
     }
     p.needsUpdate = true;
 
+    if (this.hall) this.hall.update(t, dt, this.camera.position);
     // 깜빡이는 전구
     const fl = Math.random() < 0.06 ? Math.random() * 0.2 : 0.5;
     this.badBulb.light.intensity = fl;
@@ -3277,15 +3266,114 @@ export class Stage {
     this.gazeOn = true;
   }
 
-  // ───────── 입장 연출: 문을 박차고 → 걸어와서 → 앉는다 ─────────
+  /** (48차) 화장실·복도를 없앤다 (입장이 끝났거나, 테스트 모드·이어하기로 건너뛸 때) */
+  dropHall() {
+    if (!this.hall) return;
+    this.hall.dispose();
+    this.hall = null;
+  }
+  /** (48차) 화면에서 obj 를 누를 때까지 기다린다. 2.5초가 지나면 hintSt.hint 가 서서히 1 (문손잡이가 은은히 빛남) */
+  _tapOn(obj, hintSt) {
+    return new Promise((resolve) => {
+      const rc = new THREE.Raycaster();
+      let down = null;
+      let alive = true;
+      const t0 = performance.now();
+      const hintLoop = () => {
+        if (!alive) return;
+        if (hintSt) hintSt.hint = Math.max(0, Math.min(1, (performance.now() - t0 - 2500) / 1500));
+        requestAnimationFrame(hintLoop);
+      };
+      hintLoop();
+      const onDown = (ev) => (down = { x: ev.clientX, y: ev.clientY });
+      const onUp = (ev) => {
+        if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 14) return;
+        down = null;
+        const rect = this.canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+        rc.setFromCamera(ndc, this.camera);
+        if (!rc.intersectObject(obj, true).length) return;
+        alive = false;
+        if (hintSt) hintSt.hint = 0;
+        this.canvas.removeEventListener('pointerdown', onDown);
+        this.canvas.removeEventListener('pointerup', onUp);
+        resolve();
+      };
+      this.canvas.addEventListener('pointerdown', onDown);
+      this.canvas.addEventListener('pointerup', onUp);
+    });
+  }
+
+  // ───────── 입장 연출 (48차): 화장실 → 문을 눌러 나감 → 2층 복도 → 게임 방 문을 박차고 → 걸어와서 → 앉는다 ─────────
   async intro(sound) {
     const hinge = this.door.userData.hinge;
     hinge.rotation.y = 0;
     this.hideDealer();
-    this.camPos.set(0, 1.62, DOOR_Z + 1.5);
-    this.camLook.set(0, 1.45, DOOR_Z);
-    await this.fade(0, 900);
-    await wait(400);
+    const H = this.hall;
+    if (!H) {
+      this.camPos.set(0, 1.62, DOOR_Z + 1.5);
+      this.camLook.set(0, 1.45, DOOR_Z);
+      await this.fade(0, 900);
+      await wait(400);
+    } else {
+      const bh = H.bathDoor.userData.hinge;
+      bh.rotation.y = 0;
+      sound.setMood('bath'); // 화장실 안: 클럽 음악이 벽 두 겹 너머로 아주 먹먹하게
+      this.camPos.copy(HALL.start);
+      this.camLook.set(0.0, 1.38, HALL.bathZ);
+      this.snapCam();
+      await this.fade(0, 1100);
+      await this._tapOn(H.bathDoor, H.st);
+      // 문으로 걸어가 밀어 열고(먹먹함이 걷힘) → 복도를 따라 걷다 → 난간의 흡연자와 푸른 불빛을 힐끗 → 게임 방 문 앞
+      const sz = HALL.smoker.z;
+      const path = new THREE.CatmullRomCurve3([
+        HALL.start.clone(),
+        V(0.02, 1.62, HALL.bathZ + 0.6),
+        V(-0.12, 1.62, HALL.bathZ - 0.6),
+        V(-0.32, 1.62, sz + 0.9),
+        V(-0.3, 1.62, sz),
+        V(-0.04, 1.62, DOOR_Z + 1.5),
+      ]);
+      const doorLook = V(0, 1.38, HALL.bathZ);
+      const fwdLook = V(-0.04, 1.45, DOOR_Z);
+      const glance = V(2.6, 1.15, sz + 0.2);
+      const sm = (a, b, x) => {
+        const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return u * u * (3 - 2 * u);
+      };
+      const A = 0.1; // 처음 10% 동안 걸음을 뗀다 (가속), 그 뒤는 같은 빠르기
+      const STEPS = 12;
+      let pushed = false;
+      let lastStep = 0;
+      const look = new THREE.Vector3();
+      await animate(
+        6200,
+        (k, raw) => {
+          const s = raw < A ? (raw * raw) / (2 * A) / (1 - A / 2) : (raw - A / 2) / (1 - A / 2);
+          path.getPointAt(Math.min(1, s), this.camPos);
+          look.lerpVectors(doorLook, fwdLook, sm(0.14, 0.34, s));
+          look.lerp(glance, sm(0.36, 0.52, s) * (1 - sm(0.66, 0.86, s)) * 0.72);
+          this.camLook.copy(look);
+          const phase = s * STEPS * (1 - A / 2) + 0.25;
+          this.bob.y = -Math.abs(Math.sin(phase * Math.PI)) * 0.035 * Math.min(1, raw * 8);
+          this.bob.x = Math.sin(phase * Math.PI) * 0.012;
+          this.roll = Math.sin(phase * Math.PI) * 0.02 * Math.min(1, raw * 6);
+          if (!pushed && this.camPos.z < HALL.bathZ + 0.75) {
+            pushed = true;
+            sound.creak();
+            if (sound.clack) sound.clack();
+            sound.setMood('hall'); // 문이 열리며 먹먹함이 사라진다
+            animate(650, (t) => (bh.rotation.y = -1.7 * t), ease.out);
+          }
+          const step = Math.floor(phase + 0.5);
+          if (step !== lastStep && raw > 0.02) {
+            lastStep = step;
+            sound.footstep();
+          }
+        },
+        ease.linear,
+      );
+    }
     // 걸어가면서 문을 박차고, 멈추지 않고 그대로 안으로 들어간다
     const start = this.camPos.clone();
     const end = V(0.0, 1.62, 1.75);
@@ -3293,6 +3381,7 @@ export class Stage {
     const lookEnd = V(0, 1.0, -0.6);
     const KICK = 0.2; // 걸음 중 문을 차는 순간 (전체 진행의 비율)
     let kicked = false;
+    let entered = false;
     let lastStep = -1;
     await animate(
       3900,
@@ -3319,6 +3408,11 @@ export class Stage {
           lastStep = step;
           if (Math.abs(raw - KICK) > 0.04) sound.footstep();
         }
+        // (48차) 방 안으로 들어서면 음악은 다시 벽 너머로 먹먹하게
+        if (!entered && raw > 0.42) {
+          entered = true;
+          sound.setMood('normal');
+        }
       },
       ease.linear,
     );
@@ -3333,6 +3427,7 @@ export class Stage {
     sound.drone();
     this.gazeAtPlayer();
     await Promise.all([sitting, this.dealerReturn(1900, sound, { threat: false })]);
+    this.dropHall();
     await wait(400);
   }
 

@@ -10,6 +10,9 @@ const MOODS = {
   tension: { freq: 220, gain: 0.16, tc: 0.4, wall: 0.55 },
   adrenaline: { freq: 14000, gain: 0.95, tc: 0.12 },
   silent: { freq: 140, gain: 0.04, tc: 0.25 },
+  // (48차) 입장 전: 화장실 안 = 벽 두 겹 너머로 아주 먹먹하게 / 복도 = 먹먹함 없이 클럽 그대로
+  bath: { freq: 230, gain: 0.36, tc: 0.2 },
+  hall: { freq: 14000, gain: 0.62, tc: 0.35 },
 };
 
 // ───────── BGM 곡 목록 (2026-11-14 사용자가 고른 곡 파일, 계속 반복 재생) ─────────

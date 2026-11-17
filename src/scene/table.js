@@ -91,9 +91,9 @@ function makeFeltTexture() {
   // 바탕: 청록 + 가장자리 어둡게 + 펠트 잡티
   const grad = c.createRadialGradient(W / 2, H * 0.5, 50, W / 2, H / 2, H * 0.62);
   // (41차 사용자) 당구대 같은 선명한 녹색이 아니라, 햇빛·담배 연기에 바랜 오래된 천 (누르스름하게 빠진 녹색)
-  grad.addColorStop(0, '#33503f');
-  grad.addColorStop(0.6, '#2a4234');
-  grad.addColorStop(1, '#101a15');
+  grad.addColorStop(0, '#26271f'); // (48차 사용자) 참고 GIF 처럼 초록이 아닌 바랜 잿빛(살짝 올리브)
+  grad.addColorStop(0.6, '#1d1e18');
+  grad.addColorStop(1, '#0a0b08');
   c.fillStyle = grad;
   c.fillRect(0, 0, W, H);
   for (let i = 0; i < 18000; i++) {
@@ -477,7 +477,7 @@ export function buildTable(scene) {
     const top = new THREE.Mesh(new THREE.PlaneGeometry(RHOLE.hx * 2, RHOLE.hz * 2), new THREE.MeshStandardMaterial({ map: feltTex.rtex[side], roughness: 0.95 }));
     top.rotation.x = -Math.PI / 2;
     top.receiveShadow = true;
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(RHOLE.hx * 2 - 0.0005, 0.008, RHOLE.hz * 2 - 0.0005), new THREE.MeshStandardMaterial({ color: 0x0d2624, roughness: 0.9 }));
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(RHOLE.hx * 2 - 0.0005, 0.008, RHOLE.hz * 2 - 0.0005), new THREE.MeshStandardMaterial({ color: 0x1e1f1a, roughness: 0.9 }));
     slab.position.y = -0.0042;
     lid.add(top, slab);
     group.add(lid);

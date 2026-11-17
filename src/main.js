@@ -172,6 +172,7 @@ async function resumeGame() {
   director.reset();
   hud.clearLog();
   stage.resetAll();
+  stage.dropHall();
   introDone = true;
   game = Game.restore(s.game);
   const left = (t) => game.shells.filter((x) => x.type === t).length;
@@ -353,6 +354,7 @@ async function startGame() {
   stage.resetAll();
   if (testMode) {
     // 테스트 모드: 입장 연출 없이 바로 앉는다
+    stage.dropHall();
     const sit = stage.view('sit');
     stage.camPos.copy(sit.pos);
     stage.camLook.copy(sit.look);
