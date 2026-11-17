@@ -10,8 +10,8 @@ import * as THREE from 'three';
 
 const W = 768;
 const H = 336;
-const LOW = 3; // 그림을 1/3 해상도로 그린 뒤 키운다 (낡은 액정의 굵은 화소)
-const INK = '#c9eb9c'; // 바랜 연두빛
+const LOW = 1; // (53차 사용자) 화소가 거의 안 보이게 — 원래 해상도 그대로
+const INK = '#14e6c8'; // (53차 사용자) 진한 청록빛
 const INK_DIM = 'rgba(150,190,110,0.16)';
 const FONT = '"Lucida Console", "Consolas", "Courier New", monospace';
 
@@ -39,34 +39,13 @@ export class Led {
 
   /** 바탕: 고르지 않은 뒷불빛(가운데 왼쪽이 조금 밝고 구석은 어두움) */
   _makeBase() {
+    // (53차 사용자) 뒷불빛은 고르게 — 아주 어두운 청록 바탕 한 색 + 가장자리만 살짝 어둡게(그건 때 그림에서)
     const cv = document.createElement('canvas');
     cv.width = W;
     cv.height = H;
     const c = cv.getContext('2d');
-    c.fillStyle = '#0a0d09';
+    c.fillStyle = '#04120f';
     c.fillRect(0, 0, W, H);
-    const g = c.createRadialGradient(W * 0.42, H * 0.45, 10, W * 0.45, H * 0.5, W * 0.6);
-    g.addColorStop(0, 'rgba(60,78,44,0.55)');
-    g.addColorStop(0.6, 'rgba(30,40,24,0.35)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = g;
-    c.fillRect(0, 0, W, H);
-    // 뒷불빛 얼룩 (번진 띠)
-    for (let i = 0; i < 6; i++) {
-      const x = rnd(0, W), y = rnd(0, H), r = rnd(60, 180);
-      const gg = c.createRadialGradient(x, y, 0, x, y, r);
-      gg.addColorStop(0, `rgba(${rnd() < 0.5 ? '70,84,40' : '20,24,14'},${rnd(0.15, 0.35)})`);
-      gg.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = gg;
-      c.fillRect(0, 0, W, H);
-    }
-    // 눌어붙은 잔상 (예전에 오래 떠 있던 글자·선이 희미하게)
-    c.globalAlpha = 0.07;
-    c.fillStyle = INK;
-    c.font = `52px ${FONT}`;
-    c.fillText('8888', 300, 130);
-    c.fillText('-- --', 70, 270);
-    c.globalAlpha = 1;
     return cv;
   }
 
@@ -101,15 +80,9 @@ export class Led {
     }
     // 죽은 화소 (굵은 화소 크기)
     for (let i = 0; i < 9; i++) {
-      c.fillStyle = rnd() < 0.7 ? '#020302' : 'rgba(201,235,156,0.5)';
-      c.fillRect(Math.floor(rnd(0, W / LOW)) * LOW, Math.floor(rnd(0, H / LOW)) * LOW, LOW, LOW);
+      c.fillStyle = '#020302';
+      c.fillRect(rnd(0, W), rnd(0, H), 2, 2);
     }
-    // 죽은 세로줄 하나 (희미)
-    c.fillStyle = 'rgba(0,0,0,0.35)';
-    c.fillRect(Math.floor(rnd(0.6, 0.9) * W / LOW) * LOW, 0, LOW, H);
-    // 주사선
-    c.fillStyle = 'rgba(0,0,0,0.22)';
-    for (let y = 0; y < H; y += LOW) c.fillRect(0, y + LOW - 1, W, 1);
     // 가장자리 그늘
     const vg = c.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, W * 0.6);
     vg.addColorStop(0, 'rgba(0,0,0,0)');
@@ -131,7 +104,7 @@ export class Led {
     l.lineJoin = 'miter';
 
     // 칸 나누는 선 (바랜 선)
-    l.strokeStyle = 'rgba(160,200,120,0.45)';
+    l.strokeStyle = 'rgba(20,230,200,0.5)';
     l.lineWidth = 4;
     l.beginPath();
     l.rect(14, 14, W - 28, H - 28);
@@ -174,17 +147,10 @@ export class Led {
     const c = this.ctx;
     c.globalAlpha = 1;
     c.drawImage(this.base, 0, 0);
-    c.imageSmoothingEnabled = false;
-    // 아주 옅은 번짐 (낡은 액정의 글자 테두리가 흐릿함)
-    c.globalAlpha = 0.35;
-    c.filter = 'blur(3px)';
-    c.drawImage(this.low, 0, 0, W, H);
-    c.filter = 'none';
-    // 밝기가 고르지 않게 살짝 떨림
-    c.globalAlpha = 0.86 + Math.random() * 0.08;
+    // (53차 사용자) 흐린 번짐·굵은 화소 없이 또렷하게
+    c.globalAlpha = 0.94 + Math.random() * 0.06;
     c.drawImage(this.low, 0, 0, W, H);
     c.globalAlpha = 1;
-    c.imageSmoothingEnabled = true;
     c.drawImage(this.grime, 0, 0);
     this.texture.needsUpdate = true;
   }

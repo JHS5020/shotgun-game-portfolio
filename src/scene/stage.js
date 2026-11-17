@@ -1849,23 +1849,21 @@ export class Stage {
     };
     // 오른쪽 판이 조금 더 깊이 — 가운데에서 만날 때 왼쪽 판 밑으로 지나간다 (같은 높이면 면이 겹쳐 깜빡임)
     const depth = (gd) => SINK + (gd.left ? 0 : 0.02);
-    // ① 함께 깊게 가라앉는다 (아이템도 판에 붙은 채)
-    await animate(300, (k) => {
-      for (const L of loads) {
-        L.gd.panel.position.y = L.gd.home.y - depth(L.gd) * k;
-        follow(L);
-      }
-    }, ease.in);
-    // ② 0.3초
-    await wait(300);
-    // ③ 아이템을 실은 채 서로를 향해 옆으로(x 만) 밑으로 들어가 그쪽 가운데(x = 0)에서 만난다 → 거기서 아이템 소멸
+    // (53차 사용자) 내려갔다 멈추고 옆으로 가지 않는다 — 거의 다 내려갈 즈음 옆으로 출발해 한 곡선(포물선 느낌)으로 이어진다.
+    // 아이템도 판에 붙은 채 함께
+    const DOWN = 300, SIDE = 520, LAP = 90; // 옆으로는 내려가기가 끝나기 0.09초 전에 출발
+    const total = DOWN + SIDE - LAP;
     this.sfx?.drawer?.(0.5);
-    await animate(520, (k) => {
+    await animate(total, (k, raw) => {
+      const t = raw * total;
+      const ky = ease.in(Math.min(1, t / DOWN));
+      const kx = ease.inOut(Math.max(0, Math.min(1, (t - (DOWN - LAP)) / SIDE)));
       for (const L of loads) {
-        L.gd.panel.position.x = L.gd.home.x * (1 - k);
+        L.gd.panel.position.y = L.gd.home.y - depth(L.gd) * ky;
+        L.gd.panel.position.x = L.gd.home.x * (1 - kx);
         follow(L);
       }
-    }, ease.inOut);
+    }, (x) => x);
     for (const L of loads) {
       for (const m of L.items) this.scene.remove(m);
       for (const i of L.slots) if (L.items.includes(this.slots[L.gd.side][i])) this.slots[L.gd.side][i] = null;
@@ -1875,13 +1873,20 @@ export class Stage {
     await wait(700);
     for (const L of loads) L.gd.panel.visible = true;
     this.sfx?.drawer?.(0.5, true);
-    await animate(480, (k) => {
-      for (const L of loads) L.gd.panel.position.x = L.gd.home.x * k;
-    }, ease.inOut);
-    // ⑤ 올라와 딱 끼워진다
-    await animate(220, (k) => {
-      for (const L of loads) L.gd.panel.position.y = L.gd.home.y - depth(L.gd) * (1 - k);
-    }, ease.out);
+    {
+      // 나오면서 거의 다 나왔을 즈음 올라오기 시작 — 한 곡선
+      const OUT = 480, UP = 220, LAP2 = 80;
+      const tot = OUT + UP - LAP2;
+      await animate(tot, (k, raw) => {
+        const t = raw * tot;
+        const kx = ease.inOut(Math.min(1, t / OUT));
+        const ky = ease.out(Math.max(0, Math.min(1, (t - (OUT - LAP2)) / UP)));
+        for (const L of loads) {
+          L.gd.panel.position.x = L.gd.home.x * kx;
+          L.gd.panel.position.y = L.gd.home.y - depth(L.gd) * (1 - ky);
+        }
+      }, (x) => x);
+    }
     for (const L of loads) L.gd.panel.position.copy(L.gd.home);
     this.sfx?.thud?.();
   }
@@ -3756,6 +3761,53 @@ export class Stage {
     this.gazeOn = true;
   }
 
+  /**
+   * (53차 사용자) 테스트: 화장실 / 복도 / 게임 방으로 순간 이동. 화장실·복도는 다시 만들어서 보여 주고, 게임 방으로 오면 없앤다.
+   * 자유 카메라는 main 이 켠다
+   */
+  testGoto(where, sound) {
+    if (where === 'room') {
+      this.dropHall();
+      if (this._testDoorRot != null) this.door.userData.hinge.rotation.y = this._testDoorRot;
+      this._testDoorRot = null;
+      const sit = this.view('sit');
+      this.camPos.copy(sit.pos);
+      this.camLook.copy(sit.look);
+      this.snapCam();
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+      sound?.setMood('normal');
+      return;
+    }
+    if (!this.hall) {
+      this.hall = buildHall(this.scene, DOOR_Z);
+      this._hallT = 0;
+    }
+    const H = this.hall;
+    const I = H.info;
+    if (this._testDoorRot == null) this._testDoorRot = this.door.userData.hinge.rotation.y;
+    this.door.userData.hinge.rotation.y = 0; // 게임 방 문은 닫힌 채
+    H.st.shine = where === 'bath' ? 1 : 0;
+    H.st.age = 0;
+    if (where === 'bath') {
+      H.bathDoor.userData.hinge.rotation.y = 0;
+      this.camPos.copy(I.start);
+      this.camLook.copy(I.startLook);
+      sound?.setMood('bath');
+    } else {
+      H.bathDoor.userData.hinge.rotation.y = -1.75;
+      this.camPos.set(-0.06, 1.6, I.bathZ - 0.3);
+      this.camLook.copy(I.outLook);
+      sound?.setMood('hall');
+    }
+    this.bob.set(0, 0, 0);
+    this.roll = 0;
+    this.snapCam();
+    // 자유 카메라는 지금 카메라 자리에서 시작하므로 카메라도 바로 옮겨 둔다
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+    if (this.freeCam?.active) this.freeCam.jumpTo({ pos: this.camPos.clone(), look: this.camLook.clone() });
+  }
   /** (48차) 화장실·복도를 없앤다 (입장이 끝났거나, 테스트 모드·이어하기로 건너뛸 때) */
   dropHall() {
     if (!this.hall) return;

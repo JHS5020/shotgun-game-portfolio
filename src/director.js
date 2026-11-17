@@ -3739,6 +3739,9 @@ export class Director {
       // (52차 사용자) 빼앗은 것도 내 아이템과 똑같이: 암흑시야(가슴)로 먼저 가져온 뒤 그 아이템 연출 (방향도 내 쪽으로 맞음)
       const m = st.takeSlotItem('dealer', e.slot, e.item);
       st.gazeAt(m.position);
+      // (53차 사용자) 빼앗아 오는 순간 아드레날린 효과(배경음 선명·화면 테두리)는 끝
+      this.sound.setMood('normal');
+      st.vignette(null);
       if (e.item === 'cuffs' && m.userData.setFold) animate(300, (k) => m.userData.setFold(1 - k), ease.inOut);
       await this._playerFetch(m, e.item, true);
       this.active = { side: 'player', item: e.item, mesh: m, stolen: true };

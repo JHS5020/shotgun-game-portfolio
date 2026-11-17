@@ -128,6 +128,7 @@ export class FreeCam {
     const dir = this.dir();
     this._ray.set(this.pos, dir);
     this._ray.far = 3;
+    this._ray.camera = this.stage.camera; // (53차) 복도의 스프라이트(빛 번짐)에 닿아도 오류 나지 않게
     const hits = this._ray
       .intersectObjects(this.stage.scene.children, true)
       .filter((h) => h.object.isMesh && h.object.visible && h.object.material?.visible !== false && h.distance > 0.05);

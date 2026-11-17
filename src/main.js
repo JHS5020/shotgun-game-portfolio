@@ -97,6 +97,12 @@ const hud = new Hud(document.getElementById('hud'), {
     stage.gazeAtPlayer();
     mode = 'idle';
   },
+  // (53차 사용자) 테스트: 화장실 / 복도 / 게임 방으로 이동. 화장실·복도에서는 자유 카메라로 둘러본다
+  onTestGoto: (where) => {
+    if (!testMode || mode === 'busy') return;
+    stage.testGoto(where, sound);
+    hud.setFreeCamOn(where !== 'room');
+  },
   // (51차 사용자) 라운드 전환 때 판 네 장 바뀌는 장면을 테스트에서 바로 보기 → 끝나면 아이템 다시 채움
   onTestGridSwap: async () => {
     if (!testReady()) return;

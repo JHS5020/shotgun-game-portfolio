@@ -398,6 +398,17 @@ export function buildTable(scene) {
     const pit = new THREE.Mesh(new THREE.BoxGeometry(GHOLE.hx * 2 + 0.004, 0.3, GHOLE.hz * 2 + 0.004), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide }));
     pit.position.set(gd.x, T - 0.15, gd.z);
     group.add(pit);
+    // (53차 사용자) 테이블 속은 암흑: 구멍 밑에 옅은 검은 막을 여러 겹 — 깊이 내려갈수록 막을 많이 지나 점점 까맣게 묻힌다 (판·아이템 모두)
+    for (let k = 1; k <= 6; k++) {
+      const veil = new THREE.Mesh(
+        new THREE.PlaneGeometry(GHOLE.hx * 2 + 0.004, GHOLE.hz * 2 + 0.004),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }),
+      );
+      veil.rotation.x = -Math.PI / 2;
+      veil.position.set(gd.x, T - 0.012 - k * 0.016, gd.z);
+      veil.renderOrder = 2;
+      group.add(veil);
+    }
     grids.push({ ...gd, panel: pg, home: pg.position.clone() });
   }
 
@@ -487,7 +498,7 @@ export function buildTable(scene) {
     group.add(m);
   }
   const bottom = new THREE.Mesh(new THREE.BoxGeometry(OW, 0.02, OD), bodyMat);
-  bottom.position.y = T - 0.13;
+  bottom.position.y = T - 0.33; // (53차) 내려간 판이 밑판에 가려 사라지지 않게 구덩이보다 아래로
   group.add(bottom);
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [a * (OW / 2 - 0.05), b * (OD / 2 - 0.05)])) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, T - 0.14, 0.07), bodyMat);
@@ -668,7 +679,7 @@ export function buildTable(scene) {
   const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.05), housingMat);
   foot.position.y = 0.015;
   board.add(tilt, foot);
-  const boardLight = new THREE.PointLight(0x40ff70, 0.12, 0.4, 2);
+  const boardLight = new THREE.PointLight(0x20e8c8, 0.12, 0.4, 2);
   boardLight.position.set(0, 0.06, 0.08);
   board.add(boardLight);
   group.add(board);

@@ -29,16 +29,20 @@ export function makeShell(type = 'unknown') {
   g.add(mesh(new THREE.CylinderGeometry(0.0115, 0.0115, 0.046, 14), bodyMat, 0, 0.035, 0));
   // (50차) 황동은 거친 질감(범프) 없이 매끈하게 — 반짝이는 쇠에 잔 질감이 있으면 화면이 아주 살짝만 흔들려도
   // 반사광이 픽셀마다 켜졌다 꺼졌다 하며 "울렁울렁 떨리는" 것처럼 보였다 (탄 확인·약실 확인)
-  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.8, roughness: 0.42 });
-  g.add(mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.012, 20), brass, 0, 0.006, 0));
-  // (44차 디테일) 황동 밑동의 턱과 가는 홈, 뇌관, 몸통의 가는 주름 세 줄, 윗면의 별 모양 접힌 자국
-  const brassDk = new THREE.MeshStandardMaterial({ color: 0x8a6c2c, metalness: 0.8, roughness: 0.5 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.8, roughness: 0.42, side: THREE.DoubleSide });
+  // (53차 사용자: 탄 아랫부분이 지글지글) 원인 = 황동·밑동 턱·뇌관의 바닥 면이 같은 높이에 겹쳐 있었고(면 겹침), 아주 가는 홈·주름 띠는 화소보다 얇았다.
+  // → 황동은 한 덩어리 회전체(밑동 턱 포함)로, 뇌관만 따로(겹치는 면 없이), 가는 홈·주름 띠는 뺌
+  const prof = [
+    [0.0042, 0],
+    [0.0134, 0],
+    [0.0134, 0.0022],
+    [0.0125, 0.0028],
+    [0.0125, 0.012],
+    [0.0112, 0.012],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(mesh(new THREE.LatheGeometry(prof, 24), brass, 0, 0, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.0016, 14), new THREE.MeshStandardMaterial({ color: 0x9a958a, metalness: 0.8, roughness: 0.45 }), 0, 0.0002, 0));
   const shade = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, opacity: 0.32, roughness: 0.8 });
-  g.add(mesh(new THREE.CylinderGeometry(0.0134, 0.0134, 0.0022, 20), brass, 0, 0.0011, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.01265, 0.01265, 0.0007, 14), brassDk, 0, 0.0088, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.0006, 12), new THREE.MeshStandardMaterial({ color: 0x9a958a, metalness: 0.8, roughness: 0.45 }), 0, -0.0003, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.0004, 8), brassDk, 0, -0.0008, 0));
-  for (const y of [0.0185, 0.0215, 0.0245]) g.add(mesh(new THREE.CylinderGeometry(0.01158, 0.01158, 0.0006, 14, 1, true), shade, 0, y, 0));
   for (let i = 0; i < 3; i++) {
     const cr = mesh(new THREE.BoxGeometry(0.02, 0.0004, 0.0007), shade, 0, 0.0582, 0);
     cr.rotation.y = (i * Math.PI) / 3;
@@ -381,16 +385,59 @@ function makeMagnifier() {
   upper.add(mesh(new THREE.TorusGeometry(0.0302, 0.0013, 5, 18, Math.PI), brassDk, 0, cy, 0));
   g.add(upper);
 
-  // 깨진 뒤 드러나는 뾰족한 유리
+  // 깨진 뒤 드러나는 유리 (53차 사용자: 고르게 뾰족뾰족한 것 → 불규칙하게 깨진 모양)
+  // 렌즈 지름을 따라 남은 유리 조각의 윗변이 제멋대로 — 크고 뾰족한 이빨, 잘게 부서진 톱니, 움푹 빠진 곳이 섞인다.
+  // 두 겹(살짝 다른 모양)으로 겹쳐 두께가 있어 보이게, 남은 아래 유리에는 금이 방사형으로 뻗는다
   const spikes = new THREE.Group();
   const shardMat = glassMat.clone();
-  shardMat.opacity = 0.7;
-  for (let i = 0; i < 7; i++) {
-    const h = 0.008 + Math.random() * 0.014;
-    const c = new THREE.Mesh(new THREE.ConeGeometry(0.0045, h, 3), shardMat);
-    c.position.set(-0.03 + i * 0.01, cy + h / 2, 0);
-    c.rotation.z = (Math.random() - 0.5) * 0.6;
-    spikes.add(c);
+  shardMat.opacity = 0.38;
+  const R0 = 0.0325;
+  const jagged = (seedAmp, z) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-R0, -0.0004);
+    let x = -R0 + 0.002;
+    let up = false;
+    while (x < R0 - 0.002) {
+      const lim = Math.sqrt(Math.max(0, R0 * R0 - x * x)) * 0.92;
+      const big = Math.random() < 0.22; // 가끔 크게 솟은 이빨
+      const h = up ? Math.min(lim, (big ? 0.012 + Math.random() * 0.014 : 0.002 + Math.random() * 0.006) * seedAmp) : Math.random() * 0.0025;
+      sh.lineTo(x, h);
+      x += big ? 0.0025 + Math.random() * 0.003 : 0.0012 + Math.random() * 0.0045;
+      up = !up || Math.random() < 0.25;
+    }
+    sh.lineTo(R0, -0.0004);
+    sh.lineTo(-R0, -0.0004);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), shardMat);
+    m.position.set(0, cy, z);
+    // 깨진 가장자리가 빛을 받아 하얗게 보이는 선
+    const edge = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(sh.getPoints().filter((p) => p.y > -0.0003)),
+      new THREE.LineBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.55 }),
+    );
+    edge.position.copy(m.position);
+    spikes.add(m, edge);
+  };
+  jagged(1, 0.0006);
+  jagged(0.75, -0.0006);
+  // 남은 아래 유리에 뻗은 금 (지름 위의 깨진 점에서 테 쪽으로 구불구불)
+  const crackMat = new THREE.LineBasicMaterial({ color: 0xf0f8ff, transparent: true, opacity: 0.4 });
+  for (let k = 0; k < 6; k++) {
+    let px = (Math.random() - 0.5) * 0.05;
+    let py = 0;
+    const a0 = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+    const pts = [new THREE.Vector3(px, py, 0)];
+    const n = 3 + Math.floor(Math.random() * 4);
+    for (let q = 0; q < n; q++) {
+      const a = a0 + (Math.random() - 0.5) * 0.9;
+      const l = 0.004 + Math.random() * 0.007;
+      px += Math.cos(a) * l;
+      py += Math.sin(a) * l;
+      if (px * px + py * py > 0.031 * 0.031) break;
+      pts.push(new THREE.Vector3(px, py, 0));
+    }
+    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), crackMat);
+    ln.position.set(0, cy, 0.0002);
+    spikes.add(ln);
   }
   spikes.visible = false;
   g.add(spikes);
@@ -827,74 +874,184 @@ function makeCigarette() {
 
 // 맥주: 캔맥주 (세워서 놓는다). 남색 몸통 + 크림색 띠 + 흰 별 (상표 글자 없음).
 // 위쪽 따개(tab)는 뒤쪽 리벳을 축으로 들린다 → 앞쪽에 마시는 구멍(hole)이 열린다. 앞 = +z
+function beerLabel() {
+  // (53차 사용자: 더 고급스럽게) 캔을 두르는 그림 — 깊은 검녹색 바탕에 금박 띠·문장(초승달과 별)·세리프 글씨, 뒷면은 작은 글씨와 바코드
+  const cv = document.createElement('canvas');
+  cv.width = 1024;
+  cv.height = 384;
+  const c = cv.getContext('2d');
+  const W = cv.width;
+  const H = cv.height;
+  const bg = c.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0b1a16');
+  bg.addColorStop(0.5, '#123128');
+  bg.addColorStop(1, '#0a1512');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+  // 가는 세로 결 (무광 질감)
+  for (let x = 0; x < W; x += 3) {
+    c.fillStyle = `rgba(255,255,255,${Math.random() * 0.025})`;
+    c.fillRect(x, 0, 1, H);
+  }
+  const gold = c.createLinearGradient(0, 0, W, 0);
+  for (let k = 0; k <= 8; k++) gold.addColorStop(k / 8, k % 2 ? '#e9cf86' : '#a77f34');
+  c.fillStyle = gold;
+  c.strokeStyle = gold;
+  // 위아래 금박 띠 (두 줄씩)
+  for (const y of [26, 40, H - 44, H - 30]) c.fillRect(0, y, W, y === 26 || y === H - 30 ? 5 : 2);
+  // 앞면 가운데(가로 중앙)가 캔 앞
+  const cx = W / 2;
+  // 문장: 금테 원 + 초승달 + 별
+  c.lineWidth = 4;
+  c.beginPath();
+  c.arc(cx, 150, 62, 0, Math.PI * 2);
+  c.stroke();
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.arc(cx, 150, 54, 0, Math.PI * 2);
+  c.stroke();
+  c.beginPath();
+  c.arc(cx - 6, 150, 34, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#123128';
+  c.beginPath();
+  c.arc(cx + 8, 140, 30, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = gold;
+  const star = (x, y, r) => {
+    c.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + (k * Math.PI) / 5;
+      const rr = k % 2 ? r * 0.42 : r;
+      k ? c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : c.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    c.closePath();
+    c.fill();
+  };
+  star(cx + 22, 128, 11);
+  // 문장 양옆 월계수 같은 잎 줄
+  for (const sx of [-1, 1]) {
+    for (let k = 0; k < 7; k++) {
+      const a = Math.PI / 2 + sx * (0.5 + k * 0.28);
+      const x = cx + Math.cos(a) * 82;
+      const y = 150 + Math.sin(a) * 82;
+      c.save();
+      c.translate(x, y);
+      c.rotate(a + (sx > 0 ? Math.PI / 2 : -Math.PI / 2));
+      c.beginPath();
+      c.ellipse(0, 0, 4, 10, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+  }
+  // 이름 (가상의 상표)
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = 'bold 54px "Nanum Myeongjo", Georgia, "Times New Roman", serif';
+  c.fillText('NOCTURNE', cx, 262);
+  c.font = '20px Georgia, "Times New Roman", serif';
+  c.fillText('P R E M I U M   L A G E R', cx, 306);
+  c.font = 'italic 15px Georgia, serif';
+  c.fillText('— est. 1931 —', cx, 70);
+  c.fillRect(cx - 120, 285, 240, 1.5);
+  // 뒷면(양 끝): 작은 글씨 줄 + 바코드 + 동그란 표시
+  c.globalAlpha = 0.75;
+  for (const bx of [80, W - 80]) {
+    for (let k = 0; k < 7; k++) c.fillRect(bx - 60 + (k % 2) * 8, 110 + k * 16, 120 - (k % 3) * 22, 4);
+  }
+  c.globalAlpha = 1;
+  c.fillStyle = '#e8e2cf';
+  c.fillRect(W - 150, 250, 100, 70);
+  c.fillStyle = '#111';
+  for (let x = W - 144; x < W - 56; x += 2 + Math.floor(Math.random() * 3)) c.fillRect(x, 256, Math.random() < 0.5 ? 1 : 2.5, 52);
+  c.strokeStyle = gold;
+  c.lineWidth = 2;
+  c.beginPath();
+  c.arc(100, 285, 22, 0, Math.PI * 2);
+  c.stroke();
+  // 손때·긁힘 (살짝)
+  for (let k = 0; k < 40; k++) {
+    c.strokeStyle = `rgba(255,255,255,${Math.random() * 0.08})`;
+    c.lineWidth = 0.8;
+    c.beginPath();
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    c.moveTo(x, y);
+    c.lineTo(x + (Math.random() - 0.5) * 40, y + (Math.random() - 0.5) * 6);
+    c.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+let _beerLabel = null;
+
 function makeBeer() {
+  // (53차 사용자) 시중 맥주캔처럼: 아래가 오목하게 좁아지는 바닥, 위가 좁아지는 어깨·목, 말아 접은 테(이중 접합), 오목한 뚜껑,
+  // 가운데 리벳에 물린 진짜 따개(손가락 구멍 뚫린 둥근 판, 앞코가 마시는 구멍 자국 위), 물방울 모양 눌린 자국. 겉은 고급 라벨 그림
   const g = new THREE.Group();
   const R = 0.02;
-  const H = 0.07;
-  const body = H * 0.9;
-  const navy = M(0x1c2440, { metalness: 0.55, roughness: 0.38 });
-  const cream = M(0xd8cfb8, { metalness: 0.35, roughness: 0.5 });
-  const alu = M(0xc9ccd2, { metalness: 0.95, roughness: 0.25 });
-  g.add(mesh(new THREE.CylinderGeometry(R, R * 0.92, body, 24), navy, 0, body / 2 + 0.003, 0));
-  g.add(mesh(new THREE.CylinderGeometry(R * 0.92, R * 0.85, 0.004, 24), alu, 0, 0.002, 0));
-  g.add(mesh(new THREE.CylinderGeometry(R * 0.8, R, 0.006, 24), alu, 0, body + 0.006, 0));
-  const lidY = body + 0.0095;
-  g.add(mesh(new THREE.CylinderGeometry(R * 0.82, R * 0.82, 0.002, 24), alu, 0, lidY, 0));
-  // 크림색 띠 두 줄 (위·아래) + 앞면 흰 별
-  for (const y of [body * 0.25, body * 0.86]) g.add(mesh(new THREE.CylinderGeometry(R + 0.0003, R + 0.0003, 0.008, 24, 1, true), M(0xd8cfb8, { metalness: 0.35, roughness: 0.5, side: THREE.DoubleSide }), 0, y, 0));
-  void cream;
-  const starShape = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const a = Math.PI / 2 + (i * Math.PI) / 5;
-    const r = i % 2 ? 0.0038 : 0.0085;
-    if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  const star = new THREE.Mesh(new THREE.ShapeGeometry(starShape), M(0xf2efe6, { roughness: 0.5 }));
-  star.position.set(0, body * 0.6, R + 0.0006);
-  g.add(star);
-  // (43차 디테일) 위아래 테의 접힌 턱, 별 아래 가는 줄 두 가닥과 작은 점, 뒷면의 줄무늬 표와 성분 칸(줄), 세로 이음매, 뚜껑의 눌린 고리
-  for (const [y, r] of [[body + 0.0035, R * 0.97], [0.0048, R * 0.94]]) {
-    const lipR = mesh(new THREE.TorusGeometry(r, 0.0007, 5, 28), alu, 0, y, 0);
-    lipR.rotation.x = Math.PI / 2;
-    g.add(lipR);
-  }
-  const creamFlat = M(0xd8cfb8, { roughness: 0.6 });
-  for (const [w, y] of [[0.02, body * 0.44], [0.013, body * 0.4]]) g.add(mesh(new THREE.BoxGeometry(w, 0.0009, 0.0004), creamFlat, 0, y, R * 0.985));
-  for (const sx of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(0.0009, 6, 5), creamFlat, sx * 0.0125, body * 0.6, R * 0.94));
-  for (let i = 0; i < 9; i++) {
-    const a = Math.PI + (i - 4) * 0.075;
-    const bar = mesh(new THREE.BoxGeometry(i % 3 === 0 ? 0.0011 : 0.0006, 0.011, 0.0004), creamFlat, Math.sin(a) * (R + 0.0002), body * 0.5, Math.cos(a) * (R + 0.0002));
-    bar.rotation.y = a;
-    g.add(bar);
-  }
-  for (let i = 0; i < 3; i++) {
-    const a = Math.PI + 0.02;
-    const ln = mesh(new THREE.BoxGeometry(0.012 - i * 0.003, 0.0008, 0.0004), creamFlat, Math.sin(a) * (R + 0.0002), body * 0.36 - i * 0.0024, Math.cos(a) * (R + 0.0002));
-    ln.rotation.y = a;
-    g.add(ln);
-  }
-  g.add(mesh(new THREE.BoxGeometry(0.0005, body * 0.98, 0.0005), M(0x141a30, { metalness: 0.5, roughness: 0.5 }), R * 0.998, body / 2 + 0.003, 0));
-  const press = mesh(new THREE.TorusGeometry(R * 0.66, 0.0005, 4, 26), alu, 0, lidY + 0.0011, 0);
+  const alu = M(0xc9ccd2, { metalness: 0.9, roughness: 0.28 });
+  alu.side = THREE.DoubleSide;
+  const lidY = 0.0709;
+  const prof = [
+    [0, 0.0045], [0.008, 0.004], [0.0125, 0.0012], [0.015, 0], [0.0168, 0.0006], [0.0192, 0.0035], [0.02, 0.0065],
+    [0.02, 0.0625], [0.0193, 0.0655], [0.0176, 0.0695], [0.0172, 0.0712], [0.0177, 0.0722], [0.0174, 0.073], [0.0166, 0.0727],
+    [0.0161, 0.0712], [0.0156, lidY], [0, lidY],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(mesh(new THREE.LatheGeometry(prof, 40), alu));
+  // 라벨 (앞면 = +z 가 그림 가운데)
+  if (!_beerLabel) _beerLabel = beerLabel();
+  const labelMat = new THREE.MeshStandardMaterial({ map: _beerLabel, metalness: 0.45, roughness: 0.38 });
+  g.add(mesh(new THREE.CylinderGeometry(R + 0.0003, R + 0.0003, 0.056, 48, 1, true, Math.PI, Math.PI * 2), labelMat, 0, 0.0345, 0));
+  // 뚜껑: 눌린 고리, 마시는 구멍의 물방울 모양 눌린 자국, 가운데 리벳
+  const press = mesh(new THREE.TorusGeometry(R * 0.66, 0.0004, 4, 30), alu, 0, lidY + 0.0002, 0);
   press.rotation.x = Math.PI / 2;
   g.add(press);
-  // 마시는 구멍 (처음엔 닫힌 뚜껑에 홈 자국만)
-  const hole = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+  const drop = new THREE.Shape();
+  // (shape y 가 -로 갈수록 캔 앞쪽 +z — 아래에서 x 축으로 -90도 눕힘)
+  drop.moveTo(0, -0.0012);
+  drop.bezierCurveTo(-0.0052, -0.0012, -0.0062, -0.0085, 0, -0.0122);
+  drop.bezierCurveTo(0.0062, -0.0085, 0.0052, -0.0012, 0, -0.0012);
+  const score = new THREE.Line(new THREE.BufferGeometry().setFromPoints(drop.getPoints(24)), new THREE.LineBasicMaterial({ color: 0x6d7077 }));
+  score.rotation.x = -Math.PI / 2;
+  score.position.set(0, lidY + 0.0003, 0);
+  g.add(score);
+  // 마시는 구멍 (처음엔 숨김)
+  const hole = new THREE.Mesh(new THREE.ShapeGeometry(drop), new THREE.MeshBasicMaterial({ color: 0x050505, side: THREE.DoubleSide }));
   hole.rotation.x = -Math.PI / 2;
-  hole.scale.set(0.0055, 0.0042, 1);
-  hole.position.set(0, lidY + 0.0012, 0.0085);
+  hole.position.set(0, lidY + 0.00035, 0);
   hole.visible = false;
   g.add(hole);
-  g.add(mesh(new THREE.TorusGeometry(0.0055, 0.0005, 4, 16), alu, 0, lidY + 0.0011, 0.0085).rotateX(Math.PI / 2));
-  // 따개: 리벳(가운데 조금 뒤)을 축으로 뒤쪽 고리가 들린다
+  // 따개: 리벳(가운데)을 축으로 뒤쪽 손가락 고리가 들린다. 앞코는 구멍 자국 위
   const tabPivot = new THREE.Group();
-  tabPivot.position.set(0, lidY + 0.0014, 0.0005);
-  const tab = new THREE.Group();
-  tab.add(mesh(new THREE.BoxGeometry(0.009, 0.0012, 0.016), alu, 0, 0, -0.004));
-  tab.add(mesh(new THREE.TorusGeometry(0.0035, 0.001, 4, 12), alu, 0, 0, -0.0095).rotateX(Math.PI / 2));
+  tabPivot.position.set(0, lidY + 0.0006, 0);
+  const ts = new THREE.Shape();
+  const tw = 0.0047;
+  const y0 = -0.0042; // 앞코 (shape y = -z)
+  const y1 = 0.0128; // 뒤 고리 끝
+  ts.moveTo(-tw * 0.6, y0);
+  ts.quadraticCurveTo(0, y0 - 0.0016, tw * 0.6, y0);
+  ts.lineTo(tw, y0 + 0.004);
+  ts.lineTo(tw, y1 - 0.004);
+  ts.quadraticCurveTo(tw, y1, 0, y1);
+  ts.quadraticCurveTo(-tw, y1, -tw, y1 - 0.004);
+  ts.lineTo(-tw, y0 + 0.004);
+  ts.lineTo(-tw * 0.6, y0);
+  const fh = new THREE.Path();
+  fh.absellipse(0, 0.0083, 0.0029, 0.0025, 0, Math.PI * 2, true);
+  ts.holes.push(fh);
+  const tabGeo = new THREE.ExtrudeGeometry(ts, { depth: 0.0005, bevelEnabled: true, bevelThickness: 0.00015, bevelSize: 0.0002, bevelSegments: 1, curveSegments: 14 });
+  tabGeo.rotateX(Math.PI / 2); // shape y → +z ... 아래에서 뒤집음
+  tabGeo.scale(1, 1, -1); // shape y → -z (앞코가 +z 쪽)
+  const tab = new THREE.Mesh(tabGeo, alu);
+  tab.castShadow = true;
   tabPivot.add(tab);
+  // 따개 판의 눌린 홈 (힘 받는 줄)
+  tabPivot.add(mesh(new THREE.BoxGeometry(0.0006, 0.0003, 0.006), M(0x9a9da4, { metalness: 0.9, roughness: 0.35 }), 0, 0.0006, -0.001));
   g.add(tabPivot);
-  g.add(mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.0016, 8), alu, 0, lidY + 0.0014, 0.0005));
+  g.add(mesh(new THREE.CylinderGeometry(0.0014, 0.0016, 0.0012, 10), alu, 0, lidY + 0.0006, 0));
   g.userData = {
     restRot: [0, 0.4, 0],
     restY: 0,
@@ -917,8 +1074,8 @@ function makeInverter() {
   const g = new THREE.Group();
   const W = 0.08;
   const D = 0.05;
-  const frame = M(0x8d8c88, { metalness: 0.85, roughness: 0.42 }, 'metal');
-  const frameDk = M(0x5c5b58, { metalness: 0.8, roughness: 0.5 }, 'metal');
+  const frame = M(0x86857f, { metalness: 0.6, roughness: 0.62 }, 'metal');
+  const frameDk = M(0x5c5b58, { metalness: 0.55, roughness: 0.68 }, 'metal');
   const dark = M(0x131211, { roughness: 0.8 });
   const chrome = M(0xd6d6d2, { metalness: 0.95, roughness: 0.16 });
   // 바닥 판 + 벽 네 장
@@ -939,8 +1096,9 @@ function makeInverter() {
     [LIP, D, W / 2 + LIP / 2 - 0.0006, 0],
     [LIP, D, -W / 2 - LIP / 2 + 0.0006, 0],
   ]) {
-    g.add(mesh(new THREE.BoxGeometry(w, 0.0016, d), frame, x, WH - 0.0008, z));
-    g.add(mesh(new THREE.BoxGeometry(w * 0.985, 0.0011, d * 0.7), frameDk, x, 0.0022, z));
+    // (53차 사용자: 모서리가 반질반질) 긴 변·짧은 변 날개가 귀퉁이에서 겹치고 벽 윗면과 같은 높이라 면이 겹쳐 번쩍였다 → 높이를 조금씩 달리함
+    const short = d === D;
+    g.add(mesh(new THREE.BoxGeometry(w, 0.0016, d), frame, x, WH - 0.0011 - (short ? 0.00025 : 0), z));
   }
   // 테두리 날개의 볼트 (네 귀 + 긴 변 가운데)
   for (const [x, z] of [
@@ -1071,7 +1229,7 @@ function makeInverter() {
 // (17차 사용자: 너무 투박함 → 다듬기, 더 세로로 길고 화면은 작게) 2026-11-14
 const PHONE_W = 0.044;
 const PHONE_HALF = 0.057;
-const PHONE_T = 0.011;
+const PHONE_T = 0.0062; // (53차 사용자) 벽돌 같던 두께(0.011) → 얇게
 /** 모서리가 둥근 납작한 판 (가로 w, 세로 h, 두께 t, 모서리 반지름 r) — 가운데가 원점 */
 function roundSlab(w, h, t, r) {
   const sh = new THREE.Shape();
@@ -1124,11 +1282,11 @@ function makePhone() {
   const keyMat = M(0x5d626a, { roughness: 0.55, emissive: 0x0e2a1c, emissiveIntensity: 0.5 });
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 3; c++) {
-      bottom.add(mesh(roundSlab(0.0095, 0.0055, 0.0018, 0.0018), keyMat, -0.0115 + c * 0.0115, 0.0112 + r * 0.0068, PHONE_T / 2 + 0.0012));
+      bottom.add(mesh(roundSlab(0.0095, 0.0055, 0.0012, 0.0018), keyMat, -0.0115 + c * 0.0115, 0.0112 + r * 0.0068, PHONE_T / 2 + 0.0012));
     }
   }
-  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0018, 0.0018), M(0x2f6b3c, { roughness: 0.5 }), -0.0135, 0.0395, PHONE_T / 2 + 0.0012));
-  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0018, 0.0018), M(0x7a2a24, { roughness: 0.5 }), 0.0135, 0.0395, PHONE_T / 2 + 0.0012));
+  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0018, 0.0018), M(0x2f6b3c, { roughness: 0.5 }), -0.0135, 0.0395, PHONE_T / 2 + 0.0009));
+  bottom.add(mesh(roundSlab(0.008, 0.005, 0.0012, 0.0018), M(0x7a2a24, { roughness: 0.5 }), 0.0135, 0.0395, PHONE_T / 2 + 0.0012));
   // 둥근 방향키
   bottom.add(mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.002, 20), trim, 0, 0.047, PHONE_T / 2 + 0.001).rotateX(Math.PI / 2));
   bottom.add(mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.0026, 12), keyMat, 0, 0.047, PHONE_T / 2 + 0.0012).rotateX(Math.PI / 2));
@@ -1286,7 +1444,9 @@ function makePhone() {
   top.add(mesh(new THREE.BoxGeometry(0.01, 0.0014, 0.001), trim, 0, PHONE_HALF * 0.9, -PHONE_T * 0.02));
   // 경첩 원통 (양쪽 끝 마디) — 따로 된 부품: 부러뜨리면 빠져서 떨어진다 (2026-11-15 사용자)
   const hingePart = new THREE.Group();
-  hingePart.add(mesh(new THREE.CylinderGeometry(0.0042, 0.0042, PHONE_W * 0.92, 14), trim, 0, 0, -PHONE_T * 0.45).rotateZ(Math.PI / 2));
+  // (53차 사용자) 경첩은 두 반쪽 두께를 감싸는 둥근 통(축이 경첩 축) — 접든 펴든 가운데가 자연스럽게 이어져 보인다. 양 끝은 쇠 마개
+  hingePart.add(mesh(new THREE.CylinderGeometry(PHONE_T * 0.9, PHONE_T * 0.9, PHONE_W * 0.7, 20), body, 0, 0, 0).rotateZ(Math.PI / 2));
+  for (const sx of [-1, 1]) hingePart.add(mesh(new THREE.CylinderGeometry(PHONE_T * 0.82, PHONE_T * 0.82, PHONE_W * 0.1, 20), trim, sx * PHONE_W * 0.4, 0, 0).rotateZ(Math.PI / 2));
   hinge.add(hingePart);
   // 바깥쪽 작은 창 + 안테나 꼭지
   top.add(mesh(roundSlab(0.017, 0.011, 0.0012, 0.002), dark, 0, PHONE_HALF * 0.55, -PHONE_T * 0.88));
@@ -1428,22 +1588,26 @@ function makePill() {
   g.add(mesh(new THREE.BoxGeometry(W, 0.0012, D), card, 0, Hh, 0));
   g.add(mesh(new THREE.BoxGeometry(W, 0.0012, D), card, 0, 0.0006, 0));
   for (const sz of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(W, Hh, 0.0012), card, 0, Hh / 2, (sz * D) / 2));
+  // (53차 사용자) 윗면 인쇄만 180도 돌림 (내가 들었을 때 바로 보이게)
+  const top = new THREE.Group();
+  top.rotation.y = Math.PI;
+  g.add(top);
   // 윗면 인쇄 (글자 대신 줄 + 마름모 문양)
-  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.BoxGeometry(W * (i ? 0.55 : 0.8), 0.0003, 0.0018), ink, -0.004 + (i ? 0.008 : 0), Hh + 0.0008, -0.012 + i * 0.0045));
+  for (let i = 0; i < 4; i++) top.add(mesh(new THREE.BoxGeometry(W * (i ? 0.55 : 0.8), 0.0003, 0.0018), ink, -0.004 + (i ? 0.008 : 0), Hh + 0.0008, -0.012 + i * 0.0045));
   const dia = mesh(new THREE.BoxGeometry(0.008, 0.0003, 0.008), ink, -0.018, Hh + 0.0008, 0.009);
   dia.rotation.y = Math.PI / 4;
-  g.add(dia);
-  g.add(mesh(new THREE.BoxGeometry(0.03, 0.0003, 0.0012), ink, 0.006, Hh + 0.0008, 0.012));
+  top.add(dia);
+  top.add(mesh(new THREE.BoxGeometry(0.03, 0.0003, 0.0012), ink, 0.006, Hh + 0.0008, 0.012));
   // (42차 디테일) 윗면의 가는 인쇄 테두리, 귀퉁이의 붉은 세모 표시, 앞 옆면의 찍힌 번호(줄), 종이 접힌 이음매
   for (const [w, d, x, z] of [
     [W * 0.92, 0.0006, 0, -D * 0.44],
     [W * 0.92, 0.0006, 0, D * 0.44],
     [0.0006, D * 0.88, -W * 0.46, 0],
     [0.0006, D * 0.88, W * 0.46, 0],
-  ]) g.add(mesh(new THREE.BoxGeometry(w, 0.0003, d), ink, x, Hh + 0.0008, z));
+  ]) top.add(mesh(new THREE.BoxGeometry(w, 0.0003, d), ink, x, Hh + 0.0008, z));
   const tri = mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.0003, 3), M(0x8e1a14, { roughness: 0.8 }), W * 0.34, Hh + 0.0009, D * 0.26);
-  g.add(tri);
-  g.add(mesh(new THREE.BoxGeometry(0.0007, 0.0004, 0.003), card, W * 0.34, Hh + 0.0011, D * 0.262));
+  top.add(tri);
+  top.add(mesh(new THREE.BoxGeometry(0.0007, 0.0004, 0.003), card, W * 0.34, Hh + 0.0011, D * 0.262));
   for (let i = 0; i < 6; i++) g.add(mesh(new THREE.BoxGeometry(0.0022 + (i % 2) * 0.0016, 0.0032, 0.0003), ink, -W * 0.3 + i * 0.0052, Hh * 0.5, D / 2 + 0.0008));
   g.add(mesh(new THREE.BoxGeometry(W * 0.98, 0.0005, 0.0003), M(0xb9b09a, { roughness: 0.9 }), 0, Hh * 0.86, D / 2 + 0.0008));
   g.add(mesh(new THREE.BoxGeometry(W * 0.98, 0.0005, 0.0003), M(0xb9b09a, { roughness: 0.9 }), 0, Hh * 0.86, -D / 2 - 0.0008));

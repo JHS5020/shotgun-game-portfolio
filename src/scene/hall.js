@@ -462,6 +462,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     const t = brickTex.clone();
     t.needsUpdate = true;
     t.repeat.set((x1 - x0) / 1.1, (y1 - y0) / 1.1);
+    t.offset.set(x0 / 1.1, y0 / 1.1); // (53차 사용자) 문 위·양옆 벽돌 줄이 어긋나던 것 — 무늬를 세상 좌표에 맞춤
     const m = new THREE.MeshStandardMaterial(withGrit({ map: t, roughness: 0.9, side }, 'wall'));
     plane(x1 - x0, y1 - y0, m, (x0 + x1) / 2, (y0 + y1) / 2, z);
   };
@@ -797,8 +798,9 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     arrow.add(glow);
     arrow.userData.mats = [am, glow.material];
     // (51차 사용자) 종이 수건함 아래에서 문손잡이를 가리킨다 (끝이 오른쪽 = 손잡이 쪽)
-    arrow.position.set(-0.5, 1.02, bz0 + 0.1);
-    arrow.rotation.set(0, 0.35, Math.PI / 2);
+    // (53차 사용자) 아래에서 대각선 오른쪽 위로 손잡이(-0.38, 1.0)를 가리킨다
+    arrow.position.set(-0.45, 0.93, bz0 + 0.1);
+    arrow.rotation.set(0, 0.35, (Math.PI * 3) / 4);
     arrow.scale.setScalar(0.75);
     arrow.renderOrder = 5;
     g.add(arrow);
@@ -840,9 +842,13 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     // (51차 사용자) 처음부터 빛나지 않고 5초쯤 기다렸다가 반짝 + 화살표 등장
     const show = st.shine * Math.min(1, Math.max(0, (st.age - 5) / 0.6));
     const pulse = 0.5 + 0.5 * Math.sin(t * 7);
-    const sh = show * (0.015 + 0.07 * pulse);
+    const sh = show * (0.006 + 0.026 * pulse); // (53차 사용자) 화살표가 있으니 문 노란 빛은 은은하게만
     for (const m of shine) m.emissiveIntensity = sh;
-    arrow.position.x = -0.5 - Math.abs(Math.sin(t * 3.5)) * 0.06; // 손잡이 쪽으로 콕콕
+    {
+      const b = Math.abs(Math.sin(t * 3.5)) * 0.042; // 대각선을 따라 손잡이 쪽으로 콕콕
+      arrow.position.x = -0.45 - b;
+      arrow.position.y = 0.93 - b;
+    }
     arrow.userData.mats[0].opacity = show * 0.95;
     arrow.userData.mats[1].opacity = show * (0.35 + 0.35 * pulse);
     if (smoker) smoker.update(t, dt, camPos);

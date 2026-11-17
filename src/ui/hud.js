@@ -14,10 +14,6 @@ const TEMPLATE = `
     <div class="test-head"><b>🧪 테스트</b><span class="test-head-btns"><button class="mini" data-act="test-fold">접기</button><button class="mini" data-act="test-reset" title="하던 연출을 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채운다">초기화</button></span></div>
     <div class="test-label">나 — 누르면 내가 바로 사용</div>
     <div class="test-items" data-side="player"></div>
-    <div class="test-acts">
-      <button class="mini" data-act="test-shoot" data-side="player" data-target="opponent">🔫 딜러 쏘기</button>
-      <button class="mini" data-act="test-shoot" data-side="player" data-target="self">🔫 나 쏘기</button>
-    </div>
     <div class="test-acts" title="약실의 탄을 정해 놓고 쏜다">
       <button class="mini" data-act="test-shoot" data-side="player" data-target="opponent" data-shell="blank">딜러 쏘기(공포탄)</button>
       <button class="mini" data-act="test-shoot" data-side="player" data-target="self" data-shell="blank">나 쏘기(공포탄)</button>
@@ -28,13 +24,22 @@ const TEMPLATE = `
     </div>
     <div class="test-label">딜러 — 누르면 딜러가 사용</div>
     <div class="test-items" data-side="dealer"></div>
+    <div class="test-acts" title="약실의 탄을 정해 놓고 딜러가 쏜다">
+      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="opponent" data-shell="blank">나 쏘기(공포탄)</button>
+      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self" data-shell="blank">자기 쏘기(공포탄)</button>
+    </div>
     <div class="test-acts">
-      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="opponent">🔫 나를 쏨</button>
-      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self">🔫 자기를 쏨</button>
+      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="opponent" data-shell="live">나 쏘기(실탄)</button>
+      <button class="mini" data-act="test-shoot" data-side="dealer" data-target="self" data-shell="live">자기 쏘기(실탄)</button>
     </div>
     <button class="mini test-wide" data-act="test-dealer-return" title="딜러가 어둠 속으로 사라졌다가 다시 나타나는 장면">👤 딜러 재등장</button>
     <button class="mini test-wide" data-act="test-grid-swap" title="라운드가 바뀔 때 아이템 칸 판 네 장이 바뀌는 장면 (끝나면 아이템 다시 채움)">🔁 판 바꾸기 (라운드 전환)</button>
     <button class="mini test-reload" data-act="test-reload">🔄 다시 장전</button>
+    <div class="test-acts" title="입장 장면의 장소로 순간 이동 (화장실·복도에서는 자유 카메라가 켜짐)">
+      <button class="mini" data-act="test-goto" data-where="bath">🚻 화장실</button>
+      <button class="mini" data-act="test-goto" data-where="hall">🚶 복도</button>
+      <button class="mini" data-act="test-goto" data-where="room">🎲 게임 방</button>
+    </div>
 
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
@@ -315,6 +320,9 @@ export class Hud {
         break;
       case 'test-item':
         this.h.onTestItem?.(el.dataset.side, el.dataset.id);
+        break;
+      case 'test-goto':
+        this.h.onTestGoto?.(el.dataset.where);
         break;
       case 'test-shoot':
         this.h.onTestShoot?.(el.dataset.side, el.dataset.target, el.dataset.shell);
@@ -773,6 +781,11 @@ export class Hud {
         <div class="row"><button class="primary" data-act="modal" data-key="next">다시 도전</button></div>`;
     }
     this._modal(html, { next: onContinue, new: onNewGame });
+  }
+  /** (53차) 자유 카메라를 켜거나 끈 상태로 맞춘다 (버튼을 누른 것과 같음) */
+  setFreeCamOn(on) {
+    const now = !this.$('.fc-body').classList.contains('hidden');
+    if (now !== on) this.$('.fc-toggle')?.click();
   }
   _modal(html, buttons) {
     this.modalButtons = buttons;
