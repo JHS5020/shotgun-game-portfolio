@@ -652,6 +652,20 @@ function makeSaw() {
   blade.add(mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.0014, bevelEnabled: false }), steel, 0, 0, -0.0007));
   // 날 등의 얇은 홈 줄 (반짝임)
   blade.add(mesh(new THREE.BoxGeometry(L * 0.7, 0.0012, 0.0016), M(0x8f9399, { metalness: 0.9, roughness: 0.3 }), L * 0.42, 0.009, 0));
+  // (47차 디테일) 날: 뿌리의 고정 리벳, 양면에 찍힌 표시(짧은 줄 몇 개), 군데군데 녹 얼룩 / 손잡이: 벗겨진 페인트 자국
+  {
+    const rust = M(0x6b3a1c, { roughness: 0.95 });
+    const etch = M(0x7c8086, { metalness: 0.8, roughness: 0.45 });
+    for (const s of [-1, 1]) {
+      blade.add(mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.0004, 8), dark, 0.016, 0.003, s * 0.0009).rotateX(Math.PI / 2));
+      for (let i = 0; i < 4; i++) blade.add(mesh(new THREE.BoxGeometry(i === 0 ? 0.008 : 0.004, 0.0011, 0.0002), etch, 0.03 + i * 0.0065 + (i ? 0.003 : 0), 0.0025, s * 0.00082));
+      for (const [x, y, r] of [[0.07, -0.004, 0.0028], [0.083, -0.002, 0.0017], [0.112, -0.004, 0.0022], [0.052, 0.006, 0.0015]])
+        blade.add(mesh(new THREE.CircleGeometry(r, 7), rust, x, y, s * 0.00082).rotateY(s < 0 ? Math.PI : 0));
+    }
+    const chip = M(0x3a1410, { roughness: 0.9 });
+    for (const [x, y, w, h] of [[-0.022, 0.009, 0.006, 0.003], [-0.041, 0.0095, 0.004, 0.002], [-0.012, -0.009, 0.005, 0.0025], [-0.033, -0.01, 0.003, 0.002]])
+      for (const s of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(w, h, 0.0003), chip, x, y, s * 0.0092).rotateZ(0.3));
+  }
   g.add(blade);
   // 접힌 각: 곧은 날이 휜 손잡이의 현을 따라 들어간다 (끝은 갈고리 속)
   const closedAngle = Math.atan2(-0.036, -(HL - 0.02));
@@ -2110,12 +2124,48 @@ export function makeDealer() {
 
 // ───────── 방 소품 ─────────
 export function makeChair() {
+  // (47차 디테일) 낡은 나무 의자: 찢어진 검붉은 인조가죽 방석(징 박힘·삐져나온 솜), 다리 사이 가로대, 쇠 덧대와 나사, 등받이 살 세 개
   const g = new THREE.Group();
   const wood = M(0x3b2416, { roughness: 0.8 }, 'wood');
+  const iron = M(0x3a3836, { metalness: 0.7, roughness: 0.55 }, 'metal');
   g.add(mesh(new THREE.BoxGeometry(0.45, 0.04, 0.42), wood, 0, 0.46, 0));
   for (const [x, z] of [[-0.2, -0.18], [0.2, -0.18], [-0.2, 0.18], [0.2, 0.18]]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.46, 0.035), wood, x, 0.23, z));
   for (const x of [-0.2, 0.2]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.5, 0.035), wood, x, 0.71, 0.19));
   g.add(mesh(new THREE.BoxGeometry(0.42, 0.08, 0.025), wood, 0, 0.88, 0.19));
+  // 방석
+  const vinyl = M(0x3a1214, { roughness: 0.45 }, 'rubber');
+  const cush = mesh(new THREE.BoxGeometry(0.41, 0.045, 0.38, 6, 1, 6), vinyl, 0, 0.502, -0.005);
+  {
+    const p = cush.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) {
+      const x = p.getX(i) / 0.205, z = p.getZ(i) / 0.19;
+      p.setY(i, p.getY(i) + 0.008 * (1 - x * x) * (1 - z * z) - 0.006 * Math.max(0, 1 - Math.hypot(x, z + 0.2) * 1.6));
+    }
+    cush.geometry.computeVertexNormals();
+  }
+  g.add(cush);
+  const brass = M(0x7d6534, { metalness: 0.85, roughness: 0.45 });
+  for (let i = 0; i < 12; i++) for (const s of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(0.0045, 6, 4), brass, -0.19 + i * 0.0345, 0.49, s * 0.188));
+  // 찢어진 자리 + 삐져나온 누런 솜
+  const tear = mesh(new THREE.PlaneGeometry(0.07, 0.016), M(0x0d0606, { roughness: 1 }), 0.07, 0.529, 0.05);
+  tear.rotation.set(-Math.PI / 2, 0, 0.5);
+  g.add(tear);
+  for (const [x, z, r] of [[0.065, 0.048, 0.011], [0.08, 0.04, 0.008], [0.053, 0.058, 0.007]]) {
+    const fl = mesh(new THREE.SphereGeometry(r, 7, 5), M(0xb3a37a, { roughness: 1 }), x, 0.529, z);
+    fl.scale.set(1, 0.45, 1);
+    g.add(fl);
+  }
+  // 다리 가로대
+  for (const z of [-0.18, 0.18]) g.add(mesh(new THREE.BoxGeometry(0.37, 0.022, 0.022), wood, 0, 0.13, z));
+  for (const x of [-0.2, 0.2]) g.add(mesh(new THREE.BoxGeometry(0.022, 0.022, 0.33), wood, x, 0.18, 0));
+  // 등받이 세로 살
+  for (const x of [-0.1, 0, 0.1]) g.add(mesh(new THREE.BoxGeometry(0.03, 0.34, 0.018), wood, x, 0.67, 0.19));
+  // 쇠 덧대 (방석 밑 귀퉁이) + 나사, 등받이 이음 쇠
+  for (const [x, z] of [[-0.2, -0.18], [0.2, -0.18], [-0.2, 0.18], [0.2, 0.18]]) {
+    g.add(mesh(new THREE.BoxGeometry(0.06, 0.003, 0.012), iron, x * 0.85, 0.438, z));
+    g.add(mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.002, 6), iron, x, 0.4, z + Math.sign(z) * 0.018).rotateX(Math.PI / 2));
+  }
+  for (const x of [-0.2, 0.2]) g.add(mesh(new THREE.BoxGeometry(0.04, 0.05, 0.003), iron, x, 0.85, 0.172));
   return g;
 }
 
@@ -2129,6 +2179,31 @@ export function makeDoor() {
   hinge.position.set(-0.46, 0, 0);
   const panel = mesh(new THREE.BoxGeometry(0.92, 2.08, 0.05), M(0x3d2a1c, { roughness: 0.75 }), 0.46, 1.04, 0);
   hinge.add(panel);
+  // (47차 디테일) 문: 아래쪽 긁힌 쇠 차는 판(발로 차고 들어오니까), 들여다보는 작은 창(쇠 덮개), 경첩 셋, 덧댄 잠금 쇠와 자물쇠, 문틀의 페인트 벗겨짐
+  {
+    const iron = M(0x34322f, { metalness: 0.75, roughness: 0.5 }, 'metal');
+    const rust = M(0x5a3018, { roughness: 0.95 });
+    for (const s of [-1, 1]) {
+      const zf = s * 0.027;
+      hinge.add(mesh(new THREE.BoxGeometry(0.86, 0.26, 0.004), iron, 0.46, 0.15, zf));
+      for (const x of [0.06, 0.46, 0.86]) for (const y of [0.04, 0.26]) hinge.add(mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.004, 6), iron, x, y, zf + s * 0.002).rotateX(Math.PI / 2));
+      for (const [x, y, w] of [[0.3, 0.17, 0.12], [0.55, 0.11, 0.08], [0.62, 0.2, 0.05]]) hinge.add(mesh(new THREE.BoxGeometry(w, 0.0025, 0.0006), M(0x8a857c, { metalness: 0.8, roughness: 0.4 }), x, y, zf + s * 0.0023).rotateZ(0.15));
+      hinge.add(mesh(new THREE.CircleGeometry(0.03, 8), rust, 0.2, 0.08, zf + s * 0.0023).rotateY(s < 0 ? Math.PI : 0));
+      // 들여다보는 창
+      hinge.add(mesh(new THREE.BoxGeometry(0.2, 0.07, 0.006), iron, 0.46, 1.62, zf));
+      hinge.add(mesh(new THREE.BoxGeometry(0.16, 0.03, 0.007), M(0x050505, { roughness: 1 }), 0.46, 1.62, zf));
+      // 자물쇠 판
+      hinge.add(mesh(new THREE.BoxGeometry(0.07, 0.2, 0.006), iron, 0.84, 1.08, zf));
+      hinge.add(mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.008, 10), M(0x6f6a5a, { metalness: 0.9, roughness: 0.35 }), 0.84, 1.13, zf).rotateX(Math.PI / 2));
+    }
+    for (const y of [0.25, 1.04, 1.85]) {
+      g.add(mesh(new THREE.BoxGeometry(0.03, 0.12, 0.07), iron, -0.465, y, 0));
+      g.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.13, 8), iron, -0.465, y, 0));
+    }
+    const chip = M(0x4a3a2c, { roughness: 0.9 });
+    for (const [x, y, w, h] of [[-0.5, 0.6, 0.082, 0.07], [0.5, 1.4, 0.082, 0.12], [-0.5, 1.75, 0.082, 0.05], [0.2, 2.15, 0.12, 0.082]])
+      g.add(mesh(new THREE.BoxGeometry(w, h, 0.122), chip, x, y, 0));
+  }
   hinge.add(mesh(new THREE.SphereGeometry(0.03, 10, 8), M(0x8a7a50, { metalness: 0.9, roughness: 0.3 }), 0.84, 1.0, -0.04));
   // 문 판자 홈
   for (let i = 0; i < 3; i++) hinge.add(mesh(new THREE.BoxGeometry(0.004, 2.0, 0.052), M(0x24180f), 0.23 + i * 0.23, 1.04, 0));
