@@ -1480,15 +1480,15 @@ export class Stage {
     const g = new THREE.Group(); // 판 + 상자. g.position.y = 판 윗면 높이(테이블 기준)
     // 2026-11-13: 상자 바닥 판도 테이블과 같은 펠트(같은 무늬·색) → 다 올라오면 원래 테이블 위에 상자가 그냥 놓인 것처럼 보인다
     const feltTop = this.table.rects[side].lid.children[0].material;
-    const edge = new THREE.MeshStandardMaterial({ color: 0x0d2624, roughness: 0.9 });
+    const edge = new THREE.MeshStandardMaterial({ color: 0x16231c, roughness: 0.9 });
     const plate = new THREE.Mesh(new THREE.BoxGeometry(RHOLE.hx * 2 - 0.002, 0.006, RHOLE.hz * 2 - 0.002), [edge, edge, feltTop, edge, edge, edge]);
     plate.receiveShadow = true;
     plate.position.y = -0.003;
     g.add(plate);
     // 상자 (어두운 나무 + 쇠 테두리) + 경첩에 달린 뚜껑
     const crate = new THREE.Group();
-    const wood = new THREE.MeshStandardMaterial({ color: 0x3a2416, roughness: 0.7 });
-    const iron = new THREE.MeshStandardMaterial({ color: 0x2a2a2f, metalness: 0.8, roughness: 0.4 });
+    const wood = new THREE.MeshStandardMaterial(withGrit({ color: 0x3a2416, roughness: 0.7 }, 'wood')); // (45차) 나뭇결·때
+    const iron = new THREE.MeshStandardMaterial(withGrit({ color: 0x2a2a2f, metalness: 0.8, roughness: 0.4 }, 'metal'));
     const bw = RECT.w * 0.74;
     const bd = RECT.d * 0.78;
     const bh = 0.07;
@@ -1502,6 +1502,60 @@ export class Stage {
     const lid = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.014, bd), wood);
     lid.position.set(0, 0.007, dir * (bd / 2));
     lidPivot.add(lid);
+    // (45차 디테일) 널빤지 이음 줄, 네 귀의 쇠 덧대, 뚜껑을 가로지르는 쇠띠 두 줄과 찍힌 표시, 걸쇠, 옆 손잡이 줄
+    {
+      const gap = new THREE.MeshStandardMaterial({ color: 0x140c07, roughness: 0.9 });
+      const rope = new THREE.MeshStandardMaterial({ color: 0x8a7a58, roughness: 0.95 });
+      for (const y of [bh * 0.3, bh * 0.82]) {
+        for (const sz of [-1, 1]) {
+          const ln = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.99, 0.0012, 0.0008), gap);
+          ln.position.set(0, y, sz * (bd / 2 + 0.0003));
+          crate.add(ln);
+        }
+        for (const sx of [-1, 1]) {
+          const ln = new THREE.Mesh(new THREE.BoxGeometry(0.0008, 0.0012, bd * 0.99), gap);
+          ln.position.set(sx * (bw / 2 + 0.0003), y, 0);
+          crate.add(ln);
+        }
+      }
+      for (const sx of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.014, bh, 0.0026), iron);
+          c1.position.set(sx * (bw / 2 - 0.006), bh / 2, sz * (bd / 2 + 0.0012));
+          const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.0026, bh, 0.014), iron);
+          c2.position.set(sx * (bw / 2 + 0.0012), bh / 2, sz * (bd / 2 - 0.006));
+          crate.add(c1, c2);
+          for (const y of [0.012, bh - 0.012]) {
+            const rv = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 6, 5), iron);
+            rv.position.set(sx * (bw / 2 - 0.006), y, sz * (bd / 2 + 0.0026));
+            crate.add(rv);
+          }
+        }
+      for (const sx of [-1, 1]) {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.07, 0.0165, bd + 0.004), iron);
+        strap.position.set(sx * bw * 0.3, 0, 0);
+        lid.add(strap);
+      }
+      const stamp = new THREE.MeshStandardMaterial({ color: 0x1a100a, roughness: 0.95 });
+      for (const [w, d, x, z] of [[0.05, 0.0024, 0, -0.018], [0.05, 0.0024, 0, 0.018], [0.0024, 0.036, -0.025, 0], [0.0024, 0.036, 0.025, 0], [0.03, 0.0026, 0, 0]]) {
+        const sm = new THREE.Mesh(new THREE.BoxGeometry(w, 0.0006, d), stamp);
+        sm.position.set(x, 0.0073, z);
+        lid.add(sm);
+      }
+      const hasp = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.022, 0.003), iron);
+      hasp.position.set(0, -0.006, dir * (bd / 2 + 0.0018));
+      lid.add(hasp);
+      const staple = new THREE.Mesh(new THREE.TorusGeometry(0.0045, 0.0013, 6, 12), iron);
+      staple.position.set(0, bh * 0.72, dir * (bd / 2 + 0.003));
+      staple.rotation.y = Math.PI / 2;
+      crate.add(staple);
+      for (const sx of [-1, 1]) {
+        const h = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0028, 6, 14, Math.PI), rope);
+        h.position.set(sx * (bw / 2 + 0.002), bh * 0.62, 0);
+        h.rotation.set(Math.PI, Math.PI / 2, 0);
+        crate.add(h);
+      }
+    }
     crate.add(lidPivot);
     g.add(crate);
     this.add(g);
@@ -2344,6 +2398,36 @@ export class Stage {
       knob.rotation.z = Math.PI / 2;
       knob.position.set(sx * 0.11, 0.06, 0.02);
       p.add(plate, back, handle, knob);
+      // (45차 디테일) 뒤판의 볼트 넷, 위쪽 경고 띠(누런 바탕에 검은 빗금), 손잡이의 붉은 충전 단추와 켜진 작은 불, 쇠판을 무는 테
+      {
+        const xo = sx * 0.0355;
+        for (const y of [-0.105, 0.105]) for (const zz of [-0.058, 0.058]) {
+          const b = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.004, 8), steel);
+          b.rotation.z = Math.PI / 2;
+          b.position.set(xo, y, zz);
+          p.add(b);
+        }
+        const warn = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.03, 0.11), new THREE.MeshStandardMaterial({ color: 0x9c7c1e, roughness: 0.75 }));
+        warn.position.set(xo, 0.07, 0);
+        p.add(warn);
+        for (let i = 0; i < 6; i++) {
+          const sl = new THREE.Mesh(new THREE.BoxGeometry(0.0024, 0.036, 0.007), new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.8 }));
+          sl.position.set(xo + sx * 0.0004, 0.07, -0.046 + i * 0.0185);
+          sl.rotation.x = 0.6;
+          p.add(sl);
+        }
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.008, 12), new THREE.MeshStandardMaterial({ color: 0x8e1512, roughness: 0.45 }));
+        btn.position.set(sx * 0.068, 0.058, -0.012);
+        p.add(btn);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 8, 6), new THREE.MeshStandardMaterial({ color: 0x331a04, emissive: 0xff8a1a, emissiveIntensity: 2.4 }));
+        lamp.position.set(sx * 0.094, 0.03, 0.031);
+        p.add(lamp);
+        for (const zz of [-0.066, 0.066]) {
+          const fr = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.236, 0.004), mat);
+          fr.position.set(sx * 0.002, 0, zz);
+          p.add(fr);
+        }
+      }
       // 스프링 선: 손잡이에서 바깥으로 (화면 밖까지)
       const coil = [];
       const N = 110;

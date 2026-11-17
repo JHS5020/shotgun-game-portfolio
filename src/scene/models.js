@@ -675,6 +675,21 @@ function makeZippo() {
   const BH = 0.035;
   const LH = 0.0145;
   z.add(mesh(roundSlab(ZW, BH, ZD, 0.003), chrome, 0, BH / 2, 0));
+  // (45차 디테일) 앞면에 새긴 가는 테두리와 마름모 무늬, 닳아 누렇게 드러난 아래 모서리, 바닥의 나사
+  for (const [w, h, x, y] of [
+    [ZW * 0.74, 0.0005, 0, BH * 0.9],
+    [ZW * 0.74, 0.0005, 0, BH * 0.12],
+    [0.0005, BH * 0.78, -ZW * 0.37, BH * 0.51],
+    [0.0005, BH * 0.78, ZW * 0.37, BH * 0.51],
+  ]) z.add(mesh(new THREE.BoxGeometry(w, h, 0.0003), dark, x, y, ZD / 2 + 0.0001));
+  const dia = mesh(new THREE.BoxGeometry(0.0075, 0.0075, 0.0003), dark, 0, BH * 0.52, ZD / 2 + 0.0001);
+  dia.rotation.z = Math.PI / 4;
+  z.add(dia);
+  const dia2 = mesh(new THREE.BoxGeometry(0.004, 0.004, 0.0004), chrome, 0, BH * 0.52, ZD / 2 + 0.0002);
+  dia2.rotation.z = Math.PI / 4;
+  z.add(dia2);
+  z.add(mesh(new THREE.BoxGeometry(ZW * 0.9, 0.0016, ZD * 1.004), M(0x9a7d3c, { metalness: 0.85, roughness: 0.45 }), 0, 0.0012, 0));
+  z.add(mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.0006, 8), steel, ZW * 0.2, -0.0002, 0));
   // 몸통과 뚜껑 사이 가는 선
   z.add(mesh(new THREE.BoxGeometry(ZW * 1.002, 0.0008, ZD * 1.002), steel, 0, BH - 0.0004, 0));
   // 바람막이(구멍 뚫린 쇠 통) + 구멍
@@ -1585,6 +1600,15 @@ function makeGlove(thumbSide) {
   palmGeo.rotateX(Math.PI / 2); // 모양의 y → 손가락 방향(+Z), 두께 → Y
   const palm = mesh(palmGeo, cloth, 0, 0, 0);
   g.add(palm);
+  // (45차 디테일 — 신사의 장갑) 손목 끝의 말아 접은 단, 손등의 검은 단추 하나와 짧은 트임. (손목·소매는 여전히 없다 — 손만 떠 있다)
+  {
+    const hem = mesh(new THREE.CapsuleGeometry(0.0138, 0.046, 4, 12), M(0xdedad0, { roughness: 0.95 }, 'cloth'), 0, 0.0005, L0 + 0.0015);
+    hem.rotation.z = Math.PI / 2;
+    hem.scale.set(1, 1, 0.5);
+    g.add(hem);
+    g.add(mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.0016, 12), M(0x0d0c0e, { roughness: 0.35, metalness: 0.3 }), -thumbSide * 0.012, 0.0138, L0 + 0.013));
+    g.add(mesh(new THREE.BoxGeometry(0.0011, 0.0008, 0.016), seam, -thumbSide * 0.021, 0.0131, L0 + 0.012));
+  }
   // 손등 박음질 세 줄
   for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.0018, 0.001, 0.034), seam, -0.015 + i * 0.015, 0.0132, 0.0));
 
