@@ -533,3 +533,34 @@ describe('(51차) 딜러 알약', () => {
     }
   });
 });
+
+describe('59차 규칙', () => {
+  it('변환기: 가진 개수 + 받는 개수가 3 미만이면 안 나오고, 이미 있으면 안 나오고, 한 번에 둘 이상 안 나옴', () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const g = new Game({ seed });
+      for (const side of ['player', 'dealer']) {
+        const n = g.itemCount(side);
+        const conv = g.items[side].filter((x) => x === 'converter').length;
+        if (n < 3) expect(conv).toBe(0);
+        expect(conv).toBeLessThanOrEqual(1);
+      }
+      // 이미 변환기를 가진 채로 다시 받기
+      g.debugSetItems('player', ['converter', 'beer', 'saw']);
+      g._events = [];
+      g._reload();
+      g._flush();
+      expect(g.items.player.filter((x) => x === 'converter').length).toBe(1);
+    }
+  });
+  it('수갑 중에 탄이 다 떨어져 새로 장전하면 수갑이 풀림', () => {
+    const g = new Game({ seed: 3 });
+    g.cuff.dealer = 1;
+    g._events = [];
+    g._reload();
+    const ev = g._flush();
+    const i = ev.findIndex((e) => e.type === 'uncuffed' && e.side === 'dealer');
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(i).toBeLessThan(ev.findIndex((e) => e.type === 'reload'));
+    expect(g.cuff.dealer).toBe(0);
+  });
+});

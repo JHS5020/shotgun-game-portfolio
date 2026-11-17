@@ -432,6 +432,7 @@ export class Game {
     this.maxHp = cfg.maxHp;
     this.hp = { player: cfg.maxHp, dealer: cfg.maxHp };
     this.items = { player: emptySlots(), dealer: emptySlots() };
+    this.cuff = { player: 0, dealer: 0 }; // (59차) 새 라운드는 수갑 없이 (풀리는 연출 없이 바로)
     this._emit({ type: 'roundStart', round: this.round, maxHp: cfg.maxHp });
     this._reload();
   }
@@ -458,6 +459,8 @@ export class Game {
     this.tally = { live, blank };
     this.knowledge = { player: new Map(), dealer: new Map() };
     this.sawActive = false;
+    // (59차 사용자) 수갑 중에 탄이 다 떨어지면(쏘기든 맥주든) 새로 장전하기 전에 수갑이 풀린다
+    for (const side of ['player', 'dealer']) if (this.cuff[side] !== 0) this._emit({ type: 'uncuffed', side });
     this.cuff = { player: 0, dealer: 0 };
     this.turn = 'player';
 
@@ -465,16 +468,25 @@ export class Game {
     const lost = { player: [], dealer: [] }; // (51차) 칸이 꽉 차서 못 받은 아이템 (상자에서 보여 주기만 하고 도로 들어감)
     const count = itemsForLoad(this.round, total, rng);
     for (const side of ['player', 'dealer']) {
+      // (59차 사용자) 변환기 조건 — 이미 갖고 있으면 안 나옴 / 한 번에 두 개 이상 안 나옴 /
+      // 지금 가진 개수 + 이번에 받는 개수(±1 적용 뒤)가 3개 이상일 때만 나옴
+      let convOk = this.items[side].filter(Boolean).length + count >= 3 && !this.items[side].includes('converter');
+      const pick = () => {
+        const pool = convOk ? ITEM_IDS : ITEM_IDS.filter((x) => x !== 'converter');
+        const id = pool[randInt(rng, 0, pool.length - 1)];
+        if (id === 'converter') convOk = false;
+        return id;
+      };
       for (let k = 0; k < count; k++) {
         // 빈 칸 중 무작위 한 칸에 놓는다 (칸이 다 차면 더 주지 않는다)
         const empties = [];
         for (let i = 0; i < MAX_ITEMS; i++) if (!this.items[side][i]) empties.push(i);
         if (empties.length === 0) {
-          for (let r = k; r < count; r++) lost[side].push(ITEM_IDS[randInt(rng, 0, ITEM_IDS.length - 1)]);
+          for (let r = k; r < count; r++) lost[side].push(pick());
           break;
         }
         const slot = empties[randInt(rng, 0, empties.length - 1)];
-        const id = ITEM_IDS[randInt(rng, 0, ITEM_IDS.length - 1)];
+        const id = pick();
         this.items[side][slot] = id;
         given[side].push({ slot, id });
       }

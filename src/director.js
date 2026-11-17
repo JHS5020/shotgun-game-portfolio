@@ -189,15 +189,17 @@ export class Director {
       await st.fade(0, 1400);
     }
     this.home = 'sit';
+    // (59차 사용자) 새 라운드: 수갑은 모두 없앤 상태로 → 라이프를 새로 표시 → 딜러가 수갑 없이 등장 → 아이템 받기
+    for (const side of ['player', 'dealer']) this._removeCuffs(side);
+    this.hud.title(`ROUND ${e.round}`);
+    this.hud.caption(`${e.round}라운드 — 체력 ${e.maxHp}`, 'round');
+    await this.peekBoard(() => this.ledFill());
     await st.look('sit', 600);
     if (st.dealerGone()) {
       this.sound.drone();
       await st.dealerReturn(1800, this.sound);
     }
     st.gazeAtPlayer();
-    this.hud.title(`ROUND ${e.round}`);
-    this.hud.caption(`${e.round}라운드 — 체력 ${e.maxHp}`, 'round');
-    await this.peekBoard(() => this.ledFill());
     // (50차 사용자) 라이프 확인 뒤, 아이템을 받기 전에: 지난 라운드 아이템이 남아 있으면 칸 묶음 판째 바뀐다
     const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
     if (any) {
@@ -329,7 +331,7 @@ export class Director {
         let clanked = false;
         // (2026-11-15 사용자) 0.42초는 너무 느렸다 → 0.26초 (예전 빠르던 것과 그 사이)
         await animate(
-          260,
+          182, // (59차 사용자) 30% 빠르게 (0.26 → 0.182초)
           (k) => {
             const a = Math.sin(k * Math.PI) * 0.5;
             if (!clanked && k > 0.4) {
@@ -344,7 +346,7 @@ export class Director {
           },
           ease.inOut,
         );
-        if (i < times - 1) await wait(130);
+        if (i < times - 1) await wait(91);
       } else {
         this.sound.clank();
         // 내 손목의 수갑: 손목에 걸린 고리를 축으로, 위로 선 나머지 부분이 시계 방향으로 20도쯤 넘어갔다 돌아온다 (철컥)
@@ -838,7 +840,7 @@ export class Director {
     this.hp[e.side] = e.hp;
     if (e.amount > 0) {
       this.sound.heal();
-      if (e.side === 'player') st.flash('#5fd38a', 600, 0.35);
+      // (59차 사용자) 회복할 때 화면 초록 테두리 효과 삭제
       this.hud.caption(`${e.side === 'player' ? '내' : '딜러'} 체력 +${e.amount}`, 'heal');
       await this.peekBoard(() => this.ledChange(e.side, e.hp - e.amount, e.hp));
     } else {

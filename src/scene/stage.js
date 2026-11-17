@@ -2292,6 +2292,17 @@ export class Stage {
       by === 'player'
         ? V(STRIP.x - (STRIP.cell * STRIP.n) / 2 - 0.05 + j() * 0.5, T + 0.012, TZ + STRIP.z + 0.06 + j() * 0.4) // (2026-11-15 사용자) 탄 막대 왼쪽 아래(내 쪽)
         : V(-0.13 + j(), T + 0.012, -0.04 + j());
+    // (59차 사용자) 바로 전 탄피와는 다른 자리에: 세 자리 중 지난번이 아닌 곳 (+ 약간의 흔들림)
+    {
+      const spots = by === 'player' ? [[0, 0], [0.055, -0.04], [-0.035, 0.05]] : [[0, 0], [-0.06, 0.045], [0.05, 0.05]];
+      this._shellSpot ??= {};
+      const last = this._shellSpot[by] ?? -1;
+      let i = Math.floor(Math.random() * spots.length);
+      if (i === last) i = (i + 1 + Math.floor(Math.random() * (spots.length - 1))) % spots.length;
+      this._shellSpot[by] = i;
+      land.x += spots[i][0];
+      land.z += spots[i][1];
+    }
     const g = 9.8;
     const vy0 = by === 'player' ? 1.25 + Math.random() * 0.2 : 1.1 + Math.random() * 0.2; // 위로 튀는 속도 (2026-11-15 사용자: 내 탄피 조금 더 낮게)
     const dy = p0.y - land.y;
