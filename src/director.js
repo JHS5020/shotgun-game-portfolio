@@ -223,7 +223,7 @@ export class Director {
       this.sound.whirr();
       await st.supplyItems(e.itemsGiven, () => this.sound.insert(), e.itemsLost, async (side) => {
         if (side !== 'player') return wait(700);
-        await this.say('아쉽군... 이건 가질 수 없어.');
+        await this.say('아쉽겠군... 더 이상 가질 수 없는데.');
       });
       await wait(400);
     }
@@ -266,7 +266,7 @@ export class Director {
         this.sound.shellLoad();
         // (2026-11-15 사용자) 탄 넣는 속도 조금 더 빠르게 (200+90 → 160+60ms) → (27차) 20% 더 빠르게 (128+48ms)
         await animate(
-          77, // (51차 사용자) 40% 더 빠르게 (128 → 77ms, 48 → 29ms)
+          128, // (52차) 51차에 잘못 알아듣고 40% 빠르게 했던 것 되돌림
           (k) => {
             const a = Math.sin(k * Math.PI);
             tq.setFromAxisAngle(ax, -a * 0.32);
@@ -275,13 +275,13 @@ export class Director {
           ease.inOut,
         );
         st.gunJolt(0.004);
-        if (i < n - 1) await wait(29);
+        if (i < n - 1) await wait(48);
       }
       st.gloveFollow = held;
     } else {
       for (let i = 0; i < n; i++) {
         this.sound.shellLoad();
-        await wait(125);
+        await wait(208);
       }
     }
     // 마지막 탄을 넣으면 곧바로 총을 내려놓는다 (on_reload)
@@ -628,16 +628,17 @@ export class Director {
         s.shotCut(0.1);
         // 반동 애니메이션은 끝날 때 총을 '쏘기 전 자리'로 되돌린다 → 다 끝난 뒤에 총을 테이블로 옮겨야 한다 (치명적 오류였음)
         this._firing = st.fire(true);
+        // (52차 사용자) 화면 전체가 새하얗지 않게: 총구 섬광이 나를 향해 터지며 딜러·주변을 비추고, 그 빛에 따른 그림자가 보인 채 → 암전
         const fl = st.fx.flash;
-        fl.style.background = '#ffffff';
-        fl.style.opacity = '1';
-        await wait(100);
+        fl.style.background = '#fff2d8';
+        fl.style.opacity = '0.38';
+        await wait(130);
         this._blackout();
         fl.style.opacity = '0';
       } else if (dealerSelfHit) {
         // 딜러가 자기를 쐈다 (사용자 GIF): 섬광에 얼굴이 하얗게 → 순식간에 사라지고, 총은 튕겨 올랐다 테이블에 떨어진다
         s.shot();
-        st.flash('#fff4d0', 350);
+        st.flash('#fff4d0', 260, 0.35);
         st.shake(0.03);
         countOut();
         await st.dealerShotSelf(e.shell);
@@ -711,7 +712,7 @@ export class Director {
         else await st.dealerMoveGun(['dealerReady'], 650, st.gripReady());
         await st.pump({ eject: e.shell, by: 'dealer' });
         countOut();
-        await wait(400);
+        await wait(200); // (52차) 덜 기다림
         // 2026-11-13 사용자: 딜러는 직접 내려놓지 않는다 — 다 쐈으면 손은 제자리로 돌아가고, 총은 저절로 빠르게 테이블 제자리로
         await st.dealerDropGun();
       }
@@ -841,9 +842,8 @@ export class Director {
       this.hud.caption(`${e.side === 'player' ? '내' : '딜러'} 체력 +${e.amount}`, 'heal');
       await this.peekBoard(() => this.ledChange(e.side, e.hp - e.amount, e.hp));
     } else {
-      // 체력이 가득 → 전광판을 보러 가지 않는다
-      await wait(300);
-      await this.goHome(450);
+      // (52차 사용자) 체력이 가득해도 전광판은 보러 간다 — 바뀌는 것 없이 보여 주기만
+      await this.peekBoard(() => wait(1100));
     }
   }
   async on_healBlocked(e) {
@@ -1257,23 +1257,29 @@ export class Director {
       // 시선은 기본 시점으로 딱 맞춘다. 모든 아이템 연출은 이 상태(기본 시점 + 앞 가운데)에서 시작한다
       // (2026-11-13 사용자) 시선은 그대로, 아이템만 슉 내 가슴 앞으로 와서 자리 잡고 → 곧바로 그 아이템 연출.
       // 어느 칸에서 오든 가져오는 것만 다르고(칸 8개), 그다음 연출은 아이템마다 늘 같다
-      const base = st.view('base');
-      const front = this._itemFront(e.item);
-      const atBase = st.camPos.distanceTo(base.pos) < 0.02 && st.camLook.distanceTo(base.look) < 0.02;
-      // (2026-11-13 사용자, GIF 공통) 아이템은 먼저 내 가슴 쪽 — 화면 아래 안 보이는 곳 — 으로 가져온 다음에 행동을 시작한다.
-      // 내 네모 칸 위 보이는 곳에 멈췄다가 다음 행동을 하는 게 아니다
-      st.follow(m, 0.6); // 내 손에 든 아이템 쪽으로 시선이 아주 살짝 따라간다
-      const slow = e.item === 'pill'; // (34차 사용자) 알약은 가져오는 게 너무 빨랐다
-      await Promise.all([st.liftArc(m, this._chest(), slow ? 520 : 300, { scale: 1, quat: this._frontQuat(e.item, front, base.pos) }), atBase ? null : st.cameraTo(base, 300)]);
-      await wait(slow ? 220 : 140);
-      // 가슴에서 올라오면서 곧바로 그 아이템의 행동으로 이어진다 (돋보기·수갑은 각자 연출에서 꺼낸다)
-      // 톱도 암흑시야에서 바로 세우며 올라온다 (보이는 앞 가운데에 먼저 놓지 않는다)
-      // 대포폰도 암흑시야에서 톱처럼 올라오며 펼친다 (_phone)
-      if (!['magnifier', 'cuffs', 'saw', 'phone'].includes(e.item)) await moveTo(m, { pos: front }, slow ? 420 : 180, slow ? ease.inOut : ease.out);
+      await this._playerFetch(m, e.item);
     } else {
       // 가져오는 곡선이 그대로 그 아이템 연출로 이어진다 (중간에 멈춰 있지 않는다)
       this.active.glove = await this._dealerFetch('dealer', e.slot, m, e.item);
     }
+  }
+  /**
+   * 내가 아이템을 가져오는 공통 동작 (내 칸이든 아드레날린으로 빼앗은 딜러 칸이든 같은 코드):
+   * 먼저 내 가슴 쪽 암흑시야로 가져온 다음 → 그 아이템의 쥐는 방향으로 올라와 행동 시작
+   */
+  async _playerFetch(m, id, far = false) {
+    const st = this.stage;
+    const base = st.view('base');
+    const front = this._itemFront(id);
+    const atBase = st.camPos.distanceTo(base.pos) < 0.02 && st.camLook.distanceTo(base.look) < 0.02;
+    // (2026-11-13 사용자, GIF 공통) 아이템은 먼저 내 가슴 쪽 — 화면 아래 안 보이는 곳 — 으로 가져온 다음에 행동을 시작한다.
+    st.follow(m, 0.6); // 내 손에 든 아이템 쪽으로 시선이 아주 살짝 따라간다
+    const slow = id === 'pill'; // (34차 사용자) 알약은 가져오는 게 너무 빨랐다
+    const ms = (slow ? 520 : 300) + (far ? 200 : 0);
+    await Promise.all([st.liftArc(m, this._chest(), ms, { scale: 1, quat: this._frontQuat(id, front, base.pos) }), atBase ? null : st.cameraTo(base, 300)]);
+    await wait(slow ? 220 : 140);
+    // 가슴에서 올라오면서 곧바로 그 아이템의 행동으로 이어진다 (돋보기·수갑·톱·대포폰은 각자 연출에서 꺼낸다)
+    if (!['magnifier', 'cuffs', 'saw', 'phone'].includes(id)) await moveTo(m, { pos: front }, slow ? 420 : 180, slow ? ease.inOut : ease.out);
   }
   /** 내 가슴 앞: 기본 시점에서 화면 아래 밖 (아이템을 먼저 가져오는 곳) */
   _chest() {
@@ -2798,7 +2804,7 @@ export class Director {
       st.handPose[pk] = null;
       await st.glovesRest(450);
       st.gazeAtPlayer();
-      await wait(500);
+      await wait(150); // (52차) 딜러는 곧바로 다음 행동
     }
   }
 
@@ -2821,7 +2827,7 @@ export class Director {
       valve.rotation.y = 0; // 기본 = 세로
       const { setTop } = m.userData;
       st.holdSway(m, { amp: 0.8 });
-      await st.flow([{ obj: m, keys: [{ pos, quat: qF, scale: 1.5 }] }], 250, ease.out);
+      await st.flow([{ obj: m, keys: [{ pos, quat: qF, scale: 1.5 }] }], 380, ease.out);
       // (37차 사용자) 쓰는 동안 천천히 얼굴 쪽으로 다가오며 조금 들어 올린다 — 떨림 없이, 두 손으로 기계를 잡고 균형을 잡듯
       // 앞뒤·좌우로 느리고 고르게 기운다. 스위치 양옆의 흰 표시등 네 개가 한꺼번에 삑 삑 삑 삑
       const near = st.viewPointOf(base, 0.21, 0.0, -0.028);
@@ -2837,10 +2843,10 @@ export class Director {
         m.position.x += Math.sin(wt * 3.9 + 2.9) * 0.011 * u;
         m.position.y += Math.sin(wt * 5.2 + 0.6) * 0.0025 * u;
       };
-      // (51차 사용자) 다가오고 멀어지는 것 50% 빠르게
-      const APP = 870; // 다가오는 시간 (1450 → 870)
-      const B0 = 220; // 첫 삑
-      const PER = 150; // 삑 주기
+      // (52차 사용자) 다가오는 건 원래 속도 그대로 (빠르게 한 건 멀어지는 것만)
+      const APP = 1450; // 다가오는 시간
+      const B0 = 380; // 첫 삑
+      const PER = 215; // 삑 주기
       let blips = 0;
       await animate(APP, (k, raw) => {
         const ms = raw * APP;
@@ -2849,7 +2855,7 @@ export class Director {
         lift = k;
         balance(1);
         const bi = Math.floor((ms - B0) / PER);
-        const on = ms >= B0 && bi < 4 && (ms - B0) % PER < 75;
+        const on = ms >= B0 && bi < 4 && (ms - B0) % PER < 105;
         setTop(on);
         if (on && bi >= blips) {
           blips = bi + 1;
@@ -3040,7 +3046,7 @@ export class Director {
     // 나는 왼쪽으로 휙, 딜러는 쥔 왼손으로 바깥쪽(딜러 왼쪽)으로 던져 버린다
     this._toss(mine ? -1 : a.glove === 'r' ? -1 : 1);
     if (!mine) st.gazeAtPlayer();
-    await wait(500);
+    await wait(mine ? 500 : 150);
   }
 
   // ───────── 알약 ─────────
@@ -3730,11 +3736,11 @@ export class Director {
     const st = this.stage;
     if (e.side === 'player') {
       // 빼앗은 아이템이 내 앞으로 떠 온다
+      // (52차 사용자) 빼앗은 것도 내 아이템과 똑같이: 암흑시야(가슴)로 먼저 가져온 뒤 그 아이템 연출 (방향도 내 쪽으로 맞음)
       const m = st.takeSlotItem('dealer', e.slot, e.item);
       st.gazeAt(m.position);
-      await st.look('base', 500);
-      await moveTo(m, { pos: this._front(0.34, 0.02, -0.06), scale: 1 }, 500);
-      this._faceMe(m, -0.4);
+      if (e.item === 'cuffs' && m.userData.setFold) animate(300, (k) => m.userData.setFold(1 - k), ease.inOut);
+      await this._playerFetch(m, e.item, true);
       this.active = { side: 'player', item: e.item, mesh: m, stolen: true };
       st.gazeAtPlayer();
     } else {
@@ -3891,7 +3897,7 @@ export class Director {
     }, ease.linear);
     this._toss(e.side === 'player' ? -1 : 1);
     if (e.side !== 'player') st.gazeAtPlayer();
-    await wait(400);
+    await wait(e.side === 'player' ? 400 : 150);
     if (e.side === 'player') await this.goHome(500);
   }
 

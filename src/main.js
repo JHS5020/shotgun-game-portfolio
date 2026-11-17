@@ -244,7 +244,10 @@ async function playBatch(events) {
       game.debugSetTurn('player');
       await director.play({ type: 'turn', side: 'player' }, game);
     } else {
-      if (turned) saveSnap(); // 딜러 차례 시작점
+      if (turned) {
+        saveSnap(); // 딜러 차례 시작점
+        dealerChain = false; // 새 차례의 첫 행동은 평소처럼 뜸을 들인다
+      }
       await runDealer();
       return;
     }
@@ -264,7 +267,7 @@ async function runDealer() {
   await director.dealerThink(game, quick);
   if (getEpoch() !== ep) return;
   const action = decideDealerAction(game);
-  if (action.kind === 'item') dealerChain = true;
+  dealerChain = true; // 아이템이든 자기를 쏴 공포탄이든 — 딜러 차례가 이어지면 곧바로 다음 행동
   await playBatch(runDealerAction(game, action));
 }
 

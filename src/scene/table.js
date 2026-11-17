@@ -394,8 +394,9 @@ export function buildTable(scene) {
     slab.position.y = -0.0042;
     pg.add(top, slab);
     group.add(pg);
-    const pit = new THREE.Mesh(new THREE.BoxGeometry(GHOLE.hx * 2 + 0.004, 0.035, GHOLE.hz * 2 + 0.004), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide }));
-    pit.position.set(gd.x, T - 0.0175, gd.z);
+    // (52차) 구덩이를 깊게 — 판이 구덩이 바닥과 같은 높이까지 내려가 검게 깜빡이던 것(면이 겹침) 수정
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(GHOLE.hx * 2 + 0.004, 0.3, GHOLE.hz * 2 + 0.004), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide }));
+    pit.position.set(gd.x, T - 0.15, gd.z);
     group.add(pit);
     grids.push({ ...gd, panel: pg, home: pg.position.clone() });
   }
@@ -422,7 +423,7 @@ export function buildTable(scene) {
   {
     const brass = new THREE.MeshStandardMaterial(withGrit({ color: 0x8f733a, metalness: 0.85, roughness: 0.42 }, 'metal'));
     const pts = [];
-    const STEP = 0.135; // (51차 사용자) 너무 많았다 → 절반 아래로 줄임
+    const STEP = 0.17; // (51차 사용자) 너무 많았다 → 절반 아래로 → (52차) 20% 더 줄임
     for (let x = -HALF_W + 0.03; x <= HALF_W - 0.03 + 1e-6; x += STEP) for (const sz of [-1, 1]) pts.push([x, sz * (HALF_D + RW * 0.24)]);
     for (let z = -HALF_D + 0.03; z <= HALF_D - 0.03 + 1e-6; z += STEP) for (const sx of [-1, 1]) pts.push([sx * (HALF_W + RW * 0.24), z]);
     const tacks = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0034, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), brass, pts.length);
@@ -593,7 +594,8 @@ export function buildTable(scene) {
   const board = new THREE.Group();
   board.position.copy(LBOARD);
   board.lookAt(V(0, T, LBOARD.z)); // +z(화면) 가 가운데(-x)를 향한다
-  const housingMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x2a2724, metalness: 0.6, roughness: 0.5 }));
+  // (52차 사용자, 참고 GIF) 새것 같던 몸통 → 녹슬고 때 탄 두꺼운 쇠 상자
+  const housingMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x4a3d31, metalness: 0.45, roughness: 0.78 }, 'metal'));
   const tilt = new THREE.Group();
   tilt.position.y = 0.062;
   tilt.rotation.x = -0.32; // 살짝 위를 본다
@@ -604,6 +606,15 @@ export function buildTable(scene) {
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.156, 0.068), new THREE.MeshBasicMaterial({ map: led.texture, toneMapped: false }));
   screen.position.z = 0.0262;
   tilt.add(housing, bezel, screen);
+  // (52차) 화면을 두르는 두툼한 쇠 테 (모서리가 닳고 녹 번짐)
+  {
+    const rimM = new THREE.MeshStandardMaterial(withGrit({ color: 0x5a4a3a, metalness: 0.5, roughness: 0.7 }, 'metal'));
+    for (const [w, h, x, y] of [[0.176, 0.008, 0, 0.0385], [0.176, 0.008, 0, -0.0385], [0.008, 0.07, 0.084, 0], [0.008, 0.07, -0.084, 0]]) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.007), rimM);
+      r.position.set(x, y, 0.026);
+      tilt.add(r);
+    }
+  }
   for (const x of [-0.081, 0.081]) {
     const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.003, 8), new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 1 }));
     sc.rotation.x = Math.PI / 2;

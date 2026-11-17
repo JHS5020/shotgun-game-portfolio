@@ -777,7 +777,7 @@ export class Hud {
   _modal(html, buttons) {
     this.modalButtons = buttons;
     const layer = this.$('.modal-layer');
-    layer.innerHTML = `<div class="modal">${html}</div>`;
+    layer.innerHTML = `<div class="modal fog">${html}</div>`;
     layer.classList.remove('hidden');
   }
   closeModal() {

@@ -2,7 +2,7 @@
 // 플레이어는 손이 없다. 시선(카메라)만 움직이고, 물건이 시야 앞으로 떠 와서 쓰인다.
 import * as THREE from 'three';
 import { tick, animate, moveTo, aimQuat, ease, wait, PAUSE } from './anim.js';
-import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, makeChair, makeDoor, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
+import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeChair, makeDoor, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { withGrit } from './grit.js';
@@ -272,7 +272,7 @@ export class Stage {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 9), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.z = 0.6;
-    floor.receiveShadow = true;
+    floor.receiveShadow = false; // (52차 사용자) 테이블 밑 바닥에 아이템 그림자가 비쳐 보이던 것 — 그림자는 테이블 위에만
     s.add(floor);
 
     // 2026-11-13: 참고 GIF처럼 방을 좁게 — 딜러 시선에서 양옆 벽과 소품, 딜러 뒤 조명이 보인다 (모양은 우리 디자인)
@@ -1728,7 +1728,8 @@ export class Stage {
           await wait(80);
         }
         // (51차 사용자) 칸이 꽉 차서 못 받는 아이템: 상자에서 떠올라 보여 주고 → 「아쉽군… 이건 가질 수 없어.」 → 도로 어둠 속으로
-        for (const id of lost?.[side] ?? []) {
+        // (52차 사용자) 못 받는 게 여러 개여도 하나만 보여 주고 나머지는 건너뛰며 받기를 끝낸다
+        for (const id of (lost?.[side] ?? []).slice(0, 1)) {
           onItem?.(side);
           const m = makeItem(id);
           this.scene.add(m);
@@ -1829,60 +1830,56 @@ export class Stage {
    * 테이블 가운데 쪽 밑으로 빠져 사라지고(위에 놓인 아이템도 판과 함께), 바깥쪽 밑에서 새 판이 들어와 올라와 끼워진다.
    */
   async swapGrids() {
-    // (51차 사용자) 한쪽(내 쪽/딜러 쪽)의 왼쪽·오른쪽 판 두 장끼리만 만난다: 가라앉고 → 0.3초 → 서로를 향해 옆으로만 밑으로 들어가
-    // 그쪽 가운데에서 만나 사라짐 → 0.7초 → 빈 새 판이 그 가운데에서 양옆으로 나와 → 올라와 끼워진다.
+    // (51·52차 사용자) 한쪽(내 쪽/딜러 쪽)의 왼쪽·오른쪽 판 두 장끼리만 만난다: 깊게 가라앉고 → 0.3초 → 아이템을 실은 채
+    // 서로를 향해 옆으로만 테이블 밑으로 들어가 그쪽 가운데에서 만나 (아이템은 거기서 사라짐) → 0.7초 → 빈 판이 가운데에서 양옆으로 나와 → 올라와 끼워진다.
     // 판은 새로 만들지 않고 같은 판을 다시 쓴다(아이템만 없앰) — 만들고 지우는 것보다 가볍다
     const grids = this.table.grids;
-    const SINK = 0.026;
+    const SINK = 0.115; // 세워진 맥주 캔도 테이블 밑으로 들어갈 만큼 깊게
     this.sfx?.clack?.();
-    // 판마다 실린 아이템
     const loads = grids.map((gd) => {
       const slots = gd.left ? [0, 1, 2, 3] : [4, 5, 6, 7];
       const items = slots.map((i) => this.slots[gd.side][i]).filter(Boolean);
       for (const m of items) this._dropHit(m);
       const wp = gd.panel.getWorldPosition(new THREE.Vector3());
-      return { gd, slots, items, offs: items.map((m) => m.position.clone().sub(wp)), sc: items.map((m) => m.scale.clone()) };
+      return { gd, slots, items, offs: items.map((m) => m.position.clone().sub(wp)) };
     });
     const follow = (L) => {
       const wp = L.gd.panel.getWorldPosition(new THREE.Vector3());
       L.items.forEach((m, j) => m.position.copy(wp).add(L.offs[j]));
     };
-    // ① 판 네 장이 함께 천천히 가라앉는다 (오른쪽 판이 조금 더 깊이 — 가운데에서 만날 때 왼쪽 판 밑으로 지나간다)
-    const depth = (gd) => SINK + (gd.left ? 0 : 0.009);
-    await animate(520, (k) => {
+    // 오른쪽 판이 조금 더 깊이 — 가운데에서 만날 때 왼쪽 판 밑으로 지나간다 (같은 높이면 면이 겹쳐 깜빡임)
+    const depth = (gd) => SINK + (gd.left ? 0 : 0.02);
+    // ① 함께 깊게 가라앉는다 (아이템도 판에 붙은 채)
+    await animate(300, (k) => {
       for (const L of loads) {
         L.gd.panel.position.y = L.gd.home.y - depth(L.gd) * k;
         follow(L);
       }
-    }, ease.inOut);
-    // ② 0.3초 — 그동안 실린 아이템은 판 속 어둠으로 꺼져 사라진다 (판 밑으로 들어갈 때 테이블을 뚫지 않게)
-    await animate(300, (k) => {
-      for (const L of loads)
-        L.items.forEach((m, j) => {
-          const e = 1 - k;
-          m.scale.set(L.sc[j].x * (0.4 + 0.6 * e), L.sc[j].y * e, L.sc[j].z * (0.4 + 0.6 * e));
-          m.position.y -= 0.0004;
-        });
     }, ease.in);
+    // ② 0.3초
+    await wait(300);
+    // ③ 아이템을 실은 채 서로를 향해 옆으로(x 만) 밑으로 들어가 그쪽 가운데(x = 0)에서 만난다 → 거기서 아이템 소멸
+    this.sfx?.drawer?.(0.5);
+    await animate(520, (k) => {
+      for (const L of loads) {
+        L.gd.panel.position.x = L.gd.home.x * (1 - k);
+        follow(L);
+      }
+    }, ease.inOut);
     for (const L of loads) {
       for (const m of L.items) this.scene.remove(m);
       for (const i of L.slots) if (L.items.includes(this.slots[L.gd.side][i])) this.slots[L.gd.side][i] = null;
+      L.gd.panel.visible = false;
     }
-    // ③ 서로를 향해 옆으로(x 만) 밑으로 들어가 그쪽 가운데(x = 0)에서 만난다
-    this.sfx?.drawer?.(0.8);
-    await animate(950, (k) => {
-      for (const L of loads) L.gd.panel.position.x = L.gd.home.x * (1 - k);
-    }, ease.inOut);
-    for (const L of loads) L.gd.panel.visible = false;
     // ④ 0.7초 뒤 빈 새 판이 가운데에서 양옆으로 나온다
     await wait(700);
     for (const L of loads) L.gd.panel.visible = true;
-    this.sfx?.drawer?.(0.8, true);
-    await animate(950, (k) => {
+    this.sfx?.drawer?.(0.5, true);
+    await animate(480, (k) => {
       for (const L of loads) L.gd.panel.position.x = L.gd.home.x * k;
     }, ease.inOut);
     // ⑤ 올라와 딱 끼워진다
-    await animate(330, (k) => {
+    await animate(220, (k) => {
       for (const L of loads) L.gd.panel.position.y = L.gd.home.y - depth(L.gd) * (1 - k);
     }, ease.out);
     for (const L of loads) L.gd.panel.position.copy(L.gd.home);
@@ -2293,23 +2290,34 @@ export class Stage {
     sh.userData.shellSide = by;
     const oldP = this.particles.filter((q) => q.settle && q.side === by);
     const oldS = this.shells.filter((m) => m.userData.shellSide === by);
-    if (oldP.length || oldS.length) {
-      wait(t * 1000 * 0.8).then(() => {
-        for (const q of oldP) {
-          const i = this.particles.indexOf(q);
-          if (i < 0) continue;
-          this.particles.splice(i, 1);
-          this._fadeAway(q.mesh, 450);
-        }
-        for (const m of oldS) {
-          const i = this.shells.indexOf(m);
-          if (i < 0) continue;
-          this.shells.splice(i, 1);
-          this._fadeAway(m, 450);
-        }
-      });
+    // (52차 사용자) 새 탄피가 튀어나오는 순간, 남아 있던 탄피는 총열 복구의 거꾸로 — 잡음 무늬로 군데군데 동시에 비어 가며 사라진다
+    for (const q of oldP) {
+      const i = this.particles.indexOf(q);
+      if (i >= 0) this.particles.splice(i, 1);
+      this._dissolveAway(q.mesh, 650);
+    }
+    for (const m of oldS) {
+      const i = this.shells.indexOf(m);
+      if (i >= 0) this.shells.splice(i, 1);
+      this._dissolveAway(m, 650);
     }
     this.particles.push({ mesh: sh, vel, spin: 13 + Math.random() * 5, gravity: 1, life: Infinity, floorY: T + 0.012, settle: true, side: by });
+  }
+  /** (52차) 물체가 잡음 무늬로 군데군데 비어 가며 사라진다 (총열 복구의 거꾸로). 재질은 복제 */
+  _dissolveAway(mesh, ms) {
+    const u = { value: 1 };
+    const mats = [];
+    mesh.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = false;
+      o.material = o.material.clone();
+      dissolvable(o.material, u, 7);
+      mats.push(o.material);
+    });
+    return animate(ms, (k) => (u.value = 1 - k), ease.inOut).then(() => {
+      this.scene.remove(mesh);
+      for (const m of mats) m.dispose();
+    });
   }
   /** 물체를 ms 동안 옅게 해서 없앤다 (재질은 복제해서 다른 물체에 영향 없게) */
   _fadeAway(mesh, ms) {
@@ -2720,7 +2728,7 @@ export class Stage {
     this.hidePaddles(0);
     const mat = new THREE.MeshStandardMaterial(withGrit({ color: 0x1a1918, roughness: 0.6, metalness: 0.25 }, 'rubber'));
     const steel = new THREE.MeshStandardMaterial(withGrit({ color: 0x6f6a62, roughness: 0.5, metalness: 0.8 }, 'metal'));
-    const wireMats = [0x7a1f18, 0x1c1c1c, 0x8a7a2a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+    const wireMats = [0x3a1a16, 0x1c1c1c, 0x2e2925].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })); // (52차) 활기찬 색 없이
     const group = new THREE.Group();
     for (const sx of [-1, 1]) {
       const p = new THREE.Group();
@@ -2743,7 +2751,7 @@ export class Stage {
           b.position.set(xo, y, zz);
           p.add(b);
         }
-        const warn = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.03, 0.11), new THREE.MeshStandardMaterial({ color: 0x9c7c1e, roughness: 0.75 }));
+        const warn = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.03, 0.11), new THREE.MeshStandardMaterial({ color: 0x4a3f36, roughness: 0.75 }));
         warn.position.set(xo, 0.07, 0);
         p.add(warn);
         for (let i = 0; i < 6; i++) {
@@ -2764,39 +2772,58 @@ export class Stage {
           p.add(fr);
         }
       }
-      // (51차 사용자) 위쪽 스프링 선 → 엄청 꼬인 전선 뭉치: 여러 가닥이 서로 감기며 손잡이에서 바깥 위로(화면 밖까지),
-      // 군데군데 고리처럼 튀어나온 가닥, 검은·누런 절연 테이프로 감은 자리, 손잡이에서 나오는 고무 보호 꼭지
+      // (52차 사용자) 위쪽 전선: 굵은 전선들, 칙칙한 색만(검정·잿빛·바랜 갈색·검붉은), 훨씬 조잡하게 —
+      // 제각각 꺾이고 엉키고 늘어진 굵은 가닥, 덕지덕지 감은 검은 테이프 뭉치, 이어 붙인 매듭, 케이블 타이, 손잡이 쪽 찢어진 고무 꼭지
       {
-        const cols = [0x7a1f18, 0x1c1c1c, 0x8a7a2a, 0x23415a, 0x5a5a5a, 0x2f4a22, 0x6a3a14];
-        const wm = cols.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 }));
-        const spine = (t) => V(sx * (0.1 + t * 0.55), 0.03 + t * 0.17 + Math.sin(t * 5.2) * 0.02, -t * 0.06 + Math.sin(t * 3.1) * 0.02);
-        const K = 7;
+        const cols = [0x141414, 0x232120, 0x2e2925, 0x3a1a16, 0x1c1e20, 0x302a22];
+        const wm = cols.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55 + Math.random() * 0.3 }));
+        const spine = (t) => V(sx * (0.1 + t * 0.55), 0.03 + t * 0.17 + Math.sin(t * 5.2) * 0.025, -t * 0.06 + Math.sin(t * 3.1) * 0.025);
+        const K = 6;
         for (let j = 0; j < K; j++) {
           const pts = [];
-          const N = 70;
-          const r0 = 0.007 + (j % 3) * 0.0025;
-          const tw = 5 + j * 0.7; // 꼬임 수 (가닥마다 조금씩 달라 서로 엉킨다)
+          const N = 28;
+          const tw = 2.2 + j * 0.6;
+          const ph = Math.random() * 6.28;
           for (let i = 0; i <= N; i++) {
             const t = i / N;
             const c = spine(t);
-            const a2 = t * Math.PI * 2 * tw + (j / K) * Math.PI * 2;
-            // 가끔 가닥 하나가 고리처럼 튀어나온다
-            const loop = Math.max(0, Math.sin((t - 0.15 * j) * 9)) ** 6 * (j % 2 ? 0.03 : 0.018);
-            const r = r0 + loop + Math.sin(t * 23 + j) * 0.002;
-            pts.push(c.add(V(0, Math.cos(a2) * r, Math.sin(a2) * r)));
+            const a2 = t * Math.PI * 2 * tw + (j / K) * Math.PI * 2 + ph;
+            // 꺾임: 매끈하게 감기지 않고 마디마다 제멋대로 튀어나감
+            const kink = (Math.random() - 0.5) * 0.022;
+            const sag = Math.max(0, Math.sin((t - 0.12 * j) * 7)) ** 3 * (0.02 + (j % 3) * 0.016); // 늘어진 고리
+            const r = 0.011 + sag + Math.abs(kink);
+            pts.push(c.add(V(kink * 0.6, Math.cos(a2) * r - sag * 0.8, Math.sin(a2) * r)));
           }
-          p.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 220, 0.0024 + (j % 2) * 0.0008, 5), wm[j % wm.length]));
+          const rad = 0.0055 + (j % 3) * 0.0018;
+          p.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.2), 90, rad, 6), wm[j % wm.length]));
         }
-        const tapeMats = [new THREE.MeshStandardMaterial({ color: 0x0d0d0d, roughness: 0.45 }), new THREE.MeshStandardMaterial({ color: 0x8c741c, roughness: 0.6 })];
-        for (const [t, mi, len] of [[0.07, 0, 0.03], [0.3, 1, 0.022], [0.47, 0, 0.026], [0.72, 0, 0.034]]) {
+        // 덕지덕지 감은 검은 테이프 뭉치 (굵기·길이 제각각, 비뚤게)
+        const tape = new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 0.4 });
+        for (const [t, rr, len] of [[0.05, 0.024, 0.05], [0.22, 0.02, 0.03], [0.38, 0.026, 0.045], [0.55, 0.019, 0.025], [0.74, 0.023, 0.04]]) {
           const c = spine(t);
           const d = spine(t + 0.01).sub(c).normalize();
-          const tape = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.0145, len, 10), tapeMats[mi]);
-          tape.position.copy(c);
-          tape.quaternion.setFromUnitVectors(V(0, 1, 0), d);
-          p.add(tape);
+          const tp = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr * (0.8 + Math.random() * 0.4), len, 7), tape);
+          tp.position.copy(c);
+          tp.quaternion.setFromUnitVectors(V(0, 1, 0), d).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.5, 0, (Math.random() - 0.5) * 0.5)));
+          tp.scale.set(1, 1, 0.75 + Math.random() * 0.4);
+          p.add(tp);
         }
-        const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.019, 0.04, 10), mat);
+        // 이어 붙인 매듭 덩어리
+        for (const t of [0.3, 0.63]) {
+          const kn = new THREE.Mesh(new THREE.IcosahedronGeometry(0.017, 0), wm[1]);
+          kn.position.copy(spine(t)).add(V(0, 0.012, 0.006));
+          kn.scale.set(1.3, 0.8, 1);
+          p.add(kn);
+        }
+        // 케이블 타이
+        for (const t of [0.14, 0.47, 0.85]) {
+          const c = spine(t);
+          const tie = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0022, 4, 10), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 }));
+          tie.position.copy(c);
+          tie.quaternion.setFromUnitVectors(V(0, 0, 1), spine(t + 0.01).sub(c).normalize());
+          p.add(tie);
+        }
+        const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.05, 7), mat);
         boot.position.copy(spine(0)).add(V(-sx * 0.012, 0, 0));
         boot.quaternion.setFromUnitVectors(V(0, 1, 0), spine(0.02).sub(spine(0)).normalize());
         p.add(boot);
@@ -2832,7 +2859,7 @@ export class Stage {
           const t = i / 6;
           pts.push(new THREE.Vector3(sx * (0.09 + t * 0.5), -0.04 - w * 0.03 - Math.sin(t * Math.PI) * (0.05 + w * 0.03) + (i % 2) * 0.012, 0.03 - w * 0.03 + Math.sin(t * 7 + w) * 0.015));
         }
-        p.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.004, 5), wireMats[w]));
+        p.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.0065, 6), wireMats[w]));
       }
       // 판이 가슴(카메라 아래·뒤)을 향하도록 안쪽으로 살짝 틀고 기울인다
       p.rotation.set(0.15, sx * 0.95, sx * -0.1);
@@ -3743,6 +3770,15 @@ export class Stage {
   precompile() {
     this._flashRig();
     const r = this.renderer;
+    // (52차) 아이템 모델도 미리 — 처음 나오는 아이템이 그 자리에서 그림 프로그램을 만드느라 "틱" 소리보다 한발 늦게 나타났다
+    const warm = new THREE.Group();
+    for (const id of ['magnifier', 'cuffs', 'saw', 'cigarette', 'beer', 'inverter', 'phone', 'adrenaline', 'pill', 'converter']) {
+      const m = makeItem(id);
+      m.position.set(0, T + 0.05, TZ);
+      warm.add(m);
+    }
+    for (const t of ['live', 'blank', 'unknown']) warm.add(makeShell(t));
+    this.scene.add(warm);
     const hidden = [];
     this.scene.traverse((o) => {
       if (!o.visible) {
@@ -3766,6 +3802,7 @@ export class Stage {
     }
     r.setRenderTarget(prevRT);
     for (const o of hidden) o.visible = false;
+    this.scene.remove(warm);
   }
   /** (48차) 화면에서 obj 를 누를 때까지 기다린다. 2.5초가 지나면 hintSt.hint 가 서서히 1 (문손잡이가 은은히 빛남) */
   _tapOn(obj, hintSt) {

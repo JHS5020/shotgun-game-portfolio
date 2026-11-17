@@ -531,7 +531,8 @@ function makeCuffs() {
 }
 
 /** 재질에 "안개 속에서 드러나기" 효과를 붙인다. u.value: 0(없음) → 1(다 보임) */
-function dissolvable(mat, u) {
+export function dissolvable(mat, u, sc = 1) {
+  if (sc !== 1) mat.customProgramCacheKey = () => 'dis' + sc; // 무늬 크기가 다르면 다른 그림 프로그램
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uDis = u;
     sh.vertexShader = sh.vertexShader
@@ -555,7 +556,7 @@ float dNoise(vec3 p) {
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
 if (uDis < 0.999) {
-  float n = dNoise(vDisP * 45.0) * 0.7 + dNoise(vDisP * 150.0) * 0.3;
+  float n = dNoise(vDisP * ${(45 * sc).toFixed(1)}) * 0.7 + dNoise(vDisP * ${(150 * sc).toFixed(1)}) * 0.3;
   float edge = uDis * 1.35 - 0.2;
   if (n > edge) discard;
 }`,
@@ -1594,7 +1595,7 @@ export const HAND_POSES = {
 };
 function makeGlove(thumbSide) {
   const g = new THREE.Group();
-  const cloth = M(0xe9e6de, { roughness: 0.95 }, 'cloth');
+  const cloth = M(0xd8c39e, { roughness: 0.95 }, 'cloth');
   const seam = M(0x9a968e);
   // 손바닥: 모서리가 둥근 납작한 덩어리 (손등 쪽이 살짝 볼록)
   const shape = new THREE.Shape();
@@ -1618,7 +1619,7 @@ function makeGlove(thumbSide) {
   g.add(palm);
   // (45차 디테일 — 신사의 장갑) 손목 끝의 말아 접은 단, 손등의 검은 단추 하나와 짧은 트임. (손목·소매는 여전히 없다 — 손만 떠 있다)
   {
-    const hem = mesh(new THREE.CapsuleGeometry(0.0138, 0.046, 4, 12), M(0xdedad0, { roughness: 0.95 }, 'cloth'), 0, 0.0005, L0 + 0.0015);
+    const hem = mesh(new THREE.CapsuleGeometry(0.0138, 0.046, 4, 12), M(0xc9b28c, { roughness: 0.95 }, 'cloth'), 0, 0.0005, L0 + 0.0015);
     hem.rotation.z = Math.PI / 2;
     hem.scale.set(1, 1, 0.5);
     g.add(hem);
@@ -1747,7 +1748,7 @@ export function makeDealer() {
   const root = new THREE.Group();
   const head = new THREE.Group();
   // (2026-11-14 사용자) 얼굴의 점(때 무늬)은 감자 같아서 없앤다 — 매끈한 얼굴
-  const faceMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.65, metalness: 0.05, emissive: 0x1a1412, emissiveIntensity: 1 });
+  const faceMat = new THREE.MeshStandardMaterial({ color: 0xd6bc98, roughness: 0.62, metalness: 0.03, emissive: 0x1c130a, emissiveIntensity: 1 });
   const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
   const ink = M(0x1a1010, { roughness: 1 });
 
