@@ -3440,30 +3440,80 @@ export class Director {
           return st.cameraTo({ pos: st.camPos.clone(), look: st.camPos.clone().addScaledVector(fl, Math.cos(an)).add(V(0, -Math.sin(an), 0)) }, 480);
         })(),
       ]);
+      // (46차 사용자) 문 담배가 그림처럼 고정돼 보였다 → 입술에 물린 채 입 끝을 축으로 살짝살짝 움찔(몇 mm·1~2도),
+      // 불을 붙일 땐 움찔하고, 빨아들일 땐 끝이 살짝 들린다. 지포는 붙이는 동안 움직이는 담배 끝을 그대로 따라간다
+      const wob = { on: true, w: 0, pull: 0, twitch: 0 };
+      const baseQ = q.clone();
+      const arm = origin.clone().sub(mouth);
+      const tipArm = tip.clone().sub(mouth);
+      const tipNow = tip.clone();
+      const wR = new THREE.Vector3().crossVectors(st.fwd().setY(0).normalize(), UP).normalize();
+      const qa = new THREE.Quaternion();
+      const qb = new THREE.Quaternion();
+      const lp = new THREE.Object3D(); // 지포의 "손" 자리 — 실제 지포는 여기에 담배 끝의 흔들림을 더한 곳
+      lp.position.copy(lighter.position);
+      lp.quaternion.copy(lighter.quaternion);
+      const lw = { k: 0 };
+      let wt = Math.random() * 10;
+      const wobStep = (dt) => {
+        wt += dt;
+        wob.w = Math.min(1, wob.w + dt / 0.35);
+        wob.twitch *= Math.exp(-dt * 6);
+        const S = (f, p) => Math.sin(wt * f + p);
+        const a = wob.w;
+        const pitch = (S(1.3, 0) * 0.6 + S(2.7, 1.2) * 0.4) * 0.024 * a + wob.twitch * S(31, 0.4) * 0.03 - wob.pull * 0.035;
+        const yaw = (S(0.9, 2) * 0.6 + S(2.1, 0.5) * 0.4) * 0.02 * a + wob.twitch * S(27, 1.9) * 0.02;
+        qa.setFromAxisAngle(UP, yaw).multiply(qb.setFromAxisAngle(wR, pitch));
+        const lift = S(1.7, 0.3) * 0.0012 * a;
+        cig.quaternion.copy(qa).multiply(baseQ);
+        cig.position.copy(mouth).add(arm.clone().applyQuaternion(qa)).add(V(0, lift, 0));
+        tipNow.copy(mouth).add(tipArm.clone().applyQuaternion(qa)).add(V(0, lift, 0));
+        if (lw.k > 0) {
+          lighter.position.copy(lp.position).addScaledVector(tipNow.clone().sub(tip), lw.k);
+          lighter.quaternion.copy(lp.quaternion);
+        }
+      };
+      (async () => {
+        while (wob.on) {
+          let last = 0;
+          await animate(120, (k, raw) => {
+            if (!wob.on) return;
+            wobStep((raw - last) * 0.12);
+            last = raw;
+          }, ease.linear);
+        }
+      })();
       // 2) 지포가 오른쪽 아래에서 올라오며 엄지로 팅 — 그대로 담배 끝 아래로. 불꽃 윗부분이 담배 끝(불씨)에 닿게 자리를 거꾸로 계산
       const lPos = tip.clone().add(V(0, -(flame.position.y * SC + 0.006), 0));
       const mid = lighter.position.clone().lerp(lPos, 0.55).add(V(0.03, -0.01, 0.02));
       await Promise.all([
-        st.flow([{ obj: lighter, keys: [{ pos: mid, rot: [0.1, 0, -0.12] }, { pos: lPos, rot: [0, 0, 0] }], w: [1, 0.8] }], 520, ease.inOut),
+        st.flow([{ obj: lp, keys: [{ pos: mid, rot: [0.1, 0, -0.12] }, { pos: lPos, rot: [0, 0, 0] }], w: [1, 0.8] }], 520, ease.inOut),
+        animate(520, (k) => (lw.k = k), ease.inOut),
         wait(170).then(() => flickOpen(150)),
       ]);
       await strike();
+      wob.twitch = 1; // 불꽃이 닿는 순간 움찔
       await animate(850, (k, raw) => {
         flicker();
+        wob.pull = Math.sin(Math.min(1, raw / 0.9) * Math.PI * 0.5); // 쭉 빨아들이며 끝이 살짝 들림
         if (raw > 0.45) ember.material.emissiveIntensity = (raw - 0.45) * 6;
       }, ease.linear);
       flame.visible = false;
       ember.material.emissiveIntensity = 3;
       // 3) 라이터가 천천히 내려가며 철컥 닫히고 → 문 담배도 빠지며 끝 (곧바로 체력 +1)
-      st.spawnBits(tip, { count: 4, color: 0xcfcfcf, size: 0.004, speed: 0.04, life: 1.2, gravity: -0.03 });
+      st.spawnBits(tipNow.clone(), { count: 4, color: 0xcfcfcf, size: 0.004, speed: 0.04, life: 1.2, gravity: -0.03 });
+      animate(600, (k) => (wob.pull = 1 - k), ease.inOut);
       await Promise.all([
-        moveTo(lighter, { pos: lighter.position.clone().add(V(0.02, -0.2, 0.03)) }, 750, ease.inOut),
+        moveTo(lp, { pos: lp.position.clone().add(V(0.02, -0.2, 0.03)) }, 750, ease.inOut),
+        animate(750, (k) => (lw.k = 1 - k), ease.inOut),
         wait(250).then(() => {
           s.zippoClose();
           return animate(110, (k) => (zLid.rotation.z = Z_OPEN * (1 - k)), ease.in);
         }),
       ]);
+      lw.k = 0;
       st.remove(lighter);
+      wob.on = false;
       const cDown = cig.position.clone().add(V(0, -0.16, 0.05));
       await Promise.all([moveTo(cig, { pos: cDown }, 320, ease.in), this.goHome(420)]);
       st.remove(cig);
@@ -3603,11 +3653,11 @@ export class Director {
     s.capPop();
     await animate(250, (k) => (cap.position.y = -0.03 * k), ease.out);
     m.updateMatrixWorld();
+    // (44·46차) 뚜껑이 뽑힌 직후 순간이동하던 원인: 세상 기준 각도·크기를 떼어 낸 "뒤에" 읽어서 주사기의 뒤집힌 각도가 빠졌다 → 떼기 전에 셋 다 읽는다
     const cw = cap.getWorldPosition(new THREE.Vector3());
-    m.remove(cap);
-    // (44차) 뚜껑이 뽑힌 직후 살짝 순간이동하던 원인: 떼어 낼 때 자리만 옮기고 각도·크기는 안 옮겼다 → 셋 다 그대로 옮긴다
     const cq0 = cap.getWorldQuaternion(new THREE.Quaternion());
     const cs0 = cap.getWorldScale(new THREE.Vector3());
+    m.remove(cap);
     cap.position.copy(cw);
     cap.quaternion.copy(cq0);
     cap.scale.copy(cs0);
