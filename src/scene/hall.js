@@ -253,6 +253,7 @@ export const HALL_TUNE = {
   right: 9.5, // 통로 → 맞은편(오른쪽) 벽 거리 (56차 사용자 값)
   bathR: 1.9, // 화장실 오른쪽 벽 (예전 0.88 — 시작 시점 바로 오른쪽이 벽이라 답답)
   glow: 0.5, // 아래층 푸른 불빛 세기 배율 (56차 사용자 값)
+  ceil: 5.0, // (57차 사용자) 큰 공간 천장 높이 (56차 6.4 → 낮춤)
   bright: false, // 모든 구조물이 보이게 환한 빛 (확인용)
 };
 
@@ -306,7 +307,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
 
   // ═════════ 4층 통로 ═════════ (56차 다시: 콘크리트 천장 아래의 통로, 띄엄띄엄한 난간, H 빔 골조, 벽에서 뻗은 받침, 문마다 등)
   const FL = 3.6; // 층 높이
-  const CE = 6.4; // 큰 공간의 콘크리트 천장
+  const CE = HALL_TUNE.ceil; // 큰 공간의 콘크리트 천장 (57차: 낮춤, 테스트 막대)
   const RH = 0.96; // (56차 사용자) 난간을 조금 낮춤 (흡연자 팔꿈치 높이에 맞춤)
   const SIDE_D = 1.5; // 맞은편 통로 폭
   const FRONT_D = 1.15; // 정면 벽 통로 깊이
@@ -513,7 +514,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     g.add(grp);
     return grp;
   };
-  const TB = 4.5; // 가로 빔 높이
+  const TB = Math.max(CY + 0.35, CE - 1.25); // 가로 빔 높이 (천장 아래 1.25m)
   const colX = ex - 0.25; // 기둥 줄 (맞은편 통로 바깥)
   const colZs = [];
   for (let z = FZ + fz1 - FZ + 0.6; z < zEnd - 0.5; z += 3.2) colZs.push(z);
@@ -620,7 +621,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     g.add(halo);
     return halo;
   };
-  const keyNear = new THREE.SpotLight(0xdfe6ff, 22, 7, 0.95, 0.6, 1.4);
+  // (57차 사용자) 흰 빛이 동그랗게 딱 떨어져 볼품없음 → 가장자리를 완전히 흐리게(penumbra 1), 멀어질수록 빨리 약해지게(decay 2), 세기 낮춤
+  const keyNear = new THREE.SpotLight(0xdfe6ff, 12, 0, 1.15, 1, 2);
   keyNear.position.set(0.25, CY - 0.1, DOOR_Z + 1.75);
   keyNear.target.position.set(0.45, 0, DOOR_Z + 1.55);
   keyNear.castShadow = true;
@@ -630,20 +632,20 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   keyNear.shadow.camera.far = 7;
   g.add(keyNear, keyNear.target);
   const haloNear = fixture(0.25, CY - 0.02, DOOR_Z + 1.75);
-  const keyMid = new THREE.PointLight(0xd8e0ff, 5, 5.5, 1.5);
-  keyMid.position.set(0, CY - 0.2, midZ + 1.5);
-  g.add(keyMid);
+  // (57차) 조명 수 줄임: 통로 가운데 등·천장 흰 등 2개 삭제 (갓등 모양만 남김 — 꺼진 등)
   const haloMid = fixture(0, CY - 0.02, midZ + 1.5);
+  haloMid.material.opacity = 0.18;
   const hiLights = [];
-  for (const [x, z] of [[colX - 1.2, FZ + 2.4], [colX - 1.5, midZ - 0.5], [RX2 + 2.2, fz1 + 0.6]]) {
-    const L = new THREE.SpotLight(0xd6defa, 26, 14, 0.7, 0.8, 1.2);
+  {
+    const x = colX - 1.4, z = FZ + 3.0;
+    const L = new THREE.SpotLight(0xd6defa, 9, 0, 1.0, 1, 2);
     L.position.set(x, CE - 0.25, z);
     L.target.position.set(x + 0.2, -FL, z);
     g.add(L, L.target);
     fixture(x, CE - 0.18, z);
     hiLights.push(L);
   }
-  const moon = new THREE.DirectionalLight(0xc8d2ff, 0.16);
+  const moon = new THREE.DirectionalLight(0xc8d2ff, 0.12);
   moon.position.set(railX + 3, CE + 4, FZ - 2);
   moon.target.position.set(railX + 1, -FL, midZ);
   g.add(moon, moon.target);
@@ -688,7 +690,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     cap.position.set(0, DH + 0.47, 0.08);
     d.add(cap);
     // 빛 번짐은 문 위 벽에만 (문 구멍은 검게 남아야 "문"으로 보인다)
-    const wash = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.1), new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff0dc, transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    const wash = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.1), new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff0dc, transparent: true, opacity: 0.08, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     wash.position.set(0, DH + 0.5, 0.012);
     d.add(wash);
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.1), new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff0dc, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
@@ -705,7 +707,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     d.position.set(x, y, z);
     d.rotation.y = ry;
     g.add(d);
-    doorBulbs.push({ wash, pool, halo, ph: rnd() * 9, base: [0.14, 0.1, 0.55] });
+    doorBulbs.push({ wash, pool, halo, ph: rnd() * 9, base: [0.08, 0.06, 0.4] });
   };
   // 맞은편 벽(문이 우리 쪽 = -x 를 봄)과 정면 벽(+z 를 봄)의 여러 층에
   doorway(farX, 0, FZ + FRONT_D + 1.0, -Math.PI / 2, 0.5); // 대각선 구석 (4층)
@@ -782,9 +784,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   g.add(blue4);
   const brightL = new THREE.HemisphereLight(0xffffff, 0x8899aa, 0); // 테스트 [💡 복도 환하게]
   g.add(brightL);
-  const blue3 = new THREE.PointLight(0x3050ff, 0, 7, 1.4);
-  blue3.position.set(railX + 1.2, -1.2, midZ);
-  g.add(blue1, blue2, blue3);
+  g.add(blue1, blue2);
   void haloMid;
   void haloNear;
 
@@ -1112,10 +1112,9 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     blue1.intensity = (3 + flash(0) * 170 * (0.6 + swell * 0.4)) * G;
     blue2.intensity = (3 + flash(0.5) * 150 * (0.6 + (1 - swell) * 0.4)) * G;
     blue4.intensity = (3 + flash(0.75) * 150 * (0.6 + swell * 0.4)) * G;
-    blue3.intensity = flash(0.25) * 12 * G;
     // 흰 작업등: 거의 그대로, 가까운 갓등은 가끔 지직
     const kf = Math.sin(t * 23) > 0.985 || (Math.sin(t * 0.41) > 0.96 && Math.random() < 0.3);
-    keyNear.intensity = kf ? 4 : 22;
+    keyNear.intensity = kf ? 2 : 12;
     for (const db of doorBulbs) {
       const f = Math.sin(t * 17 + db.ph * 7) > 0.992 ? 0.3 : 1;
       db.wash.material.opacity = db.base[0] * f;
@@ -1150,11 +1149,25 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     arrow.userData.mats[1].opacity = show * (0.35 + 0.35 * pulse);
     if (smoker) smoker.update(t, dt, camPos);
   };
+  // (57차 사용자) 게임 방에 들어간 뒤 복도를 지울 때 렉 → 장면에서는 바로 빼고, 모양·재질·그림 정리는 한 번에 조금씩 (프레임마다 나눠서)
   const dispose = () => {
     scene.remove(g);
+    const list = new Set();
     g.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry) list.add(o.geometry);
+      const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of ms) {
+        list.add(m); // 그림(텍스처)은 다른 물건과 같이 쓰는 질감이 있을 수 있어 지우지 않는다 (작음)
+      }
+      if (o.shadow?.map) list.add(o.shadow.map);
     });
+    const items = [...list];
+    const step = () => {
+      const t0 = performance.now();
+      while (items.length && performance.now() - t0 < 3) items.pop().dispose();
+      if (items.length) setTimeout(step, 30);
+    };
+    setTimeout(step, 400);
   };
   return { group: g, bathDoor, info, update, dispose, st };
 }

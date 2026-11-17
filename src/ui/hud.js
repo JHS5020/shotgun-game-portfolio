@@ -45,6 +45,7 @@ const TEMPLATE = `
       <label>정면 벽 거리 <b data-ht-num="front"></b><input type="range" min="4" max="20" step="0.1" data-ht="front" /></label>
       <label>오른쪽 벽 거리 <b data-ht-num="right"></b><input type="range" min="3" max="16" step="0.1" data-ht="right" /></label>
       <label>화장실 오른쪽 벽 <b data-ht-num="bathR"></b><input type="range" min="0.9" max="3" step="0.05" data-ht="bathR" /></label>
+      <label>오른쪽 큰 공간 천장 높이 <b data-ht-num="ceil"></b><input type="range" min="3.8" max="7" step="0.05" data-ht="ceil" /></label>
       <label>푸른 불빛 세기 <b data-ht-num="glow"></b><input type="range" min="0" max="3" step="0.05" data-ht="glow" /></label>
       <label class="fc-check"><input type="checkbox" data-ht-bright /> 💡 복도 환하게 (구조물 확인)</label>
       <button class="mini" data-act="ht-copy">📋 복도 값 복사</button>
@@ -214,7 +215,7 @@ export class Hud {
       }
     });
     box.addEventListener('keydown', (ev) => ev.stopPropagation());
-    this._hallTuneText = () => `복도 값: 정면 벽 ${T.front.toFixed(2)} / 오른쪽 벽 ${T.right.toFixed(2)} / 화장실 오른쪽 벽 ${T.bathR.toFixed(2)} / 불빛 ${T.glow.toFixed(2)}`;
+    this._hallTuneText = () => `복도 값: 정면 벽 ${T.front.toFixed(2)} / 오른쪽 벽 ${T.right.toFixed(2)} / 화장실 오른쪽 벽 ${T.bathR.toFixed(2)} / 천장 ${T.ceil.toFixed(2)} / 불빛 ${T.glow.toFixed(2)}`;
   }
   /** 휴대폰 화면(가로로 눕혀도 높이가 낮음 / 세로로 좁음)인가 — 패널을 접어 두고 하나씩만 펼친다 */
   get phone() {

@@ -875,7 +875,9 @@ export class Stage {
   setQuality(n) {
     this.quality = n;
     const dpr = window.devicePixelRatio || 1;
-    const pr = n === 0 ? Math.min(dpr, 2) : n === 1 ? Math.min(dpr * 0.85, 1.5) : Math.min(dpr * 0.65, 1);
+    // (57차 사용자) 그래픽을 낮춰도 딜러 얼굴은 또렷하게 — 화면 해상도는 최소 1배(기기 화소 그대로, 휴대폰은 1배 상한)를 지키고,
+    // 아끼는 건 해상도 대신 가장자리 다듬기·그림자 크기·작은 조명에서
+    const pr = n === 0 ? Math.min(dpr, 2) : n === 1 ? Math.min(dpr, 1.5) : Math.min(dpr, 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(this.viewW ?? window.innerWidth, this.viewH ?? window.innerHeight);
     // 가장자리 다듬기(계단 현상 줄이기): 높음 4x / 보통 2x / 낮음 끔
@@ -3825,7 +3827,7 @@ export class Stage {
   /** (48차) 화장실·복도를 없앤다 (입장이 끝났거나, 테스트 모드·이어하기로 건너뛸 때) */
   dropHall() {
     if (!this.hall) return;
-    this.hall.dispose();
+    this.hall.dispose(); // (57차) 장면에서는 바로 빼고, 메모리 정리는 조금씩 나눠서 (렉 없이)
     this.hall = null;
   }
   /**
@@ -3863,12 +3865,27 @@ export class Stage {
       }
       // 지금 구성(복도 포함)으로 한 번 — 화면 밖에 있는 게임 방 물체까지
       r.compile(this.scene, this.camera);
+      // (57차 사용자: 문 열 때·복도 걸을 때·게임 방 들어갈 때 렉) 셰이더만이 아니라 그림(텍스처)·모양(정점)도 처음 화면에 나올 때
+      // 그래픽 카드로 올라가느라 멈췄다 → 화면이 검을 때 모든 물체를 한 번 작은 그림판에 그려서 전부 미리 올려 둔다 (그림자 지도 포함)
+      const tiny = (this._warmRT ??= new THREE.WebGLRenderTarget(64, 64));
+      const culled = [];
+      this.scene.traverse((o) => {
+        if ((o.isMesh || o.isSprite || o.isLine || o.isPoints) && o.frustumCulled) {
+          culled.push(o);
+          o.frustumCulled = false;
+        }
+      });
+      r.setRenderTarget(tiny);
+      r.render(this.scene, this.camera);
+      for (const o of culled) o.frustumCulled = true;
     } catch (e) {
       console.warn('precompile', e);
     }
     r.setRenderTarget(prevRT);
     for (const o of hidden) o.visible = false;
     this.scene.remove(warm);
+    // 셰이더 연결이 다 끝날 때까지 기다린다 (부르는 쪽이 화면이 검은 동안 await)
+    return r.compileAsync ? r.compileAsync(this.scene, this.camera).catch(() => {}) : Promise.resolve();
   }
   /** (48차) 화면에서 obj 를 누를 때까지 기다린다. 2.5초가 지나면 hintSt.hint 가 서서히 1 (문손잡이가 은은히 빛남) */
   _tapOn(obj, hintSt) {
@@ -3907,7 +3924,7 @@ export class Stage {
     const hinge = this.door.userData.hinge;
     hinge.rotation.y = 0;
     this.hideDealer();
-    this.precompile();
+    await this.precompile();
     const H = this.hall;
     if (!H) {
       this.camPos.set(0, 1.62, DOOR_Z + 1.5);

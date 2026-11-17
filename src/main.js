@@ -103,7 +103,7 @@ const hud = new Hud(document.getElementById('hud'), {
   // (55차) 복도 조정: 공간 치수가 바뀌면 지금 시점 그대로 복도를 다시 만든다 (불빛·환하게는 매 프레임 읽으므로 그대로)
   onHallTune: (key) => {
     if (!testMode || !stage.hall) return;
-    if (key === 'front' || key === 'right' || key === 'bathR') stage.rebuildHall();
+    if (key === 'front' || key === 'right' || key === 'bathR' || key === 'ceil') stage.rebuildHall();
   },
   onTestGoto: (where) => {
     if (!testMode || mode === 'busy') return;
@@ -216,7 +216,7 @@ async function resumeGame() {
   stage.camLook.copy(v.look);
   stage.gazeAtPlayer();
   sound.setRound(game.round);
-  stage.precompile();
+  await stage.precompile();
   await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
   updateDev();
   if (dealerTurn) return runDealer(); // 딜러 차례 시작점에서 이어 간다
@@ -400,7 +400,7 @@ async function startGame() {
     stage.camPos.copy(sit.pos);
     stage.camLook.copy(sit.look);
     stage.gazeAtPlayer();
-    stage.precompile();
+    await stage.precompile();
     await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
   } else if (!introDone) {
     introDone = true;
