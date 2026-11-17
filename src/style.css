@@ -1448,3 +1448,37 @@ button.test-btn {
 .hall-tune input[type='range'] {
   width: 100%;
 }
+
+/* (58차) 불러오는 중: 검은 화면 오른쪽 아래 빙글빙글 */
+.loading-ind {
+  position: fixed;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: rgba(220, 200, 190, 0.75);
+  font: 600 12px/1 'Lucida Console', Consolas, monospace;
+  letter-spacing: 0.25em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+  z-index: 60;
+}
+.loading-ind.on {
+  opacity: 1;
+}
+.loading-ind .spin {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(220, 200, 190, 0.18);
+  border-top-color: rgba(230, 90, 80, 0.9);
+  border-radius: 50%;
+  animation: ld-spin 0.8s linear infinite;
+  will-change: transform;
+}
+@keyframes ld-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

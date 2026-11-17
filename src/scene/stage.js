@@ -161,6 +161,12 @@ export class Stage {
       this.fx[name] = d;
     }
     this.fx.fade.style.opacity = '1';
+    // (58차 사용자) 불러오는 중 표시: 검은 화면 오른쪽 아래에서 빙글빙글 (CSS 회전이라 계산으로 바빠도 돈다)
+    const ld = document.createElement('div');
+    ld.className = 'loading-ind';
+    ld.innerHTML = '<span class="spin"></span><span class="txt">LOADING</span>';
+    container.appendChild(ld);
+    this.fx.loading = ld;
 
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color(0x000000);
@@ -3835,7 +3841,17 @@ export class Stage {
    * 모든 재질의 셰이더를 그 자리에서 새로 만드느라 크게 멈추던(렉) 것을 없앤다.
    * 숨겨 둔 물체(딜러 등)도 잠깐 보이게 해서 같이 만든다. 화면이 검을 때(입장 전) 부른다.
    */
-  precompile() {
+  async precompile() {
+    // (58차 사용자) 시작을 누르면 바로 검은 화면 + 오른쪽 아래 로딩 표시 → 다 그려 두면 빠르게 켜짐
+    this.fx.loading.classList.add('on');
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // 검은 화면·로딩 표시가 먼저 그려지게
+    try {
+      await this._precompile();
+    } finally {
+      this.fx.loading.classList.remove('on');
+    }
+  }
+  _precompile() {
     this._flashRig();
     const r = this.renderer;
     // (52차) 아이템 모델도 미리 — 처음 나오는 아이템이 그 자리에서 그림 프로그램을 만드느라 "틱" 소리보다 한발 늦게 나타났다
@@ -3941,7 +3957,7 @@ export class Stage {
       this.camLook.copy(I.startLook);
       this.snapCam();
       H.st.age = 0; // 문 반짝임·화살표는 화장실이 보인 뒤 5초부터
-      await this.fade(0, 1100);
+      await this.fade(0, 380); // (58차) 준비가 끝나면 화면이 빠르게 켜짐
       await this._tapOn(H.bathDoor); // 문 전체가 살짝 반짝반짝 (누를 수 있는 것)
       H.st.shine = 0;
       const walkBob = (phase, w) => {

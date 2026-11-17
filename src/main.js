@@ -42,6 +42,8 @@ const hud = new Hud(document.getElementById('hud'), {
     hud.showTestPanel(testMode);
     hud.showSfxPanel(testMode, SFX, sound.sfxPick || {});
     if (testMode) tune.open();
+    stage.fx.fade.style.opacity = '1'; // (58차) 시작을 누르면 곧바로 검은 화면 + 로딩 표시
+    stage.fx.loading.classList.add('on');
     sound.setAllRandom(testMode); // (24차) 테스트 모드: 모든 배경음을 무작위로 돌아가며
     await sound.init();
     startGame();

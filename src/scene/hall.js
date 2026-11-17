@@ -65,87 +65,157 @@ function limb(mesh, a, b) {
   mesh.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
 }
 
-/** 난간에 팔을 걸치고 담배 피우는 사람 (얼굴은 후드 그늘 속, 담뱃불만 붉게) */
+/**
+ * (58차 사용자) 난간에 두 팔을 걸치고 담배 피우는 "사람" — 괴물이 아니라 실제 사람처럼 부드럽게.
+ * 짧은 머리·사람 얼굴(코·귀·눈썹·반쯤 감은 눈·입), 목 뒤로 젖힌 후드, 점퍼, 청바지, 운동화.
+ * 굵기가 이어지는 팔다리(가늘어지는 원기둥 + 관절 구), 손(손바닥 + 엄지 + 모은 손가락), 몸통은 회전체(가슴·허리 굴곡).
+ * 원점 = 발 사이 바닥, 난간 쪽이 +x. 아래팔은 난간 손잡이 위에 얹힌다.
+ */
 function makeSmoker() {
   const g = new THREE.Group();
-  const coat = new THREE.MeshStandardMaterial(withGrit({ color: 0x1d1e23, roughness: 0.92 }, 'cloth'));
-  const jeans = new THREE.MeshStandardMaterial(withGrit({ color: 0x1b2131, roughness: 0.9 }, 'cloth'));
-  const shoe = new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.6 });
-  const skin = new THREE.MeshStandardMaterial(withGrit({ color: 0x6b5446, roughness: 0.8 }, 'skin'));
-  const shadow = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 });
-  const unit = (r, mat) => new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.9, 1, 10), mat);
-  const joint = (p, r, mat) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat);
-    m.position.copy(p);
+  const jacket = new THREE.MeshStandardMaterial(withGrit({ color: 0x2b2f36, roughness: 0.85 }, 'cloth'));
+  const hoodM = new THREE.MeshStandardMaterial(withGrit({ color: 0x45484f, roughness: 0.95 }, 'cloth'));
+  const jeans = new THREE.MeshStandardMaterial(withGrit({ color: 0x2c3850, roughness: 0.9 }, 'cloth'));
+  const shoe = new THREE.MeshStandardMaterial({ color: 0x181818, roughness: 0.6 });
+  const sole = new THREE.MeshStandardMaterial({ color: 0xb8b4aa, roughness: 0.8 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xc09378, roughness: 0.65 });
+  const hairM = new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.9 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1210, roughness: 0.6 });
+  const seg = (ra, rb, mat) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rb, ra, 1, 18, 1, true), mat);
     g.add(m);
     return m;
   };
-  // 서 있는 자리 기준(원점 = 발 사이 바닥). 난간 쪽(+x)을 보며 상체를 숙여 팔꿈치를 난간에 올린다
-  const hip = V(-0.02, 0.93, 0);
-  const shoulder = V(0.26, 1.36, 0);
-  // 다리 (오른발을 왼발 앞으로 꼬고 섬)
-  for (const [foot, side] of [[V(-0.1, 0.05, -0.11), -1], [V(0.04, 0.05, 0.05), 1]]) {
-    const knee = V(-0.03, 0.5, side * 0.07 - 0.02);
-    const up = unit(0.068, jeans);
-    limb(up, hip.clone().add(V(0, 0, side * 0.09)), knee);
-    const lo = unit(0.056, jeans);
-    limb(lo, knee, foot);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.08, 0.1), shoe);
-    sh.position.copy(foot).add(V(0.07, -0.01, 0));
-    g.add(up, lo, sh);
+  const ball = (r, mat) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), mat);
+    g.add(m);
+    return m;
+  };
+  const hip = V(-0.04, 0.94, 0);
+  const neckB = V(0.25, 1.4, 0);
+  // ── 다리 (오른발을 왼발 앞으로 살짝 꼬고 섬) ──
+  for (const [foot, sd] of [[V(-0.12, 0.08, -0.12), -1], [V(0.03, 0.08, 0.06), 1]]) {
+    const top = hip.clone().add(V(0, -0.02, sd * 0.09));
+    const knee = V(-0.02, 0.5, sd * 0.075 - 0.02);
+    limb(seg(0.075, 0.058, jeans), top, knee);
+    limb(seg(0.056, 0.045, jeans), knee, foot);
+    ball(0.075, jeans).position.copy(top);
+    ball(0.057, jeans).position.copy(knee);
+    const s = new THREE.Group();
+    const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.16, 6, 12), shoe);
+    up.rotation.z = Math.PI / 2;
+    up.position.y = 0.04;
+    const so = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.022, 0.095), sole);
+    so.position.y = 0.011;
+    s.add(up, so);
+    s.position.set(foot.x + 0.06, 0, foot.z);
+    s.rotation.y = sd * 0.15;
+    g.add(s);
   }
-  // 몸통 (외투, 아래가 살짝 넓음) — 엉덩이에서 어깨로 기울어진 통
+  // ── 몸통: 회전체(허리 → 가슴 → 어깨 → 목) ──
   {
-    const a = hip.clone().add(V(0, -0.02, 0));
-    const b = shoulder.clone().add(V(-0.03, -0.02, 0));
-    const len = a.distanceTo(b);
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, len - 0.12, 6, 14), coat);
-    torso.position.copy(a).lerp(b, 0.5);
+    const a = hip.clone();
+    const b = neckB.clone();
+    const L = a.distanceTo(b);
+    const key = [[0, 0.15], [0.12, 0.152], [0.3, 0.145], [0.5, 0.165], [0.72, 0.172], [0.86, 0.152], [0.95, 0.09], [1, 0.055]];
+    const torso = new THREE.Mesh(new THREE.LatheGeometry(key.map(([t, r]) => new THREE.Vector2(r, t * L)), 28), jacket);
+    torso.position.copy(a);
     torso.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
-    torso.scale.set(0.85, 1, 1.3); // 앞뒤로 얇고 어깨는 넓게
+    torso.scale.set(0.72, 1, 1.18);
     g.add(torso);
-    // 외투 자락 (엉덩이 아래로 조금)
-    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.2, 12, 1, true), coat);
-    hem.position.copy(hip).add(V(-0.03, -0.12, 0));
-    hem.scale.z = 1.25;
-    g.add(hem);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.014, 6, 24), jacket);
+    band.position.copy(a).add(V(0, 0.02, 0));
+    band.quaternion.copy(torso.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
+    band.scale.set(0.72, 1.18, 1);
+    g.add(band);
+    // 목 뒤로 젖혀 둔 후드 (뭉친 천)
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), hoodM);
+    hood.scale.set(0.7, 0.75, 1.35);
+    hood.position.copy(b).add(V(-0.09, -0.03, 0));
+    g.add(hood);
   }
-  // 머리 + 후드
-  const neck = shoulder.clone().add(V(0.06, 0.1, 0));
+  // ── 목 + 머리 (사람 얼굴: +x 쪽) ──
+  const headBase = neckB.clone().add(V(0.05, 0.06, 0));
+  limb(seg(0.05, 0.046, skin), neckB.clone().add(V(-0.01, -0.03, 0)), headBase);
   const head = new THREE.Group();
-  head.position.copy(neck).add(V(0.03, 0.1, 0));
-  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10), coat);
-  hood.scale.set(1.05, 1.1, 1.0);
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8, -Math.PI / 2.6, Math.PI / 1.3, 0.5, 2.0), shadow);
-  face.position.x = 0.045;
-  face.rotation.y = Math.PI / 2;
-  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), skin);
-  chin.position.set(0.1, -0.06, 0);
-  chin.scale.set(0.7, 0.6, 1);
-  head.add(hood, face, chin);
-  head.rotation.z = -0.25; // 고개를 살짝 숙여 아래 어둠을 본다
+  head.position.copy(headBase).add(V(0.02, 0.1, 0));
+  {
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), skin);
+    skull.scale.set(1.0, 1.15, 0.88);
+    head.add(skull);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), skin);
+    jaw.position.set(0.03, -0.065, 0);
+    jaw.scale.set(1.0, 0.8, 1.0);
+    head.add(jaw);
+    // 짧은 머리 — 정수리·뒤통수 (얼굴 쪽 이마는 비움)
+    // 구의 +x(얼굴) 방향은 phi = π — 얼굴 앞 부분만 비우고 정수리부터 뒤통수·옆머리를 덮는다
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.105, 32, 18, Math.PI + 0.75, Math.PI * 2 - 1.5, 0, Math.PI * 0.6), hairM);
+    hair.scale.set(1.0, 1.15, 0.9);
+    head.add(hair);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.106, 32, 10, 0, Math.PI * 2, 0, Math.PI * 0.3), hairM); // 이마 위 머리선
+    top.scale.set(1.0, 1.15, 0.9);
+    head.add(top);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.042, 12), skin);
+    nose.rotation.z = -Math.PI / 2 - 0.3;
+    nose.position.set(0.1, -0.012, 0);
+    head.add(nose);
+    for (const sz of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 8), skin);
+      ear.scale.set(0.6, 1.2, 0.4);
+      ear.position.set(-0.005, -0.005, sz * 0.088);
+      head.add(ear);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), dark);
+      eye.scale.set(0.5, 0.42, 1);
+      eye.position.set(0.087, 0.02, sz * 0.033);
+      head.add(eye);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.032), hairM);
+      brow.position.set(0.09, 0.042, sz * 0.034);
+      brow.rotation.x = sz * 0.12;
+      head.add(brow);
+    }
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.004, 0.03), dark);
+    mouth.position.set(0.097, -0.05, 0);
+    head.add(mouth);
+  }
+  head.rotation.z = -0.22; // 고개를 살짝 숙여 아래 어둠을 본다
   g.add(head);
-  // 팔: 왼팔(-z)은 난간 위에 걸침, 오른팔(+z)은 담배를 쥐고 입과 난간 사이를 오간다
-  const elbowL = V(0.44, 1.03, -0.16);
-  const handL = V(0.47, 1.04, 0.06);
-  const uaL = unit(0.055, coat);
-  const faL = unit(0.05, coat);
-  limb(uaL, shoulder.clone().add(V(0, 0, -0.17)), elbowL);
-  limb(faL, elbowL, handL);
-  const hL = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), skin);
+  // ── 손 (손바닥 + 모은 네 손가락 + 엄지) ──
+  const makeHand = () => {
+    const h = new THREE.Group();
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 10), skin);
+    palm.scale.set(1.15, 0.55, 0.95);
+    const fingers = new THREE.Mesh(new THREE.CapsuleGeometry(0.017, 0.028, 4, 10), skin);
+    fingers.rotation.z = Math.PI / 2;
+    fingers.scale.set(1, 1, 1.8);
+    fingers.position.set(0.045, -0.008, 0);
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.03, 4, 8), skin);
+    thumb.position.set(0.018, 0.004, 0.034);
+    thumb.rotation.set(0, 0.6, -0.4);
+    h.add(palm, fingers, thumb);
+    g.add(h);
+    return h;
+  };
+  // ── 팔: 왼팔(-z) 아래팔을 난간 위에 얹음, 오른팔(+z)은 담배를 쥐고 난간과 입 사이를 오간다 ──
+  const RAIL_Y = 1.07; // 아래팔 중심 (손잡이 윗면 + 소매 굵기)
+  const shL = V(0.24, 1.33, -0.18);
+  const shR = V(0.24, 1.33, 0.18);
+  const elbowL = V(0.47, RAIL_Y, -0.2);
+  const handL = V(0.51, RAIL_Y + 0.004, 0.02);
+  limb(seg(0.062, 0.05, jacket), shL, elbowL);
+  limb(seg(0.05, 0.043, jacket), elbowL, handL);
+  ball(0.058, jacket).position.copy(shL);
+  ball(0.058, jacket).position.copy(shR);
+  ball(0.05, jacket).position.copy(elbowL);
+  const hL = makeHand();
   hL.position.copy(handL);
-  g.add(uaL, faL, hL);
-  joint(elbowL, 0.052, coat);
-  joint(shoulder.clone().add(V(0, 0, -0.17)), 0.07, coat);
-  joint(shoulder.clone().add(V(0, 0, 0.17)), 0.07, coat);
-  const elR = joint(V(0, 0, 0), 0.052, coat);
-  const uaR = unit(0.055, coat);
-  const faR = unit(0.05, coat);
-  const hR = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), skin);
-  g.add(uaR, faR, hR);
+  hL.rotation.y = -1.25;
+  const uaR = seg(0.062, 0.05, jacket);
+  const faR = seg(0.05, 0.043, jacket);
+  const elR = ball(0.05, jacket);
+  const hR = makeHand();
   // 담배 + 불씨
   const cig = new THREE.Group();
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.07, 6), new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.8 }));
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.07, 8), new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.8 }));
   stick.rotation.z = Math.PI / 2;
   stick.position.x = 0.035;
   const emberMat = new THREE.MeshStandardMaterial({ color: 0x331000, emissive: 0xff5a14, emissiveIntensity: 2 });
@@ -154,11 +224,11 @@ function makeSmoker() {
   cig.add(stick, ember);
   g.add(cig);
   const R = {
-    shoulder: shoulder.clone().add(V(0, 0, 0.17)),
-    elbowRest: V(0.45, 1.03, 0.2),
-    handRest: V(0.55, 1.07, 0.1),
-    elbowUp: V(0.4, 1.05, 0.2),
-    handUp: head.position.clone().add(V(0.11, -0.07, 0.03)),
+    shoulder: shR,
+    elbowRest: V(0.47, RAIL_Y, 0.22),
+    handRest: V(0.53, RAIL_Y + 0.01, 0.08),
+    elbowUp: V(0.42, RAIL_Y + 0.01, 0.22),
+    handUp: head.position.clone().add(V(0.115, -0.075, 0.03)),
   };
   // 연기
   const dot = softDot();
@@ -194,11 +264,12 @@ function makeSmoker() {
     limb(faR, elbow, hand);
     elR.position.copy(elbow);
     hR.position.copy(hand);
-    cig.position.copy(hand).add(V(0.01, 0.01, 0));
+    hR.rotation.set(0, -0.9 - u * 0.5, u * 1.1);
+    cig.position.copy(hand).add(V(0.03, 0.012, 0.012));
     cig.rotation.set(0, -0.5 - u * 0.6, 0.15 + u * 0.4);
     const draw = T >= 1.9 && T < 3.1 ? Math.sin(((T - 1.9) / 1.2) * Math.PI) : 0;
     emberMat.emissiveIntensity = 1.6 + draw * 5 + Math.sin(t * 7) * 0.2;
-    head.rotation.z = -0.25 + u * 0.12;
+    head.rotation.z = -0.22 + u * 0.14;
     // 끝에서 피어오르는 가는 연기
     nextPuff -= dt;
     if (nextPuff <= 0) {
@@ -252,7 +323,7 @@ export const HALL_TUNE = {
   front: 6.5, // 게임 방 문 → 정면 먼 벽 거리 (56차 사용자 값)
   right: 9.5, // 통로 → 맞은편(오른쪽) 벽 거리 (56차 사용자 값)
   bathR: 1.9, // 화장실 오른쪽 벽 (예전 0.88 — 시작 시점 바로 오른쪽이 벽이라 답답)
-  glow: 0.5, // 아래층 푸른 불빛 세기 배율 (56차 사용자 값)
+  glow: 1.0, // 아래층 푸른 불빛 세기 배율 (58차 사용자 값)
   ceil: 5.0, // (57차 사용자) 큰 공간 천장 높이 (56차 6.4 → 낮춤)
   bright: false, // 모든 구조물이 보이게 환한 빛 (확인용)
 };
@@ -622,7 +693,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     return halo;
   };
   // (57차 사용자) 흰 빛이 동그랗게 딱 떨어져 볼품없음 → 가장자리를 완전히 흐리게(penumbra 1), 멀어질수록 빨리 약해지게(decay 2), 세기 낮춤
-  const keyNear = new THREE.SpotLight(0xdfe6ff, 12, 0, 1.15, 1, 2);
+  // (58차 사용자) 흡연자 위 갓등은 예전처럼 밝게 — 이곳은 밝아야 함 (가장자리만 조금 부드럽게)
+  const keyNear = new THREE.SpotLight(0xdfe6ff, 22, 7, 0.95, 0.75, 1.4);
   keyNear.position.set(0.25, CY - 0.1, DOOR_Z + 1.75);
   keyNear.target.position.set(0.45, 0, DOOR_Z + 1.55);
   keyNear.castShadow = true;
@@ -660,7 +732,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     const d = new THREE.Group();
     const DW = 0.95, DH = 2.15;
     const hole = new THREE.Mesh(new THREE.BoxGeometry(DW, DH, 0.5), holeM);
-    hole.position.set(0, DH / 2, -0.24);
+    hole.position.set(0, DH / 2, -0.21); // 앞면이 벽보다 4cm 앞 — 벽에 번지는 푸른빛(벽 앞 2cm)이 문 구멍 위로 그려지지 않게
     d.add(hole);
     for (const sx of [-1, 1]) {
       const j = new THREE.Mesh(new THREE.BoxGeometry(0.14, DH + 0.14, 0.12), frameM);
@@ -732,12 +804,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   for (let i = 0; i < 22; i++) {
     const y = -2.4 * FL + Math.pow(rnd(), 1.5) * 2.7 * FL;
     const sz = 3 + rnd() * 5;
-    addPool(farX - 0.32, y, FZ + 1 + rnd() * (bathZ + 2 - FZ), -Math.PI / 2, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : 0x6a3cff);
+    addPool(farX - 0.02, y, FZ + 1 + rnd() * (bathZ + 2 - FZ), -Math.PI / 2, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : 0x6a3cff);
   }
   for (let i = 0; i < 10; i++) {
     const y = -2.4 * FL + Math.pow(rnd(), 1.5) * 2.7 * FL;
     const sz = 3 + rnd() * 4;
-    addPool(-W + rnd() * (farX + W), y, FZ + 0.32, 0, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : 0x6a3cff);
+    addPool(-W + rnd() * (farX + W), y, FZ + 0.02, 0, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : 0x6a3cff);
   }
   for (let i = 0; i < 6; i++) addPool(railX + 1 + rnd() * (farX - railX - 2), CE - 0.03, FZ + 1 + rnd() * (bathZ - FZ), 0, 4 + rnd() * 3, 4 + rnd() * 3, rnd() * 9, BLUE, Math.PI / 2); // 천장에 비친 빛
   const haze = [];
@@ -1097,7 +1169,10 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     const flash = (ph) => Math.exp(-(((beat + ph) % 1) * 7));
     const swell = 0.5 + 0.5 * Math.sin(t * 0.9);
     // (55차) 푸른빛 조금 더 밝게(약 1.2배) + 테스트 배율. 반짝임은 군데군데(각자 박자 위상), 전체는 천천히 부풀었다 가라앉음
-    const G = HALL_TUNE.glow;
+    // (58차 사용자) 화장실 안에는 클럽 푸른빛이 못 들어온다 — 조명은 벽을 뚫고 비추므로, 내가 화장실 안이면 문이 열린 만큼만
+    const inBath = camPos && camPos.z > bz0 + 0.02;
+    const doorOpen = Math.min(1, Math.abs(bathDoor.userData.hinge.rotation.y) / 1.2);
+    const G = HALL_TUNE.glow * (inBath ? doorOpen : 1);
     const grp = Math.floor(beat / 2) % 3;
     for (const gl of pools) {
       const on = Math.floor(gl.ph) % 3 === grp ? 1 : 0.35;
@@ -1114,7 +1189,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     blue4.intensity = (3 + flash(0.75) * 150 * (0.6 + swell * 0.4)) * G;
     // 흰 작업등: 거의 그대로, 가까운 갓등은 가끔 지직
     const kf = Math.sin(t * 23) > 0.985 || (Math.sin(t * 0.41) > 0.96 && Math.random() < 0.3);
-    keyNear.intensity = kf ? 2 : 12;
+    keyNear.intensity = kf ? 4 : 22;
     for (const db of doorBulbs) {
       const f = Math.sin(t * 17 + db.ph * 7) > 0.992 ? 0.3 : 1;
       db.wash.material.opacity = db.base[0] * f;

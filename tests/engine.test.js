@@ -357,7 +357,9 @@ describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
     expect(itemsForLoad(1, 2, mid)).toBe(1);
     expect(itemsForLoad(1, 3, mid)).toBe(1);
     expect(itemsForLoad(1, 4, mid)).toBe(2);
-    expect(itemsForLoad(2, 7, mid)).toBe(2);
+    expect(itemsForLoad(2, 7, mid)).toBe(3);
+    expect(itemsForLoad(1, 5, mid)).toBe(2);
+    expect(itemsForLoad(2, 6, mid)).toBe(2);
     expect(itemsForLoad(3, 5, mid)).toBe(3);
     expect(itemsForLoad(3, 5, () => 0.15)).toBe(3); // 3R 최소 3개
     expect(itemsForLoad(3, 6, mid)).toBe(3);

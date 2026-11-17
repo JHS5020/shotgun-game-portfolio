@@ -22,7 +22,7 @@ export const ROUND_CONFIG = {
 export function itemsForLoad(round, total, rng) {
   let n;
   if (round === 3) n = total <= 6 ? 3 : 4;
-  else n = total <= 3 ? 1 : 2;
+  else n = total <= 3 ? 1 : total >= 7 ? 3 : 2; // (58차 사용자) 1·2R: 7발이면 3개, 5발이면 2개(그대로)
   const r = rng();
   if (r < 0.1) n += 1;
   else if (r < 0.2) n -= 1;
