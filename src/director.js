@@ -126,7 +126,9 @@ export class Director {
 
   // ───────── LED 전광판 ─────────
   drawLed(blink = null, on = true, hp = this.hp) {
-    this.stage.table.led.draw({ round: this.round, hp, maxHp: this.maxHp, blink, on });
+    // (76차) hp 를 복사해서 넘긴다 — 예전엔 this.hp 그 자체를 넘겨서, 3라운드 잡음 번개가 다시 그릴 때(_last)
+    // 아직 보여 주기 전의 새 목숨이 미리 그려졌다 (회복 전 6 → 5 → 6 으로 보이던 것)
+    this.stage.table.led.draw({ round: this.round, hp: { ...hp }, maxHp: this.maxHp, blink, on });
   }
   /** (51차 사용자) 목숨이 바뀔 때: 깜빡이지 않고 시점이 간 뒤 잠깐 있다가 "띵" 한 번에 바뀐다 (여러 칸도 한꺼번에) */
   async ledChange(side, from, to) {

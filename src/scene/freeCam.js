@@ -18,6 +18,7 @@ export class FreeCam {
     this.speed = 0.6; // 초당 m
     this.slow = 0.15; // Shift 누르고 있을 때
     this._ray = new THREE.Raycaster();
+    this._ray.layers.enableAll();
     this.stick = { x: 0, y: 0 }; // 휴대폰 이동 원: x + 오른쪽, y + 아래(= 뒤로)
     this.vert = 0; // 휴대폰 ▲(1) ▼(-1)
     this.slowLock = false; // 휴대폰 🐢

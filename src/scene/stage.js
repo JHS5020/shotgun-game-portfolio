@@ -10,6 +10,7 @@ import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeCha
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { AutoBaker } from './bake.js';
 import { withGrit } from './grit.js';
 import { buildHall } from './hall.js';
 import { TUNE } from '../tune.js';
@@ -267,6 +268,7 @@ export class Stage {
     this.stuck = []; // 테이블에 꽂힌 돋보기 등
     this.shells = []; // 테이블에 떨어져 남은 탄피
     this.raycaster = new THREE.Raycaster();
+    this.raycaster.layers.enableAll(); // (76차) 합치기로 화면에서 빠진 원래 부품(층 31)도 누르기 판정에는 그대로
     this.viewOverrides = {}; // 자유 카메라로 저장한 시점 (이름 → {pos, look})
     this.freeCam = new FreeCam(this);
 
@@ -584,6 +586,8 @@ export class Stage {
     return saved;
   }
   _render() {
+    // (76차 최적화) 합친 부품 확인 — 바뀐 부품이 있으면 이번 프레임부터 원래 부품으로 그린다
+    if (this.bakers) for (const b of this.bakers) b.update();
     const tuned = this._tuneApply();
     this._renderNow();
     if (tuned) for (let i = tuned.length - 1; i >= 0; i--) {
@@ -3981,6 +3985,10 @@ export class Stage {
   /** (48차) 화장실·복도를 없앤다 (입장이 끝났거나, 테스트 모드·이어하기로 건너뛸 때) */
   dropHall() {
     if (!this.hall) return;
+    if (this.hall.baker) {
+      this.bakers = this.bakers.filter((b) => b !== this.hall.baker);
+      this.hall.baker.dispose();
+    }
     this.hall.dispose(); // (57차) 장면에서는 바로 빼고, 메모리 정리는 조금씩 나눠서 (렉 없이)
     this.hall = null;
   }
@@ -3999,7 +4007,28 @@ export class Stage {
       this.fx.loading.classList.remove('on');
     }
   }
+  /** (76차 최적화) 가만히 있는 부품 자동 합치기: 방·테이블·딜러 얼굴/두 손·복도 (bake.js). 처음 한 번만 */
+  _makeBakers() {
+    if (!this.bakers) {
+      const d = this.dealer.userData;
+      const ex = [this.gun, this.dealer, this.table.group, this.hall?.group, this._warmRT, ...this.temps].filter(Boolean);
+      // 칸 위 아이템도 같이 합친다 (같은 종류 아이템끼리 재질 값이 같아 더 줄어든다). 움직이면 그 순간 풀린다
+      this.bakers = [
+        new AutoBaker(this.gun.userData.inner),
+        new AutoBaker(this.scene, { exclude: ex }),
+        new AutoBaker(this.table.group),
+        new AutoBaker(d.head),
+        new AutoBaker(d.gloves.r),
+        new AutoBaker(d.gloves.l),
+      ];
+    }
+    if (this.hall && !this.hall.baker) {
+      this.hall.baker = new AutoBaker(this.hall.group);
+      this.bakers.push(this.hall.baker);
+    }
+  }
   _precompile() {
+    this._makeBakers();
     this._flashRig();
     const r = this.renderer;
     // (52차) 아이템 모델도 미리 — 처음 나오는 아이템이 그 자리에서 그림 프로그램을 만드느라 "틱" 소리보다 한발 늦게 나타났다
@@ -4056,6 +4085,7 @@ export class Stage {
   _tapOn(obj, hintSt) {
     return new Promise((resolve) => {
       const rc = new THREE.Raycaster();
+      rc.layers.enableAll(); // (76차) 합쳐진 문 부품도 눌리게
       let down = null;
       let alive = true;
       const t0 = performance.now();

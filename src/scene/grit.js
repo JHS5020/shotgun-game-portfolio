@@ -127,6 +127,7 @@ function make(kind) {
   map.magFilter = THREE.NearestFilter; // 가까이 봐도 뭉개지지 않고 거칠게
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.anisotropy = 4;
+  map.userData.opaque = true; // (76차) 완전히 불투명한 그림 — 합치기(bake.js)가 투명 재질도 합쳐도 되는지 판단할 때
   const bump = map.clone();
   bump.colorSpace = THREE.NoColorSpace;
   bump.needsUpdate = true;
