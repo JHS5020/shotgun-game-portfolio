@@ -2,6 +2,9 @@
 // 플레이어는 손이 없다. 시선(카메라)만 움직이고, 물건이 시야 앞으로 떠 와서 쓰인다.
 import * as THREE from 'three';
 import { tick, animate, moveTo, aimQuat, ease, wait, PAUSE } from './anim.js';
+const wait0 = wait;
+/** (66차) 보급 상자에서 알약 상자를 보여 줄 때의 기울기 (라디안) */
+export const PILL_SHOW = { x: 1.0, y: 0.0, z: 0.55 };
 import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeChair, makeDoor, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
@@ -1437,6 +1440,7 @@ export class Stage {
     // 칸보다 길면 칸의 대각선 방향으로 비스듬히 놓고, 그래도 길면 조금 줄인다
     const fit = this._slotFit(m);
     if (fit.yaw) m.rotateOnWorldAxis(UP, fit.yaw);
+    if (m.userData.slotYaw) m.rotateOnWorldAxis(UP, m.userData.slotYaw);
     const sc = fit.scale * (m.userData.slotScale ?? 1);
     if (sc !== 1) m.scale.setScalar(ITEM_SCALE * sc);
     if (side === 'dealer') m.rotateOnWorldAxis(UP, Math.PI);
@@ -1485,6 +1489,45 @@ export class Stage {
     this.scene.add(m);
     this.slots[side][slot] = m;
     return m;
+  }
+  /** 보급 상자에서 보여 줄 때의 기울기 (o 는 이미 내 눈을 보고 있음, +z 가 나) */
+  _showTilt(o, id) {
+    if (id === 'inverter') {
+      // (50차 사용자) 인버터는 윗면(스위치·표시등)이 나를 보게 — 앞이 보이게 비스듬히
+      o.rotateX(Math.PI / 2);
+      o.rotateZ(0.35);
+      o.rotateX(-0.25);
+    } else if (id === 'pill') {
+      // (66차 사용자) 알약 상자: 세로로 세우지 않고 비스듬히 눕혀 위쪽 케이스(인쇄 면)가 보이게
+      o.rotateX(PILL_SHOW.x);
+      o.rotateY(PILL_SHOW.y);
+      o.rotateZ(PILL_SHOW.z);
+    } else {
+      o.rotateY(-0.6);
+      o.rotateZ(0.55);
+      o.rotateX(-0.3);
+    }
+  }
+  /** 상자 속 어둠에서 떠오르기. (66차 사용자) 톱은 상자를 뚫지 않게 아주 작게 나와서, 입구를 벗어나면 순식간에 커진다 */
+  async _riseFromCrate(m, id, origin, showAt, SS) {
+    const tiny = id === 'saw';
+    const s0 = tiny ? 0.02 : 0.3;
+    m.scale.setScalar(s0);
+    await animate(
+      300,
+      (k) => {
+        m.position.lerpVectors(origin, showAt, ease.out(k));
+        if (!tiny) m.scale.setScalar(s0 + (SS - s0) * ease.out(k));
+        else {
+          const g = Math.min(1, Math.max(0, (k - 0.45) / 0.3)); // 입구를 벗어난 뒤 0.09초 만에
+          const e = 1 - (1 - g) ** 3;
+          m.scale.setScalar(s0 + (SS - s0) * e);
+        }
+      },
+      ease.linear,
+    );
+    m.position.copy(showAt);
+    m.scale.setScalar(SS);
   }
   /** (51차 사용자) 보여 줄 때 큰 아이템이 상자와 겹치지 않게: 그 자세의 아이템 아랫면이 상자 윗면(열린 뚜껑 포함)보다 위에 오도록 올린다 */
   _clearOfCrate(m, show, q, sc, sup, P) {
@@ -1695,30 +1738,13 @@ export class Stage {
           const o = new THREE.Object3D();
           o.position.copy(show);
           o.lookAt(this.camPos);
-          if (id === 'inverter') {
-            // (50차 사용자) 인버터는 윗면(스위치·표시등)이 나를 보게 — 예전엔 뒤집힌 옆면이 보였다. 앞이 보이게 비스듬히
-            o.rotateX(Math.PI / 2);
-            o.rotateZ(0.35);
-            o.rotateX(-0.25);
-          } else {
-            o.rotateY(-0.6);
-            o.rotateZ(0.55);
-            o.rotateX(-0.3);
-          }
+          this._showTilt(o, id);
           const qShow = o.quaternion.clone();
           const SS = ITEM_SCALE * 1.05;
           const showAt = this._clearOfCrate(m, show, qShow, SS, sup, P);
           m.position.copy(origin);
           m.quaternion.copy(qShow);
-          m.scale.setScalar(0.3);
-          await animate(
-            300,
-            (k) => {
-              m.position.lerpVectors(origin, showAt, k);
-              m.scale.setScalar(0.3 + (SS - 0.3) * k);
-            },
-            ease.out,
-          );
+          await this._riseFromCrate(m, id, origin, showAt, SS);
           // 흔들지 않고 그대로 잠깐 보여 준다
           await wait(450);
           await animate(
@@ -1745,25 +1771,13 @@ export class Stage {
           const o = new THREE.Object3D();
           o.position.copy(show);
           o.lookAt(this.camPos);
-          if (id === 'inverter') {
-            o.rotateX(Math.PI / 2);
-            o.rotateZ(0.35);
-            o.rotateX(-0.25);
-          } else {
-            o.rotateY(-0.6);
-            o.rotateZ(0.55);
-            o.rotateX(-0.3);
-          }
+          this._showTilt(o, id);
           const qShow = o.quaternion.clone();
           const SS = ITEM_SCALE * 1.05;
           const showAt = this._clearOfCrate(m, show, qShow, SS, sup, P);
           m.position.copy(origin);
           m.quaternion.copy(qShow);
-          m.scale.setScalar(0.3);
-          await animate(300, (k) => {
-            m.position.lerpVectors(origin, showAt, k);
-            m.scale.setScalar(0.3 + (SS - 0.3) * k);
-          }, ease.out);
+          await this._riseFromCrate(m, id, origin, showAt, SS);
           await (onLost?.(side, id) ?? wait(900));
           await animate(360, (k) => {
             m.position.lerpVectors(showAt, origin, k);
@@ -3494,7 +3508,10 @@ export class Stage {
   /** 어둠 속에서 나타난다 (처음 등장·총에 맞았을 때·알약 실패·자기를 쏜 뒤 모두 같다):
    *  두 손이 먼저 어둠 속에서 나와 테이블 끝을 양손으로 턱 잡고 → 그 사이로 얼굴이 올라오고 → 손이 제자리로.
    *  threat=false 면 표정을 바꾸지 않는다 (처음 등장) */
-  async dealerReturn(ms = 1600, sound = null, { threat = true, lookUp = false } = {}) {
+  async dealerReturn(ms = 1600, sound = null, { threat = true, lookUp = false, speed = 1 } = {}) {
+    // (66차 사용자) 재등장은 speed 배로 빠르게 (처음 입장은 1)
+    ms /= speed;
+    const wait = (t) => wait0(t / speed);
     this.resetDealerPose();
     this.gloveFollow = null;
     const d = this.dealer.userData;

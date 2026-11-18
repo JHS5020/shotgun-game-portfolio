@@ -471,6 +471,7 @@ function makeMagnifier() {
 
   g.userData = {
     restRot: [-Math.PI / 2, 0, 0],
+    slotYaw: -0.4, // (66차 사용자) 칸에 일자 세로가 아니라 렌즈가 오른쪽 위로 비스듬히 (칸 맞춤 계산 뒤에 돌림)
     restY: 0.006,
     upper,
     spikes,

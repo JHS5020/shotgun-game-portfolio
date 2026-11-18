@@ -529,7 +529,7 @@ button.test-btn {
 .test-panel {
   position: fixed;
   left: 10px;
-  top: calc(100px + env(safe-area-inset-top));
+  top: calc(128px + env(safe-area-inset-top));
   width: 172px;
   background: rgba(0, 0, 0, 0.55);
   border: 1px dashed rgba(255, 210, 90, 0.4);
@@ -594,8 +594,8 @@ button.test-btn {
 
 /* 자유 카메라 (테스트 모드) */
 .test-panel {
-  max-height: calc(100vh - 120px);
-  max-height: calc(100dvh - 120px);
+  max-height: calc(100vh - 146px);
+  max-height: calc(100dvh - 146px);
   overflow-y: auto;
 }
 .test-head-btns {
@@ -1054,10 +1054,10 @@ button.test-btn {
     max-width: 52vw;
   }
   .test-panel {
-    top: calc(48px + env(safe-area-inset-top));
+    top: calc(92px + env(safe-area-inset-top));
     left: calc(8px + env(safe-area-inset-left));
     width: 200px;
-    max-height: calc(100dvh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
     padding: 5px;
@@ -1482,3 +1482,82 @@ button.test-btn {
     transform: rotate(360deg);
   }
 }
+
+/* ───────── (66차) 프레임 표시 · 전체화면 · 가이드 · 알림 ───────── */
+.corner .fps {
+  align-self: center;
+  font: 9px/1 ui-monospace, Consolas, monospace;
+  color: rgba(185, 245, 198, 0.55);
+  letter-spacing: 0.5px;
+  padding-right: 2px;
+}
+.corner .hidden { display: none; }
+/* 휴대폰에서도 왼쪽 위 정보는 기능마다 한 줄씩 */
+@media (max-height: 520px), (max-width: 600px) {
+  .dev { display: block; }
+}
+button.st-guide {
+  margin-top: 14px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid rgba(239, 229, 212, 0.3);
+  color: #b8ab98;
+  font-size: 13px;
+  letter-spacing: 1px;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+button.st-guide:hover { color: #fff; border-color: #d0574a; }
+.guide {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.72);
+  padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+}
+.guide.hidden { display: none; }
+.guide-box {
+  position: relative;
+  width: min(520px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 11, 10, 0.94);
+  border: 1px solid rgba(239, 229, 212, 0.22);
+  color: #e6dccb;
+  font-family: 'Nanum Myeongjo', serif;
+  padding: 18px 22px 10px;
+}
+.guide-page { overflow-y: auto; font-size: 14px; line-height: 1.65; min-height: 150px; }
+.guide-page h3 { margin: 0 0 10px; font-size: 18px; color: #efe5d4; letter-spacing: 1px; }
+.guide-page ul { margin: 0; padding-left: 18px; }
+.guide-page li { margin: 3px 0; }
+.guide-page p { margin: 0 0 8px; }
+.guide-page b { color: #e3b3a9; font-weight: 700; }
+.guide-t { border-collapse: collapse; margin: 0 0 10px; font-size: 13px; }
+.guide-t th, .guide-t td { border-bottom: 1px solid rgba(239, 229, 212, 0.15); padding: 3px 12px 3px 0; text-align: left; }
+.guide-x {
+  position: absolute; top: 6px; right: 8px;
+  background: none; border: none; color: #9d9384; font-size: 16px; cursor: pointer;
+}
+.guide-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 8px; }
+.guide-arrow {
+  background: none; border: none; color: #b8ab98; font-size: 12px; padding: 4px 8px; cursor: pointer;
+}
+.guide-arrow:disabled { opacity: 0.2; cursor: default; }
+.guide-num { font-size: 11px; color: #7d7468; font-family: ui-monospace, Consolas, monospace; }
+@media (max-height: 520px), (max-width: 600px) {
+  .guide-box { padding: 12px 16px 6px; }
+  .guide-page { font-size: 12.5px; line-height: 1.55; min-height: 0; }
+  .guide-page h3 { font-size: 15px; margin-bottom: 6px; }
+}
+.toast {
+  position: fixed; left: 50%; bottom: calc(60px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  max-width: calc(100% - 32px); padding: 8px 14px; z-index: 60;
+  background: rgba(0, 0, 0, 0.8); color: #e6dccb; font-size: 13px; border: 1px solid rgba(239, 229, 212, 0.2);
+  opacity: 0; pointer-events: none; transition: opacity 0.25s;
+}
+.toast.show { opacity: 1; }

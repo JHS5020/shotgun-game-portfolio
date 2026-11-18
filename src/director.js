@@ -193,13 +193,14 @@ export class Director {
     for (const side of ['player', 'dealer']) this._removeCuffs(side);
     this.hud.title(`ROUND ${e.round}`);
     this.hud.caption(`${e.round}라운드 — 체력 ${e.maxHp}`, 'round');
-    await this.peekBoard(() => this.ledFill());
-    await st.look('sit', 600);
+    // (66차 사용자) 다음 라운드: 딜러가 먼저 다 나타난 뒤에 라이프 확인
     if (st.dealerGone()) {
+      await st.look('sit', 600);
       this.sound.drone();
-      await st.dealerReturn(1800, this.sound);
+      await st.dealerReturn(1800, this.sound, { speed: 1.43 });
     }
     st.gazeAtPlayer();
+    await this.peekBoard(() => this.ledFill());
     // (50차 사용자) 라이프 확인 뒤, 아이템을 받기 전에: 지난 라운드 아이템이 남아 있으면 칸 묶음 판째 바뀐다
     const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
     if (any) {
@@ -594,19 +595,19 @@ export class Director {
       await st.dealerMoveGun(['dealerReady'], 720, st.gripReady());
       st.gazeAtPlayer();
       await this._hold('dealerReady');
-      await wait(450);
+      await wait(200); // (66차 사용자) 딜러 대기 줄임 450 → 200
       if (atSelf) {
         // (사용자 GIF) 왼손을 떼어 펴고 → 몸을 펴며 총을 세워 총구를 턱 밑에 → 왼손이 따라와 쥔다
         // (28차 사용자) 자기를 겨눌 때 시선을 아주 살짝만 내린다 (나를 보던 눈이 내 가슴께로)
         st.gazeAt(st.view('sit').pos.clone().add(V(0, -0.14, 0)));
         await st.dealerAimSelf(1000);
         await this._hold('dealerSelf');
-        await wait(1700); // (GIF) 턱 밑에 대고 한참 그대로
+        await wait(1000); // (GIF) 턱 밑에 대고 그대로 — (66차 사용자) 1.7 → 1.0초
       } else {
         // 오른쪽 어깨에 견착하고 나를 겨눈다
         await st.moveGun('dealerAim', 850);
         await this._hold('dealerAim');
-        await wait(1000);
+        await wait(650); // (66차 사용자) 1.0 → 0.65초
       }
     }
 
@@ -657,7 +658,7 @@ export class Director {
     } else {
       s.click();
       await st.fire(false);
-      await wait(450);
+      await wait(e.shooter === 'dealer' ? 250 : 450); // (66차 사용자) 딜러는 덜 기다림
     }
     if (!this.fallen) s.setMood('normal');
 
@@ -709,7 +710,7 @@ export class Director {
       } else {
         if (atSelf) {
           st.gazeAtPlayer();
-          await st.dealerBackToReady(900);
+          await st.dealerBackToReady(720);
         }
         else await st.dealerMoveGun(['dealerReady'], 650, st.gripReady());
         await st.pump({ eject: e.shell, by: 'dealer' });
@@ -816,7 +817,7 @@ export class Director {
         const away = this.dealerGunAway;
         this.dealerGunAway = null;
         // 손이 먼저 테이블을 잡고 → 얼굴 → 손 제자리 (총은 이미 테이블 위)
-        await st.dealerReturn(1600, this.sound); // (28차 사용자) 알약 실패 뒤에도 평소 복귀 그대로 (천장을 보며 고개가 돌던 것 삭제)
+        await st.dealerReturn(1600, this.sound, { speed: 1.43 }); // (66차 30% 빠르게) (28차 사용자) 알약 실패 뒤에도 평소 복귀 그대로 (천장을 보며 고개가 돌던 것 삭제)
         this.dealerPillDown = false;
         st.gazeAtPlayer();
         if (away) await away();
@@ -3922,13 +3923,13 @@ export class Director {
     void game;
     if (quick) {
       // 아이템을 막 쓴 뒤: 시선만 맞추고 곧바로 다음 행동
-      st.look('sit', 350);
+      st.look('sit', 300);
       st.gazeAtPlayer();
-      await wait(200);
+      await wait(60); // (66차 사용자) 바로바로
       return;
     }
-    await st.look('sit', 500);
+    await st.look('sit', 450);
     st.gazeAtPlayer();
-    await wait(1100);
+    await wait(550); // (66차 사용자) 1.1 → 0.55초
   }
 }

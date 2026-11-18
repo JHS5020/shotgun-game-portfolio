@@ -609,3 +609,22 @@ describe('62차 규칙', () => {
     }
   });
 });
+
+describe('66차 규칙', () => {
+  it('1라운드 보급에는 알약·변환기가 없다', () => {
+    for (let seed = 1; seed < 400; seed++) {
+      const g = new Game({ seed });
+      g.round = 1;
+      g.items.player = Array(8).fill(null);
+      g.items.player[0] = 'beer';
+      g.items.player[1] = 'saw';
+      g._reload();
+      const r = g._flush().find((e) => e.type === 'reload');
+      for (const side of ['player', 'dealer']) {
+        const ids = r.itemsGiven[side].map((x) => x.id).concat(r.itemsLost[side]);
+        expect(ids).not.toContain('pill');
+        expect(ids).not.toContain('converter');
+      }
+    }
+  });
+});

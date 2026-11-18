@@ -96,7 +96,7 @@ const hud = new Hud(document.getElementById('hud'), {
     mode = 'busy';
     await stage.dealerVanish();
     await new Promise((r) => setTimeout(r, 500));
-    await stage.dealerReturn(1600, sound);
+    await stage.dealerReturn(1600, sound, { speed: 1.43 });
     stage.gazeAtPlayer();
     mode = 'idle';
   },

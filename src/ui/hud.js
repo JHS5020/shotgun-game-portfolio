@@ -5,7 +5,9 @@ import { describeEvent } from './text.js';
 
 const TEMPLATE = `
   <div class="corner">
-    <button class="mini pause-btn" data-act="pause-any" title="(임시) 일시정지 — 모든 연출을 멈춤">⏸</button>
+    <span class="fps hidden"></span>
+    <button class="mini pause-btn hidden" data-act="pause-any" title="(임시) 일시정지 — 모든 연출을 멈춤">⏸</button>
+    <button class="mini fs-btn" data-act="fullscreen" title="전체화면 켜기/끄기">⛶</button>
     <button class="mini" data-act="speed">1x</button>
     <button class="mini bgm-btn" data-act="bgm" title="배경음악 끄기/켜기">🎵</button>
   </div>
@@ -150,10 +152,90 @@ const TEMPLATE = `
         </div>
       </div>
       <p class="hint">🔊 소리를 켜고 플레이하세요 · 테이블 위 물건과 샷건을 직접 눌러서 조작합니다</p>
+      <button class="st-guide" data-act="guide">📖 가이드 · 규칙</button>
+    </div>
+    <div class="guide hidden">
+      <div class="guide-box">
+        <button class="guide-x" data-act="guide-close" title="닫기">✕</button>
+        <div class="guide-page"></div>
+        <div class="guide-nav">
+          <button class="guide-arrow" data-act="guide-prev" title="이전">◀</button>
+          <span class="guide-num"></span>
+          <button class="guide-arrow" data-act="guide-next" title="다음">▶</button>
+        </div>
+      </div>
     </div>
     <button class="test-btn" data-act="start-test">🧪 테스트 모드</button>
   </div>
 `;
+
+// (66차 사용자) 테스트 모드 비밀번호 (SHA-256 값만 둠). 바꾸려면 새 비밀번호의 SHA-256 값으로 교체
+const TEST_HASH = 'a59910ac6bb073fc868cfa351b83464216331062da911566ed9caf2f8aef941c';
+async function sha256(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// (66차 사용자) 가이드 — 지금까지의 규칙 (한 쪽이 길면 나눠서 ◀ ▶)
+const GUIDE = [
+  {
+    t: '게임 목표',
+    b: `<p>딜러와 샷건 한 자루로 번갈아 쏘는 게임입니다. 상대의 목숨(⚡)을 모두 없애면 그 라운드를 이깁니다.</p>
+      <ul><li>라운드는 3개입니다.</li><li>1·2라운드에서 지면 그 라운드를 처음부터 다시 합니다.</li><li>3라운드에서 지면 게임 오버.</li><li>3라운드까지 이기면 돈가방을 들고 나갑니다.</li></ul>`,
+  },
+  {
+    t: '조작',
+    b: `<ul><li>테이블 위의 물건을 직접 눌러서 조작합니다.</li>
+      <li><b>아이템</b>: 누르면 설명창 → [사용]을 눌러야 씁니다.</li>
+      <li><b>샷건</b>: 누르면 총을 듭니다 → 테이블의 <b>"딜러"</b> 칸 또는 <b>"나"</b> 칸을 눌러 쏠 대상을 고릅니다.</li>
+      <li>내 차례에는 쏘기 전에 아이템을 여러 개 쓸 수 있습니다.</li></ul>`,
+  },
+  {
+    t: '차례',
+    b: `<ul><li>항상 내가 먼저 합니다 (다시 장전한 뒤에도).</li>
+      <li><b>딜러를 쏘면</b> 실탄이든 공포탄이든 차례가 딜러에게 넘어갑니다.</li>
+      <li><b>나를 쐈는데 공포탄</b>이면 차례가 그대로 내게 남습니다.</li>
+      <li><b>나를 쐈는데 실탄</b>이면 목숨을 잃고 차례가 넘어갑니다.</li>
+      <li>탄이 다 떨어지면 다시 장전하고 아이템을 받습니다.</li></ul>`,
+  },
+  {
+    t: '라운드별 목숨과 탄',
+    b: `<table class="guide-t"><tr><th></th><th>목숨</th><th>탄 개수</th></tr>
+      <tr><td>1라운드</td><td>3</td><td>2~5발</td></tr>
+      <tr><td>2라운드</td><td>4</td><td>3~7발</td></tr>
+      <tr><td>3라운드</td><td>6</td><td>5~8발</td></tr></table>
+      <ul><li>1·2라운드: 장전할 때 실탄·공포탄 개수를 알려 줍니다.</li>
+      <li>3라운드: <b>총 개수만</b> 알려 줍니다.</li>
+      <li>실탄과 공포탄은 개수가 비슷하게 섞입니다.</li>
+      <li>3라운드에서 목숨이 2개 이하가 되면 더 이상 회복할 수 없습니다 (깨진 번개).</li></ul>`,
+  },
+  {
+    t: '아이템 받기',
+    b: `<ul><li>장전할 때마다 나와 딜러가 같은 개수를 받습니다.</li>
+      <li>1·2라운드: 탄 3발 이하 1개 / 4~6발 2개 / 7발 3개.</li>
+      <li>3라운드: 4개 (탄 8발이면 5개).</li>
+      <li>가끔 하나 더 받거나 하나 덜 받습니다.</li>
+      <li>아이템 칸은 8칸. 꽉 차면 더 받지 못합니다.</li>
+      <li>1라운드에는 💊 알약과 🖊️ 변환기가 나오지 않습니다.</li>
+      <li>라운드가 끝나면 아이템은 모두 사라집니다.</li></ul>`,
+  },
+  {
+    t: '아이템 (1)',
+    b: `<ul><li>🔍 <b>돋보기</b> — 지금 약실의 탄이 실탄인지 공포탄인지 봅니다.</li>
+      <li>⛓️ <b>수갑</b> — 상대의 다음 차례를 한 번 건너뜁니다. 풀리기 전에는 다시 못 씁니다.</li>
+      <li>🪚 <b>톱</b> — 다음 탄이 실탄이면 피해 2. 쏘고 나면 원래대로.</li>
+      <li>🚬 <b>담배</b> — 목숨 1 회복 (최대치는 넘지 않음).</li>
+      <li>🍺 <b>맥주</b> — 지금 탄을 쏘지 않고 빼냅니다. 차례는 그대로.</li></ul>`,
+  },
+  {
+    t: '아이템 (2)',
+    b: `<ul><li>🔄 <b>인버터</b> — 지금 탄을 반대로 바꿉니다 (실탄 ↔ 공포탄).</li>
+      <li>📱 <b>대포폰</b> — 지금 탄을 뺀 나머지 중 한 발의 순서와 종류를 알려 줍니다. 남은 탄이 3발 이상일 때만.</li>
+      <li>💉 <b>아드레날린</b> — 딜러의 아이템 하나를 빼앗아 바로 씁니다 (아드레날린은 못 빼앗음).</li>
+      <li>💊 <b>수상한 알약</b> — 50%로 목숨 +2, 나머지는 목숨 -1.</li>
+      <li>🖊️ <b>변환기</b> — 내 다른 아이템 하나를 무작위 아이템으로 바꿉니다.</li></ul>`,
+  },
+];
 
 const SPEEDS = [1, 1.5, 2, 0.5]; // (2026-11-15 사용자) 0.5배 추가
 // 휴대폰 화면: 가로로 눕힌 휴대폰(높이가 낮음) 또는 세로 휴대폰(폭이 좁음). style.css 의 같은 조건과 맞춘다
@@ -344,14 +426,34 @@ export class Hud {
         this.$('.start-layer').classList.add('hidden');
         this.h.onResume?.();
         break;
-      case 'start':
-      case 'start-test': {
+      case 'guide':
+        this.openGuide(0);
+        break;
+      case 'guide-close':
+        this.$('.guide').classList.add('hidden');
+        break;
+      case 'guide-prev':
+      case 'guide-next':
+        this.openGuide(this._guidePage + (el.dataset.act === 'guide-next' ? 1 : -1));
+        break;
+      case 'fullscreen':
+        this.toggleFullscreen();
+        break;
+      case 'start-test':
+        // (66차 사용자) 테스트 모드는 비밀번호를 아는 사람만 (한 번 맞히면 그 기기에서는 다시 묻지 않음)
+        this._unlockTest().then((ok) => {
+          if (!ok) return;
+          this.$('.start-layer').classList.add('hidden');
+          this.h.onStart(true, this.$('[data-skip-intro]').checked);
+        });
+        break;
+      case 'start': {
         this.$('.start-layer').classList.add('hidden');
         const skip = this.$('[data-skip-intro]').checked;
         try {
           localStorage.setItem('skipIntro', skip ? '1' : '0');
         } catch {}
-        this.h.onStart(el.dataset.act === 'start-test', skip);
+        this.h.onStart(false, skip);
         break;
       }
       case 'test-reset':
@@ -541,12 +643,107 @@ export class Hud {
     }
   }
 
+  // ───────── (66차) 테스트 모드 잠금 ─────────
+  async _unlockTest() {
+    try {
+      if (localStorage.getItem('testKey') === TEST_HASH) return true;
+    } catch {}
+    const pw = prompt('테스트 모드 비밀번호');
+    if (!pw) return false;
+    const h = await sha256(pw.trim());
+    if (h !== TEST_HASH) {
+      alert('비밀번호가 틀렸습니다.');
+      return false;
+    }
+    try {
+      localStorage.setItem('testKey', h);
+    } catch {}
+    return true;
+  }
+
+  // ───────── (66차) 프레임 표시 ─────────
+  showFps(on) {
+    const el = this.$('.fps');
+    el.classList.toggle('hidden', !on);
+    if (!on || this._fpsOn) return;
+    this._fpsOn = true;
+    let n = 0;
+    let t0 = performance.now();
+    const loop = (t) => {
+      n++;
+      if (t - t0 >= 500) {
+        el.textContent = `${Math.round((n * 1000) / (t - t0))} FPS`;
+        n = 0;
+        t0 = t;
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  // ───────── (66차) 전체화면: 누를 때마다 켜기/끄기, 켜면 가로로 고정 ─────────
+  async toggleFullscreen() {
+    const d = document;
+    const on = !!(d.fullscreenElement || d.webkitFullscreenElement);
+    try {
+      if (on) {
+        try {
+          screen.orientation?.unlock?.();
+        } catch {}
+        await (d.exitFullscreen?.() ?? d.webkitExitFullscreen?.());
+        return;
+      }
+      const el = d.documentElement;
+      const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
+      if (!req) {
+        // 아이폰 사파리는 웹페이지 전체화면을 지원하지 않는다 → 홈 화면에 추가해서 열면 주소창 없이 열림
+        this.toast('아이폰은 공유 버튼 → "홈 화면에 추가" 로 열면 주소창 없이 전체화면이 됩니다.');
+        return;
+      }
+      await req.call(el, { navigationUI: 'hide' });
+      await screen.orientation?.lock?.('landscape').catch(() => {});
+    } catch {
+      this.toast('이 브라우저에서는 전체화면을 쓸 수 없습니다.');
+    }
+  }
+  toast(text, ms = 3200) {
+    let el = this.$('.toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'toast';
+      this.root.appendChild(el);
+    }
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  // ───────── (66차) 가이드: 규칙을 쪽으로 나눠 ◀ ▶ 로 넘김 ─────────
+  openGuide(i) {
+    const n = GUIDE.length;
+    this._guidePage = Math.max(0, Math.min(n - 1, i));
+    const g = GUIDE[this._guidePage];
+    this.$('.guide-page').innerHTML = `<h3>${g.t}</h3>${g.b}`;
+    this.$('.guide-num').textContent = `${this._guidePage + 1} / ${n}`;
+    this.$('[data-act="guide-prev"]').disabled = this._guidePage === 0;
+    this.$('[data-act="guide-next"]').disabled = this._guidePage === n - 1;
+    this.$('.guide').classList.remove('hidden');
+  }
+
   showStart(canResume = false) {
     this.$('[data-act="resume"]').classList.toggle('hidden', !canResume);
     try {
       this.$('[data-skip-intro]').checked = localStorage.getItem('skipIntro') === '1';
     } catch {}
     this.$('.start-layer').classList.remove('hidden');
+    // (66차 사용자) 처음 사이트에 들어오면 가이드를 한 번 열어 준다
+    try {
+      if (!localStorage.getItem('guideSeen')) {
+        localStorage.setItem('guideSeen', '1');
+        this.openGuide(0);
+      }
+    } catch {}
   }
 
   /** 테스트 모드 패널: 나/딜러 각각 아이템 10종 버튼(누르면 그쪽이 바로 사용) + 쏘기 + 장전 + 초기화 */
@@ -554,6 +751,9 @@ export class Hud {
     const p = this.$('.test-panel');
     p.classList.toggle('hidden', !on);
     this.$('.fc-quick').classList.toggle('hidden', !on);
+    // (66차 사용자) 일반 게임: 정지 버튼 없음 + 오른쪽 위에 아주 작은 프레임 표시
+    this.$('.pause-btn').classList.toggle('hidden', !on);
+    this.showFps(!on);
     if (on) {
       for (const el of this.root.querySelectorAll('.test-items')) {
         const side = el.dataset.side;
@@ -787,10 +987,12 @@ export class Hud {
     // 3라운드는 총 개수만 (실탄/공포탄 비율은 비공개)
     const shells = info.tally ? `실 ${info.tally.live} / 공 ${info.tally.blank}` : info.total != null ? `총 ${info.total}발` : '…';
     const hints = info.hints.length ? info.hints.map((h) => `${h.position + 1}번째 ${SHELL[h.type]}`).join(', ') : '-';
+    // (66차 사용자) 라운드 / 딜러 / 나 / 남은 탄 / 힌트 — 기능마다 한 줄씩
     this.$('.dev').innerHTML = `
-      <div><b>R${info.round}</b> 남은 탄: ${shells}</div>
+      <div><b>${info.round}라운드</b></div>
       <div>딜러 ${bolts(info.hp.dealer, info.maxHp)}</div>
       <div>나 ${bolts(info.hp.player, info.maxHp)}</div>
+      <div>남은 탄: ${shells}</div>
       <div class="hint-line">힌트: ${hints}</div>`;
   }
 

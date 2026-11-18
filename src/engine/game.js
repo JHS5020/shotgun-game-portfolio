@@ -59,6 +59,8 @@ function pickWeighted(rng, list) {
   }
   return list[list.length - 1];
 }
+/** (66차 사용자) 아이템 보급 가중치 — 적힌 것 말고는 1 */
+export const ITEM_WEIGHT = { pill: 0.7 };
 export const FINAL_ROUND = 3;
 export const MAX_ITEMS = 8;
 export const CRISIS_HP = 2;
@@ -489,9 +491,12 @@ export class Game {
       let convOk = this.items[side].filter(Boolean).length + count >= 3 && !this.items[side].includes('converter');
       // (62차 사용자) 대포폰 조건 — 이번에 공개되는 탄이 3발 이상일 때만 나옴 / 이미 갖고 있어도 나올 수 있음 / 한 번에 두 개 이상 안 나옴
       let phoneOk = total >= 3;
+      // (66차 사용자) 1라운드에는 알약·변환기가 나오지 않음
+      if (this.round === 1) convOk = false;
       const pick = () => {
-        const pool = ITEM_IDS.filter((x) => (x !== 'converter' || convOk) && (x !== 'phone' || phoneOk));
-        const id = pool[randInt(rng, 0, pool.length - 1)];
+        const pool = ITEM_IDS.filter((x) => (x !== 'converter' || convOk) && (x !== 'phone' || phoneOk) && (x !== 'pill' || this.round !== 1));
+        // (66차 사용자) 알약은 다른 아이템보다 30% 덜 나옴 (가중치 0.7)
+        const id = pickWeighted(rng, pool.map((x) => ({ x, w: ITEM_WEIGHT[x] ?? 1 }))).x;
         if (id === 'converter') convOk = false;
         if (id === 'phone') phoneOk = false;
         return id;
