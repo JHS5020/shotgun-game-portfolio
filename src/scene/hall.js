@@ -148,7 +148,7 @@ function sleeveGeo(ra, rb, { bend = 0, bunch = false, seed = 0 } = {}) {
 function hoodSurface(k = 1) {
   const NU = 56;
   const NV = 34;
-  const EL0 = -0.3; // 둥근 부분이 끝나는 높이 — (64차) 더 위에서 끝내고 아래는 종처럼 어깨로 퍼짐 (목이 홀쭉해 보이지 않게)
+  const EL0 = -0.5; // 둥근 부분이 끝나는 높이 — (65차) 뒤통수 아래로 살짝 감겨 들어간 뒤 목선으로 퍼짐 (일자 기둥처럼 안 보이게)
   const SPLIT = 0.6;
   const cx = -0.03;
   const at = (u, v) => {
@@ -157,21 +157,14 @@ function hoodSurface(k = 1) {
     const phi = a + u * (Math.PI * 2 - 2 * a);
     const dEdge = Math.min(phi - a, Math.PI * 2 - a - phi);
     const sph = (el) => {
-      let R = 0.152;
-      const back = Math.max(0, -Math.cos(phi));
-      // 뒤 위가 살짝 솟은 후드 꼭지
-      R += 0.014 * Math.exp(-((phi - Math.PI) ** 2) / 0.5) * Math.exp(-((el - 0.6) ** 2) / 0.35);
-      // (63차) 두 장을 이어 붙인 가운데 솔기 — 정수리에서 뒤통수로 가는 가는 둔덕
-      R += 0.0022 * bump(phi, Math.PI, 0.05) * sstep(-0.3, 0.2, el);
-      // (63차) 머리에 얹힌 천이 무게로 뒤 아래가 늘어져 불룩한 주머니
-      R += 0.014 * back * back * bump(el, -0.12, 0.42);
-      // (63차) 옆면의 큰 접힘 두세 개: 관자놀이 쪽 테두리에서 뒤 목덜미로 비스듬히 흐름 (좌우 조금 다르게)
+      // (65차 사용자) 머리 굴곡이 비치지 않게: 정수리 꼭지·뒤통수 불룩함·솔기 둔덕·정수리 잔주름 삭제 →
+      // 머리에서 떠 있는 매끈하고 넉넉한 천 (뒤쪽만 전체적으로 부드럽게 조금 더 길게)
+      let R = 0.156 + 0.01 * (1 - Math.cos(phi)) * 0.5;
+      // 옆면의 큰 접힘 (부드럽고 얕게) — 관자놀이 쪽 테두리에서 뒤 목덜미로 비스듬히
       const side = Math.sin(phi) ** 2;
-      R += side * (0.009 * Math.sin(3 * phi + 2.4 * el + 0.6) + 0.005 * Math.sin(5 * phi - 3.1 * el + 1.3)) * sstep(-0.5, 0.1, el) * (1 - bump(el, 1.3, 0.3));
-      // (64차) 턱 옆 테두리에서 퍼지는 잔주름 (얼굴 트임 아래쪽 귀퉁이)
-      R += 0.005 * Math.sin(dEdge * 38 + el * 6) * Math.exp(-dEdge / 0.45) * sstep(0.35, -0.3, el);
-      // (64차) 정수리 천이 머리에 눌려 생기는 얕은 가로 주름
-      R += 0.003 * Math.sin(el * 16 + phi * 2) * bump(el, 0.95, 0.35) * (1 - bump(phi, Math.PI, 0.25));
+      R += side * (0.006 * Math.sin(3 * phi + 2.4 * el + 0.6) + 0.003 * Math.sin(5 * phi - 3.1 * el + 1.3)) * sstep(-0.5, 0.1, el) * (1 - bump(el, 1.3, 0.3));
+      // 턱 옆 테두리에서 퍼지는 잔주름 (얼굴 트임 아래쪽 귀퉁이)
+      R += 0.004 * Math.sin(dEdge * 38 + el * 6) * Math.exp(-dEdge / 0.45) * sstep(0.35, -0.3, el);
       R *= k;
       const lip = Math.exp(-dEdge / 0.22);
       // 테두리가 얼굴 앞으로 살짝 나오고, 이마 위 테두리는 무게로 살짝 처져 내려옴
@@ -187,17 +180,20 @@ function hoodSurface(k = 1) {
     const C1 = P0.clone().addScaledVector(T, 0.05);
     const bk = Math.max(0, -Math.cos(phi));
     const sd2 = Math.sin(phi) ** 2;
-    // (64차) 종 모양: 넓게 어깨·등에 얹힌 자리(W)를 지나 몸통 속(P3)으로 — 목에서 좁아지지 않고 자연스럽게 합쳐짐, 앞은 가슴에서 V
-    const W = new THREE.Vector3(-0.06 + 0.17 * k * Math.cos(phi), -0.21 + 0.03 * sd2 - 0.07 * bk, (0.23 + 0.04 * bk) * k * Math.sin(phi));
-    const P3 = new THREE.Vector3(-0.05 + 0.12 * k * Math.cos(phi), -0.3 - 0.07 * bk + 0.03 * sd2, (0.12 + 0.07 * bk) * k * Math.sin(phi)); // 옆 끝은 어깨 밖으로 늘어지지 않고 목 쪽 몸통 속으로
+    // (65차 사용자) 어깨로 퍼지지 않고 목둘레(후드티 목선)로 이어짐: 둥근 부분에서 거의 곧게 내려와 목을 넉넉히 감싸고,
+    // 몸통의 목선(머리 기준 약 (-0.04, -0.19), 앞뒤 반지름 0.08·좌우 0.13) 바로 안쪽으로 들어가 합쳐짐. 뒤는 등 위에 조금 더 얹힘, 앞은 가슴에서 V
+    const fr = Math.max(0, Math.cos(phi));
+    const W = new THREE.Vector3(-0.045 + (0.125 + 0.015 * bk) * k * Math.cos(phi), -0.135 - 0.02 * bk + 0.02 * fr, 0.146 * k * Math.sin(phi));
+    // 끝은 목선 둘레에서 살짝 퍼지며 등·어깨 윗면 속으로 (뒤는 등 위에 얹혀 조금 더 넓고 낮게)
+    const P3 = new THREE.Vector3(-0.045 + (0.1 + 0.05 * bk) * k * Math.cos(phi), -0.26 - 0.04 * bk + 0.06 * fr, (0.19 + 0.03 * bk) * k * Math.sin(phi));
     const w = sp;
     const m = 1 - w;
     const P = P0.multiplyScalar(m * m * m).addScaledVector(C1, 3 * m * m * w).addScaledVector(W, 3 * m * w * w).addScaledVector(P3, w * w * w);
     // 목에 모이며 생기는 세로 주름 (아래로 갈수록 깊고, 앞 V 쪽은 촘촘) + 턱 아래 앞쪽에 접혀 쌓인 가로 주름
     const g = Math.pow(sp, 1.1) * k;
     const front = Math.max(0, Math.cos(phi));
-    const fold = 0.013 * Math.sin(6 * phi + 0.9) + 0.008 * Math.sin(11 * phi + 2.3 + sp * 1.5) + 0.006 * front * Math.sin(17 * phi)
-      + 0.009 * front * front * Math.sin(sp * 19 + phi * 3) * bump(sp, 0.45, 0.32) / Math.max(g, 0.15);
+    const fold = 0.009 * Math.sin(6 * phi + 0.9) + 0.006 * Math.sin(11 * phi + 2.3 + sp * 1.5) + 0.005 * front * Math.sin(17 * phi)
+      + 0.008 * front * front * Math.sin(sp * 19 + phi * 3) * bump(sp, 0.45, 0.32) / Math.max(g, 0.15);
     P.x += g * fold * Math.cos(phi);
     P.z += g * fold * Math.sin(phi);
     return P;
