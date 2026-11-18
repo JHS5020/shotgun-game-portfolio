@@ -354,11 +354,11 @@ describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
   });
   it('아이템 보급량은 탄 수에 비례 (±1은 10%씩)', () => {
     const mid = () => 0.5; // 보정 없음
-    expect(itemsForLoad(1, 2, mid)).toBe(1);
-    expect(itemsForLoad(1, 3, mid)).toBe(1);
-    expect(itemsForLoad(1, 4, mid)).toBe(2);
+    expect(itemsForLoad(2, 2, mid)).toBe(1);
+    expect(itemsForLoad(2, 3, mid)).toBe(1);
+    expect(itemsForLoad(2, 4, mid)).toBe(2);
     expect(itemsForLoad(2, 7, mid)).toBe(3);
-    expect(itemsForLoad(1, 5, mid)).toBe(2);
+    expect(itemsForLoad(2, 5, mid)).toBe(2);
     expect(itemsForLoad(2, 6, mid)).toBe(2);
     expect(itemsForLoad(3, 5, mid)).toBe(4);
     expect(itemsForLoad(3, 5, () => 0.15)).toBe(3);
@@ -367,7 +367,7 @@ describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
     expect(itemsForLoad(3, 8, mid)).toBe(5);
     expect(itemsForLoad(3, 8, () => 0.05)).toBe(5); // 8발은 ±1 없음
     expect(itemsForLoad(3, 8, () => 0.15)).toBe(5);
-    expect(itemsForLoad(1, 2, () => 0.15)).toBe(1); // 최소 1개
+    expect(itemsForLoad(2, 2, () => 0.15)).toBe(1); // 최소 1개
   });
   it('보급 아이템은 빈 칸 중 무작위 칸에 놓인다', () => {
     const slotsUsed = new Set();
@@ -629,18 +629,11 @@ describe('66차 규칙', () => {
   });
 });
 
-describe('69차 규칙', () => {
-  it('1라운드 아이템 개수는 줄지 않고 5%로만 하나 더', () => {
-    let up = 0;
-    const N = 20000;
-    for (let i = 0; i < N; i++) {
+describe('70차 규칙', () => {
+  it('1라운드 아이템은 탄 개수와 상관없이 무조건 2개', () => {
+    for (let i = 0; i < 200; i++) {
       const v = (i * 0.618034) % 1;
-      const n = itemsForLoad(1, 4, () => v);
-      expect(n === 2 || n === 3).toBe(true);
-      if (n === 3) up++;
-      expect(itemsForLoad(1, 3, () => v)).toBeGreaterThanOrEqual(1);
+      for (const total of [2, 3, 4, 5]) expect(itemsForLoad(1, total, () => v)).toBe(2);
     }
-    expect(up / N).toBeGreaterThan(0.04);
-    expect(up / N).toBeLessThan(0.06);
   });
 });

@@ -5,6 +5,7 @@ import { tick, animate, moveTo, aimQuat, ease, wait, PAUSE } from './anim.js';
 const wait0 = wait;
 /** (66차) 보급 상자에서 알약 상자를 보여 줄 때의 기울기 (라디안) */
 export const PILL_SHOW = { x: 1.0, y: 0.0, z: 0.55 };
+import { makeMoneyRig } from './money.js';
 import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeChair, makeDoor, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
@@ -3890,6 +3891,7 @@ export class Stage {
       warm.add(m);
     }
     for (const t of ['live', 'blank', 'unknown']) warm.add(makeShell(t));
+    warm.add(makeMoneyRig(T)); // (70차) 마지막 승리의 돈가방도 미리 (나타날 때 멈칫하지 않게)
     this.scene.add(warm);
     const hidden = [];
     this.scene.traverse((o) => {
@@ -4124,6 +4126,51 @@ export class Stage {
   }
 
   /** 새 게임: 모든 연출 상태 초기화 */
+  /** (70차 사용자) 3라운드까지 이겼을 때: 딜러 쪽 어둠에서 닫힌 돈가방을 얹은 판이 기계 팔에 받쳐 위잉 내 앞까지 →
+   *  멈추며 살짝 내려앉고 → 걸쇠 철컥 철컥 → 뚜껑이 열리며 돈다발이 가득 → 시선이 가방 안을 내려다본다 */
+  async victoryMoney(sound) {
+    const rig = makeMoneyRig(T);
+    const u = rig.userData;
+    this.add(rig);
+    const Y0 = T + 0.17; // 테이블 위 물건(총·아이템) 위로 지나가는 높이
+    const Y1 = T + 0.075; // 내 앞에 멈춰 내려앉은 높이
+    const Z0 = -1.35;
+    const Z1 = 0.36;
+    u.setReach(Z0, Y0);
+    await this.cameraTo({ pos: V(0, 1.36, 1.1), look: V(0, 0.9, -0.2) }, 700, ease.inOut);
+    const MS = 3200;
+    sound?.servo?.(MS / 1000 + 0.2);
+    await animate(
+      MS,
+      (k) => {
+        // 출발은 천천히, 끝에서 부드럽게 멈춤 + 모터 진동 같은 미세한 떨림
+        const z = Z0 + (Z1 - Z0) * k;
+        const jit = Math.sin(k * 210) * 0.0009 * (1 - k);
+        u.setReach(z, Y0 + jit);
+        u.plate.rotation.z = Math.sin(k * 37) * 0.003 * (1 - k);
+      },
+      ease.inOut,
+    );
+    // 시선이 가방을 내려다보며 다가감 + 판이 살짝 내려앉음
+    const look = V(0, Y1 + 0.05, Z1 - 0.02);
+    this.cameraTo({ pos: V(0, 1.3, Z1 + 0.5), look }, 900, ease.inOut);
+    await animate(450, (k) => u.setReach(Z1, Y0 + (Y1 - Y0) * k), ease.out);
+    sound?.thud?.();
+    await wait(450);
+    // 철컥 철컥 (걸쇠 둘)
+    for (let i = 0; i < 2; i++) {
+      const l = u.latches[i];
+      sound?.latch?.();
+      await animate(90, (k) => (l.rotation.x = -1.1 * k), ease.out);
+      await wait(160);
+    }
+    await wait(250);
+    // 뚜껑이 먼 쪽으로 젖혀지며 열림 (처음엔 살짝 들리다가 쭉)
+    sound?.clank?.();
+    await animate(900, (k) => u.setOpen(k), (t) => (t < 0.15 ? t * 0.6 : 0.09 + (t - 0.15) * (0.91 / 0.85)) ** 0.85);
+    await this.cameraTo({ pos: V(0, 1.24, Z1 + 0.36), look: V(0, Y1 + 0.03, Z1 - 0.03) }, 1400, ease.inOut);
+    await wait(1200);
+  }
   resetAll({ keepDealer = false } = {}) {
     for (const o of [...this.temps]) this.remove(o);
     this.holdSways.clear();

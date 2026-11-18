@@ -879,7 +879,9 @@ export class Director {
         await st.dealerVanish(st.dealerCuffed ? this.cuffMesh.dealer : null);
       }
       await wait(600);
-      await st.look('base', 600);
+      // (70차 사용자) 마지막 승리: 딜러는 다시 나오지 않고, 돈가방을 얹은 판이 내 앞까지 와서 열린다
+      if (e.phase === 'victory') await st.victoryMoney(this.sound);
+      else await st.look('base', 600);
     } else {
       this.dead = true;
       this.hud.caption('…', 'live');

@@ -21,15 +21,14 @@ export const ROUND_CONFIG = {
  */
 export function itemsForLoad(round, total, rng) {
   let n;
+  // (70차 사용자) 1라운드: 무조건 2개 (늘거나 줄지 않음)
+  if (round === 1) return 2;
   // (60차 사용자) 3R: 탄 8발이면 5개(±1 없음), 그 밖은 기본 4개(±1 적용)
   if (round === 3 && total >= 8) return 5;
   if (round === 3) n = 4;
   else n = total <= 3 ? 1 : total >= 7 ? 3 : 2; // (58차 사용자) 1·2R: 7발이면 3개, 5발이면 2개(그대로)
   const r = rng();
-  // (69차 사용자) 1라운드: 5% 확률로 하나 더 받기만 (덜 받는 일은 없음)
-  if (round === 1) {
-    if (r < 0.05) n += 1;
-  } else if (r < 0.1) n += 1;
+  if (r < 0.1) n += 1;
   else if (r < 0.2) n -= 1;
   return Math.max(round === 3 ? 3 : 1, n);
 }

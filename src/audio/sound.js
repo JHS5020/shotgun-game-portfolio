@@ -857,6 +857,47 @@ export class Sound {
       if (this.bgmEl?.src) this.bgmEl.play().catch(() => {});
     }
   }
+  /** (70차 사용자) 돈가방 판을 미는 기계 팔 모터 "위이잉" — sec 초 동안 이어지고 끝에서 잦아든다 */
+  servo(sec = 2) {
+    this._play((t) => {
+      const ctx = this.ctx;
+      const out = ctx.createGain();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.exponentialRampToValueAtTime(1, t + 0.18);
+      out.gain.setValueAtTime(1, t + Math.max(0.2, sec - 0.3));
+      out.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+      out.connect(this.sfx);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1100;
+      lp.connect(out);
+      for (const [type, mul, g] of [['sawtooth', 1, 0.05], ['square', 2.01, 0.018]]) {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.setValueAtTime(62 * mul, t);
+        o.frequency.linearRampToValueAtTime(118 * mul, t + 0.45);
+        o.frequency.setValueAtTime(118 * mul, t + Math.max(0.5, sec - 0.45));
+        o.frequency.linearRampToValueAtTime(70 * mul, t + sec);
+        const gg = ctx.createGain();
+        gg.gain.value = g;
+        o.connect(gg).connect(lp);
+        o.start(t);
+        o.stop(t + sec + 0.05);
+      }
+      const n = ctx.createBufferSource();
+      n.buffer = this.noise;
+      n.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1600;
+      bp.Q.value = 3;
+      const ng = ctx.createGain();
+      ng.gain.value = 0.06;
+      n.connect(bp).connect(ng).connect(out);
+      n.start(t);
+      n.stop(t + sec + 0.05);
+    });
+  }
   /** (51차 사용자) 인버터 손잡이가 돌아 걸리는 "철컥": 쇠 걸쇠 두 번(척-컥) + 짧은 쇳소리, 울림 없이 바로 끝 */
   latch() {
     this._play((t) => {
