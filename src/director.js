@@ -177,6 +177,7 @@ export class Director {
     const st = this.stage;
     this.round = e.round;
     this.maxHp = e.maxHp;
+    this.r1Talked = false;
     this.hp = { player: e.maxHp, dealer: e.maxHp };
     this.tally = null;
     // (50차 사용자) 라운드 시작: 전광판은 꺼진 채 → 시점이 전광판으로 간 다음에 목숨 불이 하나씩 들어온다
@@ -217,6 +218,9 @@ export class Director {
   async on_reload(e) {
     const st = this.stage;
     const known = e.live !== null;
+    // (69차 사용자) 딜러 말은 1라운드 첫 장전에만 (탄 공개 + 장전 중)
+    const talk = this.round === 1 && known && !this.r1Talked;
+    if (talk) this.r1Talked = true;
     this.tally = known ? { live: e.live, blank: e.blank } : null;
     st.clearStuck();
     for (const side of ['player', 'dealer']) this._removeCuffs(side);
@@ -245,7 +249,7 @@ export class Director {
       onWhirr: () => this.sound.whirr(),
       onClack: () => this.sound.clack(),
       // 1라운드에서만 딜러가 말로 설명한다 (참고 GIF). 그 뒤로는 탄 막대만 보고 판단
-      hold: () => (this.round === 1 && known ? this.say(LINES.shellCount(e.live, e.blank), 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
+      hold: () => (talk ? this.say(LINES.shellCount(e.live, e.blank), 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
     });
     // 딜러가 총을 잡고 한 발씩 철컥철컥 장전
     st.gazeAt(st.gun.position);
@@ -253,7 +257,7 @@ export class Director {
     await st.dealerGrabGun();
     await st.dealerMoveGun(['dealerReady'], 650, st.gripReady());
     // (68차 사용자) 1라운드: 장전하면서 「순서는 나도 모르지.」
-    if (this.round === 1 && LINES.loading1) this.say(LINES.loading1, 1400);
+    if (talk && LINES.loading1) this.say(LINES.loading1, 1400);
     await this._dealerLoad(e.total);
     // (2026-11-13 사용자) 장전 뒤 펌프는 당기지 않는다 — 다 넣으면 총은 바로 테이블로 내려가고, 그와 동시에 내 시선도 내 차례 화면으로
     st.gazeAtPlayer();

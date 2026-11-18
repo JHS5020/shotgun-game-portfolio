@@ -13,7 +13,7 @@ const TEMPLATE = `
   </div>
   <div class="dev-row"><div class="dev"></div><button class="mini fc-toggle fc-quick hidden" data-act="fc-toggle">🎥 자유 카메라 켜기</button></div>
   <div class="test-panel hidden">
-    <div class="test-head"><b>🧪 테스트</b><span class="test-head-btns"><button class="mini" data-act="test-fold">접기</button><button class="mini" data-act="test-reset" title="하던 연출을 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채운다">초기화</button></span></div>
+    <div class="test-head"><b>🧪 개발자</b><span class="test-head-btns"><button class="mini" data-act="test-fold">접기</button><button class="mini" data-act="test-reset" title="하던 연출을 모두 멈추고, 탄을 새로 가득 장전하고, 아이템·체력을 다시 채운다">초기화</button></span></div>
     <div class="test-label">나 — 누르면 내가 바로 사용</div>
     <div class="test-items" data-side="player"></div>
     <div class="test-acts" title="약실의 탄을 정해 놓고 쏜다">
@@ -155,12 +155,12 @@ const TEMPLATE = `
         </div>
       </div>
     </div>
-    <button class="test-btn" data-act="start-test">🧪 테스트 모드</button>
+    <button class="test-btn" data-act="start-test">🧪 개발자 모드</button>
   </div>
 `;
 
 // (66차 사용자) 테스트 모드 비밀번호 (SHA-256 값만 둠). 바꾸려면 새 비밀번호의 SHA-256 값으로 교체
-const TEST_HASH = 'a59910ac6bb073fc868cfa351b83464216331062da911566ed9caf2f8aef941c';
+const TEST_HASH = '38fc95162021cc1a2c05d2acb17717d409e521b41fee23292aa3f945d5f33fa2'; // (69차 사용자) 개발자 모드 비밀번호 변경
 async function sha256(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -168,62 +168,31 @@ async function sha256(text) {
 
 // (66차 사용자) 가이드 — 지금까지의 규칙 (한 쪽이 길면 나눠서 ◀ ▶)
 const GUIDE = [
+  // (69차 사용자) 아주 간단한 규칙만 — 아이템 받기·확률 같은 건 플레이하며 알아가게
   {
-    t: '게임 목표',
-    b: `<p>딜러와 샷건 한 자루로 번갈아 쏘는 게임입니다. 상대의 목숨(⚡)을 모두 없애면 그 라운드를 이깁니다.</p>
-      <ul><li>라운드는 3개입니다.</li><li>1·2라운드에서 지면 그 라운드를 처음부터 다시 합니다.</li><li>3라운드에서 지면 게임 오버.</li><li>3라운드까지 이기면 돈가방을 들고 나갑니다.</li></ul>`,
+    t: '규칙',
+    b: `<ul><li>항상 내가 먼저 시작합니다.</li>
+      <li>내 차례에 샷건을 들고 <b>딜러</b>나 <b>나</b>를 골라 쏩니다.</li>
+      <li>나를 쐈는데 <b>공포탄</b>이면 한 번 더 내 차례.</li>
+      <li>그 밖에는 차례가 넘어갑니다.</li>
+      <li>쏘기 전에 아이템을 여러 개 쓸 수 있습니다.</li>
+      <li>상대의 목숨을 모두 없애면 이깁니다. 라운드는 3개.</li></ul>`,
   },
   {
-    t: '조작',
-    b: `<ul><li>테이블 위의 물건을 직접 눌러서 조작합니다.</li>
-      <li><b>아이템</b>: 누르면 설명창 → [사용]을 눌러야 씁니다.</li>
-      <li><b>샷건</b>: 누르면 총을 듭니다 → 테이블의 <b>"딜러"</b> 칸 또는 <b>"나"</b> 칸을 눌러 쏠 대상을 고릅니다.</li>
-      <li>내 차례에는 쏘기 전에 아이템을 여러 개 쓸 수 있습니다.</li></ul>`,
+    t: '아이템',
+    b: `<ul><li>🔍 돋보기 — 지금 탄 확인</li>
+      <li>⛓️ 수갑 — 상대 차례 한 번 건너뜀</li>
+      <li>🪚 톱 — 다음 실탄 피해 2</li>
+      <li>🚬 담배 — 목숨 +1</li>
+      <li>🍺 맥주 — 지금 탄 빼내기</li></ul>`,
   },
   {
-    t: '차례',
-    b: `<ul><li>항상 내가 먼저 합니다 (다시 장전한 뒤에도).</li>
-      <li><b>딜러를 쏘면</b> 실탄이든 공포탄이든 차례가 딜러에게 넘어갑니다.</li>
-      <li><b>나를 쐈는데 공포탄</b>이면 차례가 그대로 내게 남습니다.</li>
-      <li><b>나를 쐈는데 실탄</b>이면 목숨을 잃고 차례가 넘어갑니다.</li>
-      <li>탄이 다 떨어지면 다시 장전하고 아이템을 받습니다.</li></ul>`,
-  },
-  {
-    t: '라운드별 목숨과 탄',
-    b: `<table class="guide-t"><tr><th></th><th>목숨</th><th>탄 개수</th></tr>
-      <tr><td>1라운드</td><td>3</td><td>2~5발</td></tr>
-      <tr><td>2라운드</td><td>4</td><td>3~7발</td></tr>
-      <tr><td>3라운드</td><td>6</td><td>5~8발</td></tr></table>
-      <ul><li>1·2라운드: 장전할 때 실탄·공포탄 개수를 알려 줍니다.</li>
-      <li>3라운드: <b>총 개수만</b> 알려 줍니다.</li>
-      <li>실탄과 공포탄은 개수가 비슷하게 섞입니다.</li>
-      <li>3라운드에서 목숨이 2개 이하가 되면 더 이상 회복할 수 없습니다 (깨진 번개).</li></ul>`,
-  },
-  {
-    t: '아이템 받기',
-    b: `<ul><li>장전할 때마다 나와 딜러가 같은 개수를 받습니다.</li>
-      <li>1·2라운드: 탄 3발 이하 1개 / 4~6발 2개 / 7발 3개.</li>
-      <li>3라운드: 4개 (탄 8발이면 5개).</li>
-      <li>가끔 하나 더 받거나 하나 덜 받습니다.</li>
-      <li>아이템 칸은 8칸. 꽉 차면 더 받지 못합니다.</li>
-      <li>1라운드에는 💊 알약과 🖊️ 변환기가 나오지 않습니다.</li>
-      <li>라운드가 끝나면 아이템은 모두 사라집니다.</li></ul>`,
-  },
-  {
-    t: '아이템 (1)',
-    b: `<ul><li>🔍 <b>돋보기</b> — 지금 약실의 탄이 실탄인지 공포탄인지 봅니다.</li>
-      <li>⛓️ <b>수갑</b> — 상대의 다음 차례를 한 번 건너뜁니다. 풀리기 전에는 다시 못 씁니다.</li>
-      <li>🪚 <b>톱</b> — 다음 탄이 실탄이면 피해 2. 쏘고 나면 원래대로.</li>
-      <li>🚬 <b>담배</b> — 목숨 1 회복 (최대치는 넘지 않음).</li>
-      <li>🍺 <b>맥주</b> — 지금 탄을 쏘지 않고 빼냅니다. 차례는 그대로.</li></ul>`,
-  },
-  {
-    t: '아이템 (2)',
-    b: `<ul><li>🔄 <b>인버터</b> — 지금 탄을 반대로 바꿉니다 (실탄 ↔ 공포탄).</li>
-      <li>📱 <b>대포폰</b> — 지금 탄을 뺀 나머지 중 한 발의 순서와 종류를 알려 줍니다. 남은 탄이 3발 이상일 때만.</li>
-      <li>💉 <b>아드레날린</b> — 딜러의 아이템 하나를 빼앗아 바로 씁니다 (아드레날린은 못 빼앗음).</li>
-      <li>💊 <b>수상한 알약</b> — 50%로 목숨 +2, 나머지는 목숨 -1.</li>
-      <li>🖊️ <b>변환기</b> — 내 다른 아이템 하나를 무작위 아이템으로 바꿉니다.</li></ul>`,
+    t: '아이템',
+    b: `<ul><li>🔄 인버터 — 지금 탄을 반대로</li>
+      <li>📱 대포폰 — 남은 탄 하나를 알려 줌</li>
+      <li>💉 아드레날린 — 상대 아이템을 빼앗아 사용</li>
+      <li>💊 알약 — 목숨 +2, 또는 -1</li>
+      <li>🖊️ 변환기 — 내 아이템 하나를 다른 것으로</li></ul>`,
   },
 ];
 
@@ -602,7 +571,7 @@ export class Hud {
     try {
       if (localStorage.getItem('testKey') === TEST_HASH) return true;
     } catch {}
-    const pw = prompt('테스트 모드 비밀번호');
+    const pw = prompt('개발자 모드 비밀번호');
     if (!pw) return false;
     const h = await sha256(pw.trim());
     if (h !== TEST_HASH) {
@@ -691,13 +660,6 @@ export class Hud {
       this.$('[data-skip-intro]').checked = localStorage.getItem('skipIntro') === '1';
     } catch {}
     this.$('.start-layer').classList.remove('hidden');
-    // (66차 사용자) 처음 사이트에 들어오면 가이드를 한 번 열어 준다
-    try {
-      if (!localStorage.getItem('guideSeen')) {
-        localStorage.setItem('guideSeen', '1');
-        this.openGuide(0);
-      }
-    } catch {}
   }
 
   /** 테스트 모드 패널: 나/딜러 각각 아이템 10종 버튼(누르면 그쪽이 바로 사용) + 쏘기 + 장전 + 초기화 */

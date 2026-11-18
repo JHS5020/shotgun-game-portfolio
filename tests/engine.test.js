@@ -628,3 +628,19 @@ describe('66차 규칙', () => {
     }
   });
 });
+
+describe('69차 규칙', () => {
+  it('1라운드 아이템 개수는 줄지 않고 5%로만 하나 더', () => {
+    let up = 0;
+    const N = 20000;
+    for (let i = 0; i < N; i++) {
+      const v = (i * 0.618034) % 1;
+      const n = itemsForLoad(1, 4, () => v);
+      expect(n === 2 || n === 3).toBe(true);
+      if (n === 3) up++;
+      expect(itemsForLoad(1, 3, () => v)).toBeGreaterThanOrEqual(1);
+    }
+    expect(up / N).toBeGreaterThan(0.04);
+    expect(up / N).toBeLessThan(0.06);
+  });
+});

@@ -26,7 +26,10 @@ export function itemsForLoad(round, total, rng) {
   if (round === 3) n = 4;
   else n = total <= 3 ? 1 : total >= 7 ? 3 : 2; // (58차 사용자) 1·2R: 7발이면 3개, 5발이면 2개(그대로)
   const r = rng();
-  if (r < 0.1) n += 1;
+  // (69차 사용자) 1라운드: 5% 확률로 하나 더 받기만 (덜 받는 일은 없음)
+  if (round === 1) {
+    if (r < 0.05) n += 1;
+  } else if (r < 0.1) n += 1;
   else if (r < 0.2) n -= 1;
   return Math.max(round === 3 ? 3 : 1, n);
 }
