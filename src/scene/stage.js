@@ -9,6 +9,7 @@ import { makeMoneyRig } from './money.js';
 import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeChair, makeDoor, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { withGrit } from './grit.js';
 import { buildHall } from './hall.js';
 import { TUNE } from '../tune.js';
@@ -240,6 +241,7 @@ export class Stage {
     this.gun = makeGun();
     scene.add(this.gun);
     this.gun.userData.hit = this._hitBox(this.gun, [0.08, 0.12, 0.75], [0, 0, -0.1], { type: 'gun' });
+    this._bakeGun();
     this.gunToRest();
 
     this.dealer = makeDealer();
@@ -1016,7 +1018,8 @@ export class Stage {
       this._hallT = (this._hallT ?? 0) + (PAUSE.on ? 0 : dt);
       this.hall.update(this._hallT, PAUSE.on ? 0 : dt, this.camera.position);
     }
-    this.table.led.tick(t);
+    // (75차 최적화) 3라운드 잡음 번개: 전광판을 가까이 볼 때만 초당 15번, 멀리서는 초당 5번 다시 그림 (그림을 올리는 비용)
+    this.table.led.tick(t, this.camera.position.distanceTo(this.table.screenWorld) < 0.9);
     // 깜빡이는 전구
     const fl = Math.random() < 0.06 ? Math.random() * 0.2 : 0.5;
     this.badBulb.light.intensity = fl;
@@ -1489,7 +1492,120 @@ export class Stage {
     m.userData.hit = hit;
     this.scene.add(m);
     this.slots[side][slot] = m;
+    this._bake(m);
     return m;
+  }
+  /** (75차 최적화) 칸에 놓인 아이템은 부품이 수십 개라(아이템 16개면 700개 넘음) 그리기 횟수가 많았다 →
+   *  가만히 놓여 있는 동안에는 같은 재질끼리 하나로 합친 모양으로 그린다(원래 부품은 숨김, 누르기 판정은 그대로).
+   *  칸에서 꺼낼 때(takeSlotItem) 원래대로. 합친 모양은 아이템 종류별로 한 번만 만들어 다시 쓴다 */
+  _bake(m) {
+    const id = m.userData.itemId;
+    if (!id || m.userData.baked) return;
+    const meshes = [];
+    const mats = [];
+    const ok = (o) => o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && !o.customDepthMaterial && !o.geometry.morphAttributes?.position;
+    let hidden = false;
+    m.traverse((o) => {
+      if (!o.visible) hidden = true;
+      if (o !== m && ok(o) && this._visibleUnder(o, m)) {
+        meshes.push(o);
+        if (!mats.includes(o.material)) mats.push(o.material);
+      }
+    });
+    if (meshes.length < 4) return;
+    this._bakeCache ??= {};
+    m.updateMatrixWorld(true);
+    let parts = this._bakeCache[id];
+    if (!parts || parts.nMats !== mats.length) {
+      const inv = m.matrixWorld.clone().invert();
+      const groups = new Map();
+      for (const o of meshes) {
+        let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        g.applyMatrix4(inv.clone().multiply(o.matrixWorld));
+        const key = `${mats.indexOf(o.material)}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(g);
+      }
+      parts = [];
+      for (const [key, gs] of groups) {
+        const geo = gs.length === 1 ? gs[0] : mergeGeometries(gs, false);
+        if (!geo) return;
+        const [mi, cs, rs] = key.split('|').map(Number);
+        parts.push({ geo, mi, cs: !!cs, rs: !!rs });
+      }
+      parts.nMats = mats.length;
+      this._bakeCache[id] = parts;
+    }
+    const grp = new THREE.Group();
+    grp.name = 'baked';
+    for (const pt of parts) {
+      const bm = new THREE.Mesh(pt.geo, mats[pt.mi]);
+      bm.castShadow = pt.cs;
+      bm.receiveShadow = pt.rs;
+      grp.add(bm);
+    }
+    for (const o of meshes) o.visible = false;
+    m.add(grp);
+    m.userData.baked = { grp, meshes };
+    void hidden;
+  }
+  /** (75차 최적화) 총은 부품이 144개 — 움직이지 않는 몸통 부품(총열 뒤쪽·몸통·개머리판 등)만 재질별로 합친다.
+   *  펌프·노리쇠 덮개·약실·총구·잘리는 앞 총열(복구 때 잡음 무늬)처럼 움직이거나 바뀌는 부품은 그대로 둔다 */
+  _bakeGun() {
+    const ud = this.gun.userData;
+    const root = ud.inner;
+    const dyn = new Set();
+    for (const [k, v] of Object.entries(ud)) if (k !== 'inner' && v?.isObject3D) dyn.add(v);
+    const isStatic = (o) => {
+      for (let p = o; p && p !== root; p = p.parent) if (dyn.has(p) || !p.visible) return false;
+      return true;
+    };
+    const meshes = [];
+    root.traverse((o) => {
+      if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material) && !o.customDepthMaterial && isStatic(o)) meshes.push(o);
+    });
+    root.updateMatrixWorld(true);
+    const inv = root.matrixWorld.clone().invert();
+    const groups = new Map();
+    for (const o of meshes) {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      g.applyMatrix4(inv.clone().multiply(o.matrixWorld));
+      const key = o.material;
+      if (!groups.has(key)) groups.set(key, { gs: [], cs: false, rs: false });
+      const e = groups.get(key);
+      e.gs.push(g);
+      e.cs ||= o.castShadow;
+      e.rs ||= o.receiveShadow;
+    }
+    const grp = new THREE.Group();
+    grp.name = 'gunBaked';
+    for (const [mat, e] of groups) {
+      const geo = e.gs.length === 1 ? e.gs[0] : mergeGeometries(e.gs, false);
+      if (!geo) return;
+      const bm = new THREE.Mesh(geo, mat);
+      bm.castShadow = e.cs;
+      bm.receiveShadow = e.rs;
+      grp.add(bm);
+    }
+    for (const o of meshes) o.visible = false;
+    root.add(grp);
+  }
+  _visibleUnder(o, root) {
+    for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return false;
+    return true;
+  }
+  _unbake(m) {
+    const b = m?.userData.baked;
+    if (!b) return;
+    m.remove(b.grp);
+    for (const o of b.meshes) o.visible = true;
+    m.userData.baked = null;
   }
   /** 보급 상자에서 보여 줄 때의 기울기 (o 는 이미 내 눈을 보고 있음, +z 가 나) */
   _showTilt(o, id) {
@@ -1819,6 +1935,7 @@ export class Stage {
   takeSlotItem(side, slot, fallbackId) {
     let m = this.slots[side][slot];
     this.slots[side][slot] = null;
+    this._unbake(m);
     if (!m) {
       m = makeItem(fallbackId);
       this._restTransform(m, side, slot);

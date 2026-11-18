@@ -255,7 +255,7 @@ async function playBatch(events) {
   updateDev();
   if (game.phase !== 'playing') {
     saveSnap(); // 판이 끝났으면 저장한 것을 지운다
-    hud.showRoundOver(game, { onContinue: continueRound, onNewGame: newGame });
+    hud.showRoundOver(game, { onContinue: continueRound, onNewGame: toLobby });
     return;
   }
   if (game.turn === 'dealer') {
@@ -394,6 +394,14 @@ async function continueRound() {
   await playBatch(game.continueAfterRound());
 }
 
+/** (75차 사용자) 게임이 다 끝나면(승리·게임 오버) 로비(시작 화면)로 — 화면을 어둡게 한 뒤 페이지를 새로 연다 (모든 상태 초기화) */
+async function toLobby() {
+  try {
+    localStorage.removeItem(SNAP_KEY);
+  } catch {}
+  await stage.fade(1, 600);
+  location.reload();
+}
 async function newGame() {
   await stage.fade(1, 500);
   stage.resetAll({ keepDealer: true });

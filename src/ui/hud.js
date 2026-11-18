@@ -931,18 +931,19 @@ export class Hud {
   }
   showRoundOver(game, { onContinue, onNewGame }) {
     let html;
+    // (75차 사용자) 꾸미는 문구 없이 제목 + 확인 버튼만. 게임이 끝나면(승리·게임 오버) 확인 = 로비(시작 화면)로
     if (game.phase === 'victory') {
-      html = `<div class="big-icon">🏆</div><h2>살아남았다</h2><p>세 판을 모두 버텼다. 문이 열린다.</p>
-        <div class="row"><button class="primary" data-act="modal" data-key="new">처음부터 다시</button></div>`;
+      html = `<div class="big-icon">🏆</div><h2>승리</h2>
+        <div class="row"><button class="primary" data-act="modal" data-key="new">확인</button></div>`;
     } else if (game.phase === 'gameOver') {
-      html = `<div class="big-icon">💀</div><h2>게임 오버</h2><p>마지막 판에서 쓰러졌다.</p>
-        <div class="row"><button class="primary" data-act="modal" data-key="new">처음부터 다시</button></div>`;
+      html = `<div class="big-icon">💀</div><h2>게임 오버</h2>
+        <div class="row"><button class="primary" data-act="modal" data-key="new">확인</button></div>`;
     } else if (game.roundResult === 'win') {
-      html = `<div class="big-icon">🏆</div><h2>${game.round}라운드 승리</h2><p>딜러가 고개를 떨군다… 아직 끝이 아니다.</p>
-        <div class="row"><button class="primary" data-act="modal" data-key="next">다음 라운드</button></div>`;
+      html = `<div class="big-icon">🏆</div><h2>${game.round}라운드 승리</h2>
+        <div class="row"><button class="primary" data-act="modal" data-key="next">확인</button></div>`;
     } else {
-      html = `<div class="big-icon">💀</div><h2>쓰러졌다</h2><p>정신을 차려 보니 다시 테이블 앞이다. ${game.round}라운드를 다시 한다.</p>
-        <div class="row"><button class="primary" data-act="modal" data-key="next">다시 도전</button></div>`;
+      html = `<div class="big-icon">💀</div><h2>${game.round}라운드 패배</h2>
+        <div class="row"><button class="primary" data-act="modal" data-key="next">확인</button></div>`;
     }
     this._modal(html, { next: onContinue, new: onNewGame });
   }

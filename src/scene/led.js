@@ -201,10 +201,10 @@ export class Led {
     void INK_DIM;
   }
   /** 잡음 번개가 있으면 매 순간 조금씩 다시 그린다 (stage 가 매 프레임 부름, 약 15번/초) */
-  tick(t) {
+  tick(t, near = true) {
     const a = this._last;
     if (!a || !(a.maxHp >= 6)) return;
-    if (t - (this._tickT || 0) < 0.066) return;
+    if (t - (this._tickT || 0) < (near ? 0.066 : 0.2)) return;
     this._tickT = t;
     this.draw(a);
   }
