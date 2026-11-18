@@ -807,7 +807,7 @@ export class Hud {
           ${check.ok ? '' : `<p class="reason">${check.reason}</p>`}`
         : `<p class="muted">딜러의 아이템</p><div class="row"><button data-act="modal" data-key="close">닫기</button></div>`;
     this._modal(
-      `<div class="big-icon">${it.icon}</div><h3>${it.name}</h3><p>${it.desc}</p>${useRow}`,
+      `<div class="big-icon">${it.icon}</div><h3>${it.name}</h3><p style="white-space:pre-line">${it.desc}</p>${useRow}`,
       { use: onUse },
     );
   }

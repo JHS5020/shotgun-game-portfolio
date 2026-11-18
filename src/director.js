@@ -3857,6 +3857,12 @@ export class Director {
     const m = a.mesh;
     const p = slotPos(e.side, e.slot);
     let swing = null;
+    if (e.side === 'player' && a.stolen) {
+      // (62차) 아드레날린으로 빼앗은 변환기: 내 칸을 내려다보는 시선으로 → 펜을 시야 앞으로 든 뒤 겨눈다
+      await st.look('myItems', 550);
+      await moveTo(m, { pos: this._front(0.42, 0.13, -0.16), scale: 1 }, 320, ease.inOut);
+      this._faceMe(m, -0.6);
+    }
     if (e.side === 'player') {
       // (34차 사용자) 뒤집어 아이템 위까지 가져가지 않는다 — 내 자리에서 마법봉처럼 빛나는 머리(+y)를 그 아이템 쪽으로 겨눈다
       const from = m.position.clone();

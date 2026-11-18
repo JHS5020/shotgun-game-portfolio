@@ -251,7 +251,7 @@ describe('아이템', () => {
     expect(g.tally).toEqual({ live: 0, blank: 1 });
   });
 
-  it('대포폰: 현재 탄 제외 1발 공개 / 모든 라운드에서 2발 미만이면 불가 / 항상 정보를 준다', () => {
+  it('대포폰: 현재 탄 제외 1발 공개 / 모든 라운드에서 3발 미만이면 불가 / 항상 정보를 준다', () => {
     const g = new Game({ seed: 1 });
     setup(g, { shells: ['live', 'blank', 'live'], playerItems: ['phone'] });
     const r = g.useItem('player', 0).find((e) => e.type === 'reveal');
@@ -259,15 +259,15 @@ describe('아이템', () => {
     expect(r.position).toBeGreaterThanOrEqual(1);
     expect(r.shell).toBe(g.shells[r.position].type);
 
-    setup(g, { shells: ['live'], playerItems: ['phone'] });
+    setup(g, { shells: ['live', 'blank'], playerItems: ['phone'] });
     expect(g.canUseItem('player', 0).ok).toBe(false);
 
     g.round = 3;
-    setup(g, { shells: ['live'], playerItems: ['phone'] });
+    setup(g, { shells: ['live', 'live'], playerItems: ['phone'] });
     expect(g.canUseItem('player', 0).ok).toBe(false);
-    setup(g, { shells: ['blank', 'live'], playerItems: ['phone'] });
+    setup(g, { shells: ['blank', 'live', 'live'], playerItems: ['phone'] });
     const r3 = g.useItem('player', 0).find((e) => e.type === 'reveal');
-    expect(r3.position).toBe(1);
+    expect(r3.position).toBeGreaterThanOrEqual(1);
     expect(r3.shell).toBe('live');
   });
 
@@ -285,7 +285,7 @@ describe('아이템', () => {
     }
   });
 
-  it('아드레날린: 딜러 아이템을 빼앗아 즉시 사용, 아드레날린/변환기는 못 뺏음', () => {
+  it('아드레날린: 딜러 아이템을 빼앗아 즉시 사용, 아드레날린은 못 뺏음 (바꿀 내 아이템이 없으면 변환기도 못 뺏음)', () => {
     const g = new Game({ seed: 1 });
     setup(g, {
       shells: ['live', 'blank'],
@@ -465,7 +465,10 @@ describe('시뮬레이션 (무작위 플레이어 vs 딜러 AI)', () => {
           if (usable.length && rng() < 0.3) {
             const i = usable[Math.floor(rng() * usable.length)];
             const opts = {};
-            if (g.items.player[i] === 'adrenaline') opts.targetIndex = g.stealableIndices('player')[0];
+            if (g.items.player[i] === 'adrenaline') {
+              opts.targetIndex = g.stealableIndices('player', i)[0];
+              if (g.items.dealer[opts.targetIndex] === 'converter') opts.convertIndex = g.convertibleIndices('player', i)[0];
+            }
             if (g.items.player[i] === 'converter') opts.targetIndex = g.convertibleIndices('player', i)[0];
             g.useItem('player', i, opts);
           } else {
@@ -564,5 +567,45 @@ describe('59차 규칙', () => {
     expect(i).toBeGreaterThanOrEqual(0);
     expect(i).toBeLessThan(ev.findIndex((e) => e.type === 'reload'));
     expect(g.cuff.dealer).toBe(0);
+  });
+});
+
+describe('62차 규칙', () => {
+  it('아드레날린으로 변환기를 빼앗으면 내 아이템 하나를 바로 바꾼다 / 변환기는 변환기를 대상으로 못 씀', () => {
+    const g = new Game({ seed: 3 });
+    setup(g, {
+      shells: ['live', 'blank'],
+      playerItems: ['adrenaline', 'magnifier', 'converter'],
+      dealerItems: ['converter'],
+    });
+    expect(g.stealableIndices('player', 0)).toEqual([0]);
+    expect(g.convertibleIndices('player', 0)).toEqual([1]);
+    expect(() => g.useItem('player', 0, { targetIndex: 0 })).toThrow();
+    const ev = g.useItem('player', 0, { targetIndex: 0, convertIndex: 1 });
+    const c = ev.find((e) => e.type === 'convert');
+    expect(c.side).toBe('player');
+    expect(c.slot).toBe(1);
+    expect(g.items.dealer[0]).toBe(null);
+    expect(g.items.player[2]).toBe('converter');
+    // 바꿀 아이템이 없으면 변환기는 빼앗을 수 없다
+    setup(g, { shells: ['live', 'blank'], playerItems: ['adrenaline', 'converter'], dealerItems: ['converter'] });
+    expect(g.stealableIndices('player', 0)).toEqual([]);
+  });
+
+  it('대포폰 보급: 탄 3발 이상일 때만, 한 번에 하나까지 (갖고 있어도 나옴)', () => {
+    for (let seed = 1; seed < 400; seed++) {
+      const g = new Game({ seed });
+      g.items.player = Array(8).fill(null);
+      g.items.player[0] = 'phone';
+      g.shells = [];
+      g._reload();
+      const r = g._flush().find((e) => e.type === 'reload');
+      for (const side of ['player', 'dealer']) {
+        const ids = r.itemsGiven[side].map((x) => x.id).concat(r.itemsLost[side]);
+        const phones = ids.filter((x) => x === 'phone').length;
+        expect(phones).toBeLessThanOrEqual(1);
+        if (r.total < 3) expect(phones).toBe(0);
+      }
+    }
   });
 });

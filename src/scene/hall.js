@@ -71,6 +71,62 @@ function limb(mesh, a, b) {
  * 굵기가 이어지는 팔다리(가늘어지는 원기둥 + 관절 구), 손(손바닥 + 엄지 + 모은 손가락), 몸통은 회전체(가슴·허리 굴곡).
  * 원점 = 발 사이 바닥, 난간 쪽이 +x. 아래팔은 난간 손잡이 위에 얹힌다.
  */
+/**
+ * (62차 사용자 참고 그림 — 모양만) 머리에 쓴 넉넉한 후드 한 장의 곡면 (머리 기준 좌표: +x 얼굴, y 위, z 옆).
+ * 위쪽은 머리보다 한참 큰 둥근 천(뒤 위가 살짝 뾰족하게 솟음), 얼굴 앞은 크게 트이고 테두리가 앞으로 살짝 말려 나옴,
+ * 아래쪽은 목을 감싸며 어깨 쪽으로 넓게 퍼져 몸통 속으로 들어감 — 앞쪽 두 자락은 목 아래에서 V 자로 모인다.
+ * k = 크기 배율(안쪽 그늘 면은 조금 작게), 돌려주는 것 = { geo, edge(테두리 곡선 점들) }
+ */
+function hoodSurface(k = 1) {
+  const NU = 56;
+  const NV = 34;
+  const EL0 = -0.45; // 둥근 부분이 끝나는 높이(턱 아래)
+  const SPLIT = 0.68;
+  const cx = -0.03;
+  const at = (u, v) => {
+    // 트인 각도: 위는 넓게, 목 아래로 갈수록 좁아져 앞에서 모임
+    const a = v < SPLIT ? 0.72 : 0.72 - (0.72 - 0.07) * Math.pow((v - SPLIT) / (1 - SPLIT), 0.8);
+    const phi = a + u * (Math.PI * 2 - 2 * a);
+    const dEdge = Math.min(phi - a, Math.PI * 2 - a - phi);
+    const sph = (el) => {
+      let R = 0.152;
+      // 뒤 위가 살짝 솟은 후드 꼭지
+      R += 0.016 * Math.exp(-((phi - Math.PI) ** 2) / 0.5) * Math.exp(-((el - 0.6) ** 2) / 0.35);
+      // 천의 잔주름
+      R += 0.0035 * Math.sin(phi * 7 + el * 5) + 0.002 * Math.sin(phi * 13 - el * 9);
+      R *= k;
+      const x = cx + R * Math.cos(el) * Math.cos(phi) + 0.026 * Math.exp(-dEdge / 0.22) * Math.max(0, Math.cos(el)); // 테두리가 얼굴 앞으로 살짝 나옴
+      return new THREE.Vector3(x, 0.02 + R * Math.sin(el), R * Math.cos(el) * Math.sin(phi) * 1.04);
+    };
+    if (v <= SPLIT) return sph(Math.PI / 2 - (v / SPLIT) * (Math.PI / 2 - EL0));
+    const sp = (v - SPLIT) / (1 - SPLIT);
+    const P0 = sph(EL0);
+    // 둥근 부분의 아래 방향 그대로 이어서(꺾이는 선 없이) → 목을 감싸고 등·어깨 쪽 몸통 속으로
+    const T = sph(EL0 - 0.02).sub(P0).normalize();
+    const C = P0.clone().addScaledVector(T, 0.09);
+    const P1 = new THREE.Vector3(-0.07 + 0.14 * k * Math.cos(phi), -0.3, 0.2 * k * Math.sin(phi)); // 뒤·옆은 어깨 위를 덮을 만큼 넓게
+    const w = sp;
+    return P0.multiplyScalar((1 - w) * (1 - w)).addScaledVector(C, 2 * (1 - w) * w).addScaledVector(P1, w * w);
+  };
+  const pos = [];
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) pos.push(...at(i / NU, j / NV).toArray());
+  const idx = [];
+  for (let j = 0; j < NV; j++)
+    for (let i = 0; i < NU; i++) {
+      const a = j * (NU + 1) + i;
+      const b = a + NU + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const edge = [];
+  for (let j = NV; j >= 1; j--) edge.push(at(0, j / NV));
+  for (let j = 1; j <= NV; j++) edge.push(at(1, j / NV));
+  return { geo, edge };
+}
+
 function makeSmoker() {
   const g = new THREE.Group();
   // (60차 사용자) 거의 검정 계열 옷
@@ -125,39 +181,49 @@ function makeSmoker() {
     const a = hip.clone();
     const b = neckB.clone();
     const L = a.distanceTo(b);
-    const key = [[0, 0.15], [0.12, 0.152], [0.3, 0.145], [0.5, 0.165], [0.72, 0.172], [0.86, 0.152], [0.95, 0.09], [1, 0.055]];
-    const torso = new THREE.Mesh(new THREE.LatheGeometry(key.map(([t, r]) => new THREE.Vector2(r, t * L)), 28), jacket);
+    // (62차 사용자 참고 그림) 넉넉한 후드티: 허리 굴곡 없이 통으로 떨어지고, 밑단 시보리 위로 천이 살짝 부풀었다 조여짐, 어깨는 둥글게 처짐
+    const key = [[0, 0.148], [0.035, 0.15], [0.07, 0.172], [0.16, 0.18], [0.4, 0.178], [0.62, 0.182], [0.8, 0.178], [0.9, 0.158], [0.96, 0.11], [1, 0.06]];
+    const torso = new THREE.Mesh(new THREE.LatheGeometry(key.map(([t, r]) => new THREE.Vector2(r, t * L)), 32), jacket);
     torso.position.copy(a);
     torso.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
-    torso.scale.set(0.72, 1, 1.18);
+    torso.scale.set(0.74, 1, 1.18);
     g.add(torso);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.014, 6, 24), jacket);
-    band.position.copy(a).add(V(0, 0.02, 0));
-    band.quaternion.copy(torso.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2));
-    band.scale.set(0.72, 1.18, 1);
-    g.add(band);
-    // (61차 사용자) 후드는 몸통에서 이어져 올라감: 어깨·목 뒤를 감싸는 넉넉한 천(앞쪽 목만 트임) → 머리의 후드와 맞닿음
-    const nb = b.clone().add(V(-0.07, -0.1, 0)); // 등 위쪽 (몸통 속에서 시작)
-    const nt = b.clone().add(V(0.02, 0.15, 0)); // 머리 후드 안쪽까지
-    const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 1, 28, 1, true, Math.PI / 2 + 1.0, Math.PI * 2 - 2.0), hoodM);
-    limb(drape, nb, nt);
-    drape.scale.set(1.0, nb.distanceTo(nt), 1.3);
-    g.add(drape);
-    // 후드 끈 두 가닥 + 끝 쇠붙이, 배의 앞주머니
-    for (const sz of [-1, 1]) {
-      const a0 = b.clone().add(V(0.09, -0.02, sz * 0.035));
-      const a1 = a0.clone().add(V(0.035, -0.17, sz * 0.006));
-      const str = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 1, 6), new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.9 }));
-      limb(str, a0, a1);
-      g.add(str);
-      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.018, 6), new THREE.MeshStandardMaterial({ color: 0x777066, metalness: 0.6, roughness: 0.5 }));
-      limb(tip, a1, a1.clone().add(V(0.004, -0.018, 0)));
-      g.add(tip);
+    // 밑단 시보리 (골지 줄)
+    const rib = new THREE.MeshStandardMaterial(withGrit({ color: 0x161719, roughness: 1 }, 'cloth'));
+    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.151, 0.149, 0.05, 32, 1, true), rib);
+    hem.position.y = 0.022;
+    torso.add(hem);
+    for (let i = 0; i < 4; i++) {
+      const ln = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.0022, 4, 32), rib);
+      ln.rotation.x = Math.PI / 2;
+      ln.position.y = 0.006 + i * 0.012;
+      torso.add(ln);
     }
-    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.13, 0.22), jacket);
-    pocket.position.copy(a).lerp(b, 0.24).add(V(0.105, 0, 0));
-    pocket.quaternion.copy(torso.quaternion);
-    g.add(pocket);
+    // 캥거루 주머니: 배 앞을 감싸는 한 장 (몸통 곡면을 따라), 위 솔기 + 양옆 비스듬한 손 넣는 입구
+    {
+      const t0 = 0.1;
+      const t1 = 0.34;
+      const h = (t1 - t0) * L;
+      const pk = new THREE.Mesh(new THREE.CylinderGeometry(0.186, 0.187, h, 24, 1, true, Math.PI / 2 - 0.62, 1.24), jacket);
+      pk.position.y = ((t0 + t1) / 2) * L;
+      torso.add(pk);
+      const seam = new THREE.Mesh(new THREE.TorusGeometry(0.187, 0.0035, 4, 20, 0.86), rib);
+      seam.rotation.x = Math.PI / 2;
+      seam.position.y = t1 * L;
+      const sg = new THREE.Group(); // 위 솔기는 앞(+x) 가운데 0.86 rad 만
+      sg.add(seam);
+      sg.rotation.y = 0.43;
+      torso.add(sg);
+      for (const sd of [-1, 1]) {
+        // 입구: 주머니 양옆을 비스듬히 지나는 어두운 틈
+        const th = Math.PI / 2 + sd * 0.6;
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.006, h * 0.8, 0.012), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 1 }));
+        slit.position.set(Math.sin(th) * 0.188, ((t0 + t1) / 2 + 0.02) * L, Math.cos(th) * 0.188);
+        slit.rotation.y = th - Math.PI / 2;
+        slit.rotation.x = -sd * 0.35;
+        torso.add(slit);
+      }
+    }
   }
   // ── 목 + 머리 (사람 얼굴: +x 쪽) ──
   const headBase = neckB.clone().add(V(0.05, 0.06, 0));
@@ -202,20 +268,31 @@ function makeSmoker() {
     mouth.position.set(0.097, -0.05, 0);
     head.add(mouth);
     // (61차 사용자) 머리에 딱 붙지 않는 넉넉하고 큰 후드: 머리보다 한참 큰 천 껍질(뒤로 늘어지며 처짐), 얼굴 앞만 크게 트임, 안쪽은 그늘
-    const hood = new THREE.Group();
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.145, 40, 24, Math.PI + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.86), hoodM);
-    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.138, 40, 24, Math.PI + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.86), hoodIn);
-    hood.add(shell, inner);
-    hood.scale.set(1.18, 1.12, 1.06);
-    hood.position.set(-0.04, 0.018, 0);
-    hood.rotation.z = 0.12; // 뒤쪽이 아래로 처짐
-    head.add(hood);
-    // 얼굴 둘레의 두툼한 테두리 (천이 접혀 겹친 단)
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.011, 10, 30, Math.PI * 1.5), hoodM);
-    rim.rotation.set(0, Math.PI / 2, Math.PI * 1.25);
-    rim.position.set(0.06, 0.006, 0);
-    rim.scale.set(1.08, 1.2, 1);
+    // (62차 사용자 참고 그림) 진짜 후드티 후드: 머리보다 한참 큰 둥근 천이 목을 감싸고 어깨로 퍼져 몸통으로 이어짐, 앞은 V 로 모임
+    const H = hoodSurface(1);
+    const shell = new THREE.Mesh(H.geo, hoodM);
+    const inner = new THREE.Mesh(hoodSurface(0.955).geo, hoodIn);
+    head.add(shell, inner);
+    // 얼굴 둘레 테두리: 천이 말려 접힌 두툼한 단
+    const rim = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.edge), 90, 0.0085, 8, false), hoodM);
     head.add(rim);
+    // 후드 끈 두 가닥: V 자 모이는 곳 양옆 구멍에서 늘어짐 + 끝 쇠붙이
+    const strM = new THREE.MeshStandardMaterial({ color: 0x2c2c2f, roughness: 0.9 });
+    const tipM = new THREE.MeshStandardMaterial({ color: 0x777066, metalness: 0.6, roughness: 0.5 });
+    for (const sz of [-1, 1]) {
+      const a0 = V(0.085, -0.13, sz * 0.042);
+      const a1 = V(0.11, -0.33, sz * 0.05);
+      const str = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 1, 6), strM);
+      limb(str, a0, a1);
+      head.add(str);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.02, 6), tipM);
+      limb(tip, a1, a1.clone().add(V(0.003, -0.02, 0)));
+      head.add(tip);
+      const eye = new THREE.Mesh(new THREE.TorusGeometry(0.0055, 0.0018, 4, 10), tipM);
+      eye.position.copy(a0);
+      eye.rotation.y = Math.PI / 2;
+      head.add(eye);
+    }
   }
   head.rotation.z = -0.22; // 고개를 살짝 숙여 아래 어둠을 본다
   g.add(head);
@@ -241,17 +318,25 @@ function makeSmoker() {
   const shR = V(0.24, 1.33, 0.18);
   const elbowL = V(0.47, RAIL_Y, -0.2);
   const handL = V(0.51, RAIL_Y + 0.004, 0.02);
-  limb(seg(0.062, 0.05, jacket), shL, elbowL);
-  limb(seg(0.05, 0.043, jacket), elbowL, handL);
-  ball(0.058, jacket).position.copy(shL);
-  ball(0.058, jacket).position.copy(shR);
-  ball(0.05, jacket).position.copy(elbowL);
+  // (62차) 넉넉한 소매 + 손목 시보리
+  const cuffAt = (cuff, el, hd) => limb(cuff, el.clone().lerp(hd, 0.8), el.clone().lerp(hd, 0.96));
+  limb(seg(0.07, 0.06, jacket), shL, elbowL);
+  limb(seg(0.06, 0.054, jacket), elbowL, elbowL.clone().lerp(handL, 0.82));
+  cuffAt(seg(0.046, 0.044, jacket), elbowL, handL);
+  // 둥글게 처진 어깨 (혹처럼 튀어나오지 않게 납작한 타원)
+  for (const sh of [shL, shR]) {
+    const b = ball(0.07, jacket);
+    b.position.copy(sh).add(V(-0.01, -0.012, -Math.sign(sh.z) * 0.012));
+    b.scale.set(1.05, 0.78, 1);
+  }
+  ball(0.06, jacket).position.copy(elbowL);
   const hL = makeHand();
   hL.position.copy(handL);
   hL.rotation.y = -1.25;
-  const uaR = seg(0.062, 0.05, jacket);
-  const faR = seg(0.05, 0.043, jacket);
-  const elR = ball(0.05, jacket);
+  const uaR = seg(0.07, 0.06, jacket);
+  const faR = seg(0.06, 0.054, jacket);
+  const cfR = seg(0.046, 0.044, jacket);
+  const elR = ball(0.06, jacket);
   const hR = makeHand();
   // 담배 + 불씨
   const cig = new THREE.Group();
@@ -306,7 +391,8 @@ function makeSmoker() {
     const elbow = R.elbowRest.clone().lerp(R.elbowUp, u);
     const hand = R.handRest.clone().lerp(R.handUp, u);
     limb(uaR, R.shoulder, elbow);
-    limb(faR, elbow, hand);
+    limb(faR, elbow, elbow.clone().lerp(hand, 0.82));
+    cuffAt(cfR, elbow, hand);
     elR.position.copy(elbow);
     hR.position.copy(hand);
     hR.rotation.set(0, -0.9 - u * 0.5, u * 1.1);

@@ -365,9 +365,15 @@ async function useItem(slot) {
   const id = game.items.player[slot];
   if (id === 'adrenaline') {
     await director.playerAdrenalineIntro(slot);
-    const targetIndex = await chooseSlot('dealer', game.stealableIndices('player'), '💉 빼앗을 딜러의 아이템을 누르세요');
+    const targetIndex = await chooseSlot('dealer', game.stealableIndices('player', slot), '💉 빼앗을 딜러의 아이템을 누르세요');
+    // (62차 사용자) 변환기를 빼앗으면 곧바로 바꿀 내 아이템을 고른다
+    let convertIndex;
+    if (game.items.dealer[targetIndex] === 'converter') {
+      await stage.look('myItems', 550);
+      convertIndex = await chooseSlot('player', game.convertibleIndices('player', slot), '🖊️ 바꿀 내 아이템을 누르세요');
+    }
     director.skipNext.add('itemUsedadrenaline');
-    await playBatch(game.useItem('player', slot, { targetIndex }));
+    await playBatch(game.useItem('player', slot, { targetIndex, convertIndex }));
   } else if (id === 'converter') {
     await director.playerConverterIntro(slot);
     const targetIndex = await chooseSlot('player', game.convertibleIndices('player', slot), '🖊️ 바꿀 내 아이템을 누르세요');
@@ -497,7 +503,11 @@ async function testDealerItem(id) {
   const slot = await testEnsureItem('dealer', id);
   game.debugSetTurn('dealer');
   let targetIndex;
-  if (id === 'adrenaline') targetIndex = game.stealableIndices('dealer')[0];
+  let convertIndex;
+  if (id === 'adrenaline') {
+    targetIndex = game.stealableIndices('dealer', slot)[0];
+    if (game.items.player[targetIndex] === 'converter') convertIndex = game.convertibleIndices('dealer', slot)[0];
+  }
   if (id === 'converter') targetIndex = game.convertibleIndices('dealer', slot)[0];
   const check = game.canUseItem('dealer', slot, { targetIndex });
   if (!check.ok) {
@@ -508,7 +518,7 @@ async function testDealerItem(id) {
   }
   director.home = 'sit';
   await stage.look('sit', 500);
-  await playBatch(game.useItem('dealer', slot, { targetIndex }));
+  await playBatch(game.useItem('dealer', slot, { targetIndex, convertIndex }));
 }
 /** 쏘기 버튼 */
 async function testShoot(side, target, shell) {

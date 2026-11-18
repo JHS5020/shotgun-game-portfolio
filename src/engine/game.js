@@ -63,7 +63,8 @@ export const FINAL_ROUND = 3;
 export const MAX_ITEMS = 8;
 export const CRISIS_HP = 2;
 
-const NOT_STEALABLE = new Set(['adrenaline', 'converter']);
+// (62차 사용자) 변환기는 빼앗을 수 있음 — 빼앗아 즉시 내 아이템 하나를 바꾼다
+const NOT_STEALABLE = new Set(['adrenaline']);
 export const CONVERT_POOL = ITEM_IDS.filter((id) => id !== 'converter');
 
 export const other = (side) => (side === 'player' ? 'dealer' : 'player');
@@ -145,10 +146,14 @@ export class Game {
   }
 
   /** 아드레날린으로 빼앗을 수 있는 상대 아이템 칸 */
-  stealableIndices(side) {
+  stealableIndices(side, adrenalineIndex) {
     const out = [];
+    // 빼앗은 변환기로 바꿀 내 아이템이 있어야 변환기를 고를 수 있다 (아드레날린 칸은 비워지므로 뺀다)
+    const canConvert = this.convertibleIndices(side, adrenalineIndex ?? this.items[side].indexOf('adrenaline')).length > 0;
     this.items[other(side)].forEach((id, i) => {
-      if (id && !NOT_STEALABLE.has(id) && !this._itemBlockReason(side, id)) out.push(i);
+      if (!id || NOT_STEALABLE.has(id)) return;
+      if (id === 'converter' ? !canConvert : this._itemBlockReason(side, id)) return;
+      out.push(i);
     });
     return out;
   }
@@ -157,7 +162,8 @@ export class Game {
   convertibleIndices(side, converterIndex) {
     const out = [];
     this.items[side].forEach((id, i) => {
-      if (id && i !== converterIndex) out.push(i);
+      // (62차 사용자) 같은 아이템(변환기)은 대상이 될 수 없다
+      if (id && i !== converterIndex && id !== 'converter') out.push(i);
     });
     return out;
   }
@@ -170,7 +176,7 @@ export class Game {
     if (!id) return { ok: false, reason: '빈 칸이에요.' };
 
     if (id === 'adrenaline' || id === 'converter') {
-      const targets = id === 'adrenaline' ? this.stealableIndices(side) : this.convertibleIndices(side, index);
+      const targets = id === 'adrenaline' ? this.stealableIndices(side, index) : this.convertibleIndices(side, index);
       if (targets.length === 0) {
         return {
           ok: false,
@@ -227,6 +233,10 @@ export class Game {
       throw new Error(`${id} 은(는) 대상 칸(targetIndex)을 골라야 해요.`);
     }
 
+    if (id === 'adrenaline' && this.items[other(side)][opts.targetIndex] === 'converter') {
+      const c = opts.convertIndex;
+      if (c === undefined || !this.convertibleIndices(side, index).includes(c)) throw new Error('빼앗은 변환기로 바꿀 내 칸(convertIndex)을 골라야 해요.');
+    }
     this.items[side][index] = null;
     this._emit({ type: 'itemUsed', side, item: id, slot: index });
 
@@ -237,17 +247,21 @@ export class Game {
       this.items[opp][t] = null;
       this._emit({ type: 'steal', side, from: opp, item: stolen, slot: t });
       this._emit({ type: 'itemUsed', side, item: stolen, slot: t, stolen: true });
-      this._applyItem(side, stolen);
+      if (stolen === 'converter') this._convert(side, opts.convertIndex);
+      else this._applyItem(side, stolen);
     } else if (id === 'converter') {
-      const t = opts.targetIndex;
-      const from = this.items[side][t];
-      const to = CONVERT_POOL[randInt(this.rng, 0, CONVERT_POOL.length - 1)];
-      this.items[side][t] = to;
-      this._emit({ type: 'convert', side, slot: t, from, to });
+      this._convert(side, opts.targetIndex);
     } else {
       this._applyItem(side, id);
     }
     return this._flush();
+  }
+
+  _convert(side, t) {
+    const from = this.items[side][t];
+    const to = CONVERT_POOL[randInt(this.rng, 0, CONVERT_POOL.length - 1)];
+    this.items[side][t] = to;
+    this._emit({ type: 'convert', side, slot: t, from, to });
   }
 
   continueAfterRound() {
@@ -324,7 +338,7 @@ export class Game {
         return this.sawActive ? '이미 총열을 잘랐어요.' : null;
       case 'phone':
         // 모든 라운드 공통: 남은 탄 2발 이상일 때만 (3라운드도 총 개수는 공개라 새어 나가는 정보 없음)
-        return this.shells.length < 2 ? '남은 탄이 2발 이상일 때만 쓸 수 있어요.' : null;
+        return this.shells.length < 3 ? '남은 탄이 3발 이상일 때만 쓸 수 있어요.' : null; // (62차 사용자) 3발 이상
       default:
         return null;
     }
@@ -473,10 +487,13 @@ export class Game {
       // (59차 사용자) 변환기 조건 — 이미 갖고 있으면 안 나옴 / 한 번에 두 개 이상 안 나옴 /
       // 지금 가진 개수 + 이번에 받는 개수(±1 적용 뒤)가 3개 이상일 때만 나옴
       let convOk = this.items[side].filter(Boolean).length + count >= 3 && !this.items[side].includes('converter');
+      // (62차 사용자) 대포폰 조건 — 이번에 공개되는 탄이 3발 이상일 때만 나옴 / 이미 갖고 있어도 나올 수 있음 / 한 번에 두 개 이상 안 나옴
+      let phoneOk = total >= 3;
       const pick = () => {
-        const pool = convOk ? ITEM_IDS : ITEM_IDS.filter((x) => x !== 'converter');
+        const pool = ITEM_IDS.filter((x) => (x !== 'converter' || convOk) && (x !== 'phone' || phoneOk));
         const id = pool[randInt(rng, 0, pool.length - 1)];
         if (id === 'converter') convOk = false;
+        if (id === 'phone') phoneOk = false;
         return id;
       };
       for (let k = 0; k < count; k++) {
