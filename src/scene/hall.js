@@ -148,8 +148,8 @@ function sleeveGeo(ra, rb, { bend = 0, bunch = false, seed = 0 } = {}) {
 function hoodSurface(k = 1) {
   const NU = 56;
   const NV = 34;
-  const EL0 = -0.45; // 둥근 부분이 끝나는 높이(턱 아래)
-  const SPLIT = 0.68;
+  const EL0 = -0.3; // 둥근 부분이 끝나는 높이 — (64차) 더 위에서 끝내고 아래는 종처럼 어깨로 퍼짐 (목이 홀쭉해 보이지 않게)
+  const SPLIT = 0.6;
   const cx = -0.03;
   const at = (u, v) => {
     // 트인 각도: 위는 넓게, 목 아래로 갈수록 좁아져 앞에서 모임
@@ -167,7 +167,11 @@ function hoodSurface(k = 1) {
       R += 0.014 * back * back * bump(el, -0.12, 0.42);
       // (63차) 옆면의 큰 접힘 두세 개: 관자놀이 쪽 테두리에서 뒤 목덜미로 비스듬히 흐름 (좌우 조금 다르게)
       const side = Math.sin(phi) ** 2;
-      R += side * (0.0055 * Math.sin(3 * phi + 2.4 * el + 0.6) + 0.003 * Math.sin(5 * phi - 3.1 * el + 1.3)) * sstep(-0.5, 0.1, el) * (1 - bump(el, 1.3, 0.3));
+      R += side * (0.009 * Math.sin(3 * phi + 2.4 * el + 0.6) + 0.005 * Math.sin(5 * phi - 3.1 * el + 1.3)) * sstep(-0.5, 0.1, el) * (1 - bump(el, 1.3, 0.3));
+      // (64차) 턱 옆 테두리에서 퍼지는 잔주름 (얼굴 트임 아래쪽 귀퉁이)
+      R += 0.005 * Math.sin(dEdge * 38 + el * 6) * Math.exp(-dEdge / 0.45) * sstep(0.35, -0.3, el);
+      // (64차) 정수리 천이 머리에 눌려 생기는 얕은 가로 주름
+      R += 0.003 * Math.sin(el * 16 + phi * 2) * bump(el, 0.95, 0.35) * (1 - bump(phi, Math.PI, 0.25));
       R *= k;
       const lip = Math.exp(-dEdge / 0.22);
       // 테두리가 얼굴 앞으로 살짝 나오고, 이마 위 테두리는 무게로 살짝 처져 내려옴
@@ -180,15 +184,20 @@ function hoodSurface(k = 1) {
     const P0 = sph(EL0);
     // 둥근 부분의 아래 방향 그대로 이어서(꺾이는 선 없이) → 목을 감싸고 등·어깨 쪽 몸통 속으로
     const T = sph(EL0 - 0.02).sub(P0).normalize();
-    const C = P0.clone().addScaledVector(T, 0.09);
+    const C1 = P0.clone().addScaledVector(T, 0.05);
     const bk = Math.max(0, -Math.cos(phi));
-    // (63차) 끝자락이 어깨 위·등에 얹혀 몸통 속으로 — 옆은 어깨 윗면 높이에서 끝나(커튼처럼 늘어지지 않게), 뒤는 등으로 더 내려가며 넓게, 앞은 가슴에서 V
-    const P1 = new THREE.Vector3(-0.07 + 0.13 * k * Math.cos(phi), -0.31 + 0.08 * Math.sin(phi) ** 2 - 0.04 * bk, (0.17 + 0.06 * bk) * k * Math.sin(phi));
+    const sd2 = Math.sin(phi) ** 2;
+    // (64차) 종 모양: 넓게 어깨·등에 얹힌 자리(W)를 지나 몸통 속(P3)으로 — 목에서 좁아지지 않고 자연스럽게 합쳐짐, 앞은 가슴에서 V
+    const W = new THREE.Vector3(-0.06 + 0.17 * k * Math.cos(phi), -0.21 + 0.03 * sd2 - 0.07 * bk, (0.23 + 0.04 * bk) * k * Math.sin(phi));
+    const P3 = new THREE.Vector3(-0.05 + 0.12 * k * Math.cos(phi), -0.3 - 0.07 * bk + 0.03 * sd2, (0.12 + 0.07 * bk) * k * Math.sin(phi)); // 옆 끝은 어깨 밖으로 늘어지지 않고 목 쪽 몸통 속으로
     const w = sp;
-    const P = P0.multiplyScalar((1 - w) * (1 - w)).addScaledVector(C, 2 * (1 - w) * w).addScaledVector(P1, w * w);
-    // (63차) 목에 모이며 생기는 세로 주름: 아래로 갈수록 깊어지고, 앞(V)으로 갈수록 촘촘
-    const g = Math.pow(sp, 1.3) * k;
-    const fold = 0.011 * Math.sin(6 * phi + 0.9) + 0.0065 * Math.sin(11 * phi + 2.3 + sp * 1.5) + 0.005 * Math.max(0, Math.cos(phi)) * Math.sin(17 * phi);
+    const m = 1 - w;
+    const P = P0.multiplyScalar(m * m * m).addScaledVector(C1, 3 * m * m * w).addScaledVector(W, 3 * m * w * w).addScaledVector(P3, w * w * w);
+    // 목에 모이며 생기는 세로 주름 (아래로 갈수록 깊고, 앞 V 쪽은 촘촘) + 턱 아래 앞쪽에 접혀 쌓인 가로 주름
+    const g = Math.pow(sp, 1.1) * k;
+    const front = Math.max(0, Math.cos(phi));
+    const fold = 0.013 * Math.sin(6 * phi + 0.9) + 0.008 * Math.sin(11 * phi + 2.3 + sp * 1.5) + 0.006 * front * Math.sin(17 * phi)
+      + 0.009 * front * front * Math.sin(sp * 19 + phi * 3) * bump(sp, 0.45, 0.32) / Math.max(g, 0.15);
     P.x += g * fold * Math.cos(phi);
     P.z += g * fold * Math.sin(phi);
     return P;
@@ -209,7 +218,11 @@ function hoodSurface(k = 1) {
   const edge = [];
   for (let j = NV; j >= 1; j--) edge.push(at(0, j / NV));
   for (let j = 1; j <= NV; j++) edge.push(at(1, j / NV));
-  return { geo, edge };
+  // (64차) 테두리에서 조금 안쪽의 박음질 선
+  const stitch = [];
+  for (let j = NV; j >= 1; j--) stitch.push(at(0.022, j / NV));
+  for (let j = 1; j <= NV; j++) stitch.push(at(0.978, j / NV));
+  return { geo, edge, stitch };
 }
 
 function makeSmoker() {
@@ -268,7 +281,7 @@ function makeSmoker() {
     const L = a.distanceTo(b);
     // (62차 사용자 참고 그림) 넉넉한 후드티: 허리 굴곡 없이 통으로 떨어지고, 밑단 시보리 위로 천이 살짝 부풀었다 조여짐, 어깨는 둥글게 처짐
     const key = [[0, 0.148], [0.035, 0.15], [0.07, 0.172], [0.16, 0.18], [0.4, 0.178], [0.62, 0.182], [0.8, 0.178], [0.9, 0.158], [0.96, 0.11], [1, 0.06]];
-    // (63차) 촘촘한 회전체에 천 주름: 가슴에서 흘러내리는 세로 주름, 겨드랑이에서 가슴 가운데로 비스듬한 주름, 밑단 위에 쌓인 가로 주름 (주머니 자리는 얌전히)
+    // (63차) 촘촘한 회전체에 천 주름: 가슴에서 흘러내리는 세로 주름, 겨드랑이에서 가슴 가운데로 비스듬한 주름, 밑단 위에 쌓인 가로 주름
     const prof = new THREE.SplineCurve(key.map(([t, r]) => new THREE.Vector2(t, r)));
     const pts = [];
     for (let i = 0; i <= 44; i++) {
@@ -279,7 +292,6 @@ function makeSmoker() {
     radialWrinkle(lathe, (th, y) => {
       const t = y / L;
       const front = Math.max(0, Math.sin(th)); // 앞(+x) = th π/2
-      const pocket = bump(th, Math.PI / 2, 0.9) * sstep(0.06, 0.12, t) * (1 - sstep(0.33, 0.4, t));
       let d = 0;
       // 세로로 흘러내리는 주름 (아래로 갈수록 깊음)
       d += (0.0065 * Math.sin(5 * th + 0.8 + t * 1.6) + 0.004 * Math.sin(9 * th + 2.2 - t * 2.4) + 0.0025 * Math.sin(14 * th + 0.4)) * sstep(0.85, 0.3, t);
@@ -288,7 +300,7 @@ function makeSmoker() {
       // 밑단 시보리 위에 쌓인 가로 주름 (출렁이며 이어짐)
       d += 0.006 * Math.max(-0.3, Math.sin(t * L * 120 + 2.2 * Math.sin(2 * th + 0.5) + Math.sin(3 * th))) * bump(t, 0.13, 0.05);
       d *= 1.4;
-      return d * (1 - 0.85 * pocket) + 0.0015 * front * bump(t, 0.22, 0.1);
+      return d + 0.0015 * front * bump(t, 0.22, 0.1);
     });
     const torso = new THREE.Mesh(lathe, jacket);
     torso.position.copy(a);
@@ -300,37 +312,7 @@ function makeSmoker() {
     const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.151, 0.149, 0.05, 32, 1, true), rib);
     hem.position.y = 0.022;
     torso.add(hem);
-    for (let i = 0; i < 4; i++) {
-      const ln = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.0022, 4, 32), rib);
-      ln.rotation.x = Math.PI / 2;
-      ln.position.y = 0.006 + i * 0.012;
-      torso.add(ln);
-    }
-    // 캥거루 주머니: 배 앞을 감싸는 한 장 (몸통 곡면을 따라), 위 솔기 + 양옆 비스듬한 손 넣는 입구
-    {
-      const t0 = 0.1;
-      const t1 = 0.34;
-      const h = (t1 - t0) * L;
-      const pk = new THREE.Mesh(new THREE.CylinderGeometry(0.186, 0.187, h, 24, 1, true, Math.PI / 2 - 0.62, 1.24), jacket);
-      pk.position.y = ((t0 + t1) / 2) * L;
-      torso.add(pk);
-      const seam = new THREE.Mesh(new THREE.TorusGeometry(0.187, 0.0035, 4, 20, 0.86), rib);
-      seam.rotation.x = Math.PI / 2;
-      seam.position.y = t1 * L;
-      const sg = new THREE.Group(); // 위 솔기는 앞(+x) 가운데 0.86 rad 만
-      sg.add(seam);
-      sg.rotation.y = 0.43;
-      torso.add(sg);
-      for (const sd of [-1, 1]) {
-        // 입구: 주머니 양옆을 비스듬히 지나는 어두운 틈
-        const th = Math.PI / 2 + sd * 0.6;
-        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.006, h * 0.8, 0.012), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 1 }));
-        slit.position.set(Math.sin(th) * 0.188, ((t0 + t1) / 2 + 0.02) * L, Math.cos(th) * 0.188);
-        slit.rotation.y = th - Math.PI / 2;
-        slit.rotation.x = -sd * 0.35;
-        torso.add(slit);
-      }
-    }
+    // (64차) 시보리 줄·캥거루 주머니는 삭제 — 잠깐 보이는 사람이라 성능을 아낌
   }
   // ── 목 + 머리 (사람 얼굴: +x 쪽) ──
   const headBase = neckB.clone().add(V(0.05, 0.06, 0));
@@ -383,6 +365,10 @@ function makeSmoker() {
     // 얼굴 둘레 테두리: 천이 말려 접힌 두툼한 단
     const rim = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.edge), 90, 0.0085, 8, false), hoodM);
     head.add(rim);
+    // (64차) 테두리 안쪽 박음질 선 + 두 겹 단이라 테두리를 조금 더 두툼하게
+    rim.geometry.dispose();
+    rim.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.edge), 90, 0.011, 8, false);
+    head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.stitch), 90, 0.0016, 4, false), new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 1 })));
     // 후드 끈 두 가닥: V 자 모이는 곳 양옆 구멍에서 늘어짐 + 끝 쇠붙이
     const strM = new THREE.MeshStandardMaterial({ color: 0x2c2c2f, roughness: 0.9 });
     const tipM = new THREE.MeshStandardMaterial({ color: 0x777066, metalness: 0.6, roughness: 0.5 });
