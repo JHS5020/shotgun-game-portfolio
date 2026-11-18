@@ -60,6 +60,14 @@ export function makeShell(type = 'unknown') {
 // ───────── 산탄총 (총구 -z, 바깥 그룹에서 0.75배) ─────────
 export const GUN_SX = 0.82;
 export const GUN_SY = 0.85;
+/** (71차) 미터 단위 UV(Extrude 등)를 촘촘하게 — 질감 한 장이 물건 하나에 크게 늘어나 보이지 않게 */
+function uvScale(geo, k) {
+  const uv = geo.attributes.uv;
+  if (!uv) return geo;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * k, uv.getY(i) * k);
+  uv.needsUpdate = true;
+  return geo;
+}
 export function makeGun() {
   const outer = new THREE.Group();
   const g = new THREE.Group();
@@ -146,6 +154,7 @@ export function makeGun() {
     s.quadraticCurveTo(-r, top + 0.004, -r, top);
     const geo = new THREE.ExtrudeGeometry(s, { depth: len, bevelEnabled: false, curveSegments: 10 });
     geo.translate(0, 0, -len / 2);
+    uvScale(geo, 5);
     return geo;
   };
   const PUMP_LEN = 0.19;
@@ -161,6 +170,7 @@ export function makeGun() {
   prof.closePath();
   const stockGeo = new THREE.ExtrudeGeometry(prof, { depth: 0.032, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2 });
   stockGeo.translate(0, 0, -0.016);
+  uvScale(stockGeo, 5); // (71차) 질감이 개머리판 하나에 크게 늘어나 굵은 네모 화소로 보이던 것 → 촘촘한 나뭇결로
   const stock = mesh(stockGeo, wood);
   stock.rotation.y = -Math.PI / 2; // 옆모습(로컬 x) → 총의 길이 방향(z)
   const pad = mesh(new THREE.BoxGeometry(0.044, 0.122, 0.012), rubber, 0, -0.1075, 0.421);
