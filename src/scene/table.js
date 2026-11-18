@@ -701,9 +701,11 @@ export function buildTable(scene) {
     group.add(m);
     labels[side] = m;
     // 누르는 칸도 더 크게 (글자보다 넉넉히)
-    const hit = new THREE.Mesh(new THREE.PlaneGeometry(LABEL.w * 1.25, LABEL.d * 1.45), new THREE.MeshBasicMaterial({ visible: false }));
+    // (73차 사용자) 딜러 칸은 멀어서 화면에 납작하게 보인다 → 세로(앞뒤)로 길고 조금 넓게 (딜러 쪽으로 더 늘림)
+    const dl = side === 'dealer';
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(LABEL.w * (dl ? 1.45 : 1.25), LABEL.d * (dl ? 2.4 : 1.45)), new THREE.MeshBasicMaterial({ visible: false }));
     hit.rotation.x = -Math.PI / 2;
-    hit.position.copy(lTarget(side)).add(V(0, 0.002, 0));
+    hit.position.copy(lTarget(side)).add(V(0, 0.002, dl ? -0.06 : 0));
     hit.userData.pick = { type: 'rect', target: side === 'dealer' ? 'opponent' : 'self' };
     hit.visible = false;
     group.add(hit);

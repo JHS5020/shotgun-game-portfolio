@@ -16,6 +16,8 @@ import { TuneCtl } from './ui/tuneCtl.js';
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', (e) => {
   if (e.touches.length > 1) e.preventDefault();
+  // (73차 사용자) 아이템 설명창 등 안내 창은 손가락으로 끌어도 움직이지 않게
+  else if (e.target.closest?.('.modal-layer')) e.preventDefault();
 }, { passive: false });
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 

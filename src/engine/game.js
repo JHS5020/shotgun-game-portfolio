@@ -26,7 +26,7 @@ export function itemsForLoad(round, total, rng) {
   // (60차 사용자) 3R: 탄 8발이면 5개(±1 없음), 그 밖은 기본 4개(±1 적용)
   if (round === 3 && total >= 8) return 5;
   if (round === 3) n = 4;
-  else n = total <= 3 ? 1 : total >= 7 ? 3 : 2; // (58차 사용자) 1·2R: 7발이면 3개, 5발이면 2개(그대로)
+  else n = total >= 7 ? 3 : 2; // (73차 사용자) 2R: 최소 기본 2개 (3발 이하도 2개, 10% 로 -1 일 때만 1개), 7발이면 3개
   const r = rng();
   if (r < 0.1) n += 1;
   else if (r < 0.2) n -= 1;

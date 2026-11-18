@@ -791,7 +791,7 @@ export class Director {
     await st.hidePaddles(360);
     const home = st.view(this.home);
     if (st.camPos.distanceTo(home.pos) > 0.01 || st.camLook.distanceTo(home.look) > 0.01) await st.cameraTo(home, 700);
-    s.setMood('normal');
+    // (73차 사용자) 아드레날린 같은 선명함은 라이프 확인이 끝날 때까지 이어진다 (on_damage 에서 끔)
   }
 
   async on_damage(e) {
@@ -820,6 +820,7 @@ export class Director {
     }
     if (e.hp > 0) {
       await this.peekBoard(() => this.ledChange(e.side, before, e.hp));
+      if (e.side === 'player' && this.sound.mood === 'adrenaline') this.sound.setMood('normal'); // (73차) 소생 뒤 라이프 확인까지
       // 목숨이 남아 있으면 딜러가 어둠 속에서 다시 나타난다 (손이 먼저 테이블을 잡고 → 얼굴 → 손 제자리)
       if (e.side === 'dealer' && st.dealerGone()) {
         await st.look('sit', 500);
