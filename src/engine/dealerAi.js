@@ -160,6 +160,12 @@ export function decideDealerAction(game, rng = Math.random) {
   const n = game.getPublicShellCount(); // 총 개수는 모든 라운드 공개
   const atLeast2 = n >= 2;
   const p = liveProbability(game);
+  // (74차 사용자) 총열을 잘랐으면 무조건 상대를 쏜다 (자르고 자기를 쏘는 일은 없다) — 수갑만 먼저 걸 수 있음
+  if (game.sawActive && p > 0) {
+    const c = items.indexOf('cuffs');
+    if (c >= 0 && n >= 2 && game.canUseItem(ME, c).ok) return { kind: 'item', index: c };
+    return { kind: 'shoot', target: 'opponent' };
+  }
   const crisis = game.isCrisis(ME);
   const hurt = !crisis && hp < game.maxHp;
 
@@ -199,7 +205,9 @@ export function decideDealerAction(game, rng = Math.random) {
     // (60차 사용자) 탄 개수가 그대로면(지난번 대포폰 뒤로 아무도 쏘거나 빼지 않았으면) 대포폰을 또 쓰지 않는다 — 같은 정보뿐
     () => (n >= 3 && !(game.phoneMemo?.dealer && game.phoneMemo.dealer.count === game.shells.length) && rng() < 0.3 ? tryItem('phone') : null),
     () => (p >= 0.5 && atLeast2 ? tryItem('cuffs') : null),
-    () => (p >= 0.67 ? tryItem('saw') : null),
+    // (74차 사용자) 톱: 실탄이 거의 확실할 때만이 아니라 도박으로도 — 실탄일 확률이 0.4 이상이면 확률이 높을수록 자주.
+    // 상대 목숨이 1이면 어차피 한 발에 끝나니 쓰지 않는다. 자른 뒤에는 위에서 무조건 상대를 쏜다
+    () => (game.hp.player >= 2 && (p >= 0.67 || (p >= 0.4 && rng() < (p - 0.25) * 1.3)) ? tryItem('saw') : null),
   ];
 
   for (const step of steps) {

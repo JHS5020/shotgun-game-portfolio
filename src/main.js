@@ -228,6 +228,7 @@ async function resumeGame() {
 hud.h.onResume = resumeGame;
 hud.showStart(!!loadSnap());
 
+director.onCount = () => updateDev(); // (74차) 탄 막대 공개 순간 왼쪽 위 남은 탄 표시
 function updateDev() {
   hud.dev(game ? director.devInfo(game) : null);
 }

@@ -359,7 +359,7 @@ describe('라운드 규칙 (사용자 확정 2026-11-11)', () => {
     expect(itemsForLoad(2, 4, mid)).toBe(2);
     expect(itemsForLoad(2, 7, mid)).toBe(3);
     expect(itemsForLoad(2, 5, mid)).toBe(2);
-    expect(itemsForLoad(2, 6, mid)).toBe(2);
+    expect(itemsForLoad(2, 6, mid)).toBe(3);
     expect(itemsForLoad(3, 5, mid)).toBe(4);
     expect(itemsForLoad(3, 5, () => 0.15)).toBe(3);
     expect(itemsForLoad(3, 7, () => 0.05)).toBe(5);
@@ -634,6 +634,45 @@ describe('70차 규칙', () => {
     for (let i = 0; i < 200; i++) {
       const v = (i * 0.618034) % 1;
       for (const total of [2, 3, 4, 5]) expect(itemsForLoad(1, total, () => v)).toBe(2);
+    }
+  });
+});
+
+describe('74차 규칙', () => {
+  it('2라운드 6발은 기본 3개', () => {
+    expect(itemsForLoad(2, 6, () => 0.5)).toBe(3);
+  });
+  it('딜러는 톱을 도박으로도 쓰고, 자른 뒤에는 절대 자기를 쏘지 않는다', () => {
+    let sawUsed = 0;
+    for (let seed = 0; seed < 300; seed++) {
+      const g = new Game({ seed });
+      g.debugSetItems('dealer', ['saw']);
+      g.debugSetItems('player', []);
+      g.turn = 'dealer';
+      g.hp.player = 3;
+      let r = seed;
+      const rng = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+      const p = liveProbability(g);
+      const a = decideDealerAction(g, rng);
+      if (a.kind === 'item') {
+        sawUsed++;
+        expect(p).toBeGreaterThanOrEqual(0.4);
+        runDealerAction(g, a);
+        const b = decideDealerAction(g, rng);
+        expect(b).toEqual({ kind: 'shoot', target: 'opponent' });
+      }
+    }
+    expect(sawUsed).toBeGreaterThan(0);
+  });
+  it('3발 장전이면 딜러 쪽에는 대포폰이 안 나온다', () => {
+    for (let seed = 0; seed < 400; seed++) {
+      const g = new Game({ seed });
+      g.round = 2; // 2라운드 = 3~7발
+      for (let k = 0; k < 6; k++) {
+        g.items = { player: Array(MAX_ITEMS).fill(null), dealer: Array(MAX_ITEMS).fill(null) };
+        g._reload();
+        if (g.shells.length === 3) expect(g.items.dealer).not.toContain('phone');
+      }
     }
   });
 });

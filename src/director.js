@@ -85,6 +85,7 @@ export class Director {
 
   /** 테스트 [초기화]: 연출 상태를 지금 게임 상태에 맞춘다 (화면은 내 차례 기본 시점) */
   resetForTest(game, reload) {
+    this.countShown = true;
     this.round = game.round;
     this.maxHp = game.maxHp ?? this.maxHp;
     this.hp = { ...game.hp };
@@ -117,8 +118,8 @@ export class Director {
       round: this.round,
       maxHp: this.maxHp,
       hp: { ...this.hp },
-      tally: this.tally,
-      total: game ? game.getPublicShellCount() : null,
+      tally: this.countShown ? this.tally : null,
+      total: game && this.countShown ? game.getPublicShellCount() : null, // (74차) 탄 막대로 보여 준 뒤에만
       hints: game ? game.knownShells('player') : [],
     };
   }
@@ -178,6 +179,7 @@ export class Director {
     this.round = e.round;
     this.maxHp = e.maxHp;
     this.r1Talked = false;
+    this.countShown = false;
     this.hp = { player: e.maxHp, dealer: e.maxHp };
     this.tally = null;
     // (50차 사용자) 라운드 시작: 전광판은 꺼진 채 → 시점이 전광판으로 간 다음에 목숨 불이 하나씩 들어온다
@@ -222,6 +224,7 @@ export class Director {
     const talk = this.round === 1 && known && !this.r1Talked;
     if (talk) this.r1Talked = true;
     this.tally = known ? { live: e.live, blank: e.blank } : null;
+    this.countShown = false; // (74차 사용자) 왼쪽 위 남은 탄은 탄 막대로 공개한 뒤부터
     st.clearStuck();
     for (const side of ['player', 'dealer']) this._removeCuffs(side);
     if (st.gun.userData.tip.visible === false) st.setCut(false);
@@ -249,7 +252,7 @@ export class Director {
       onWhirr: () => this.sound.whirr(),
       onClack: () => this.sound.clack(),
       // 1라운드에서만 딜러가 말로 설명한다 (참고 GIF). 그 뒤로는 탄 막대만 보고 판단
-      hold: () => (talk ? this.say(LINES.shellCount(e.live, e.blank), 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
+      hold: () => ((this.countShown = true), this.onCount?.(), talk ? this.say(LINES.shellCount(e.live, e.blank), 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
     });
     // 딜러가 총을 잡고 한 발씩 철컥철컥 장전
     st.gazeAt(st.gun.position);

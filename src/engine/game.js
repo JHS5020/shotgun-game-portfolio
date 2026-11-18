@@ -26,7 +26,7 @@ export function itemsForLoad(round, total, rng) {
   // (60차 사용자) 3R: 탄 8발이면 5개(±1 없음), 그 밖은 기본 4개(±1 적용)
   if (round === 3 && total >= 8) return 5;
   if (round === 3) n = 4;
-  else n = total >= 7 ? 3 : 2; // (73차 사용자) 2R: 최소 기본 2개 (3발 이하도 2개, 10% 로 -1 일 때만 1개), 7발이면 3개
+  else n = total >= 6 ? 3 : 2; // (73차 사용자) 2R: 최소 기본 2개 (3발 이하도 2개, 10% 로 -1 일 때만 1개) / (74차) 6~7발이면 3개
   const r = rng();
   if (r < 0.1) n += 1;
   else if (r < 0.2) n -= 1;
@@ -492,7 +492,8 @@ export class Game {
       // 지금 가진 개수 + 이번에 받는 개수(±1 적용 뒤)가 3개 이상일 때만 나옴
       let convOk = this.items[side].filter(Boolean).length + count >= 3 && !this.items[side].includes('converter');
       // (62차 사용자) 대포폰 조건 — 이번에 공개되는 탄이 3발 이상일 때만 나옴 / 이미 갖고 있어도 나올 수 있음 / 한 번에 두 개 이상 안 나옴
-      let phoneOk = total >= 3;
+      // (74차 사용자) 딜러 쪽은 3발일 때도 안 나옴 (4발 이상)
+      let phoneOk = total >= (side === 'dealer' ? 4 : 3);
       // (66차 사용자) 1라운드에는 알약·변환기가 나오지 않음
       if (this.round === 1) convOk = false;
       const pick = () => {

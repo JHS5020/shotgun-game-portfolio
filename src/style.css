@@ -1398,6 +1398,11 @@ button.test-btn {
 }
 .modal.fog .row {
   gap: 14px;
+}
+/* (74차 사용자) 버튼이 하나뿐인 창(라운드 승리·쓰러짐 등)은 버튼이 왼쪽 칸에 붙어 치우쳐 보였다 → 가운데로 */
+.modal.fog .row:has(> button:only-child) {
+  grid-template-columns: minmax(0, 0.6fr);
+  justify-content: center;
   margin-top: 18px;
 }
 .modal.fog button {
