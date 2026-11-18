@@ -8,7 +8,7 @@ import { slotPos, RIM_TOP, HALF_W, RIM_W, NEAR_Z, TZ } from './scene/table.js';
 import { CUFF_POINT, CUFF_VIEW, SAW_VIEW, GRIP_FIST, CUFF_IDLE_GAZE, BOW_GAZE } from './scene/stage.js';
 import { ITEMS } from './engine/items.js';
 import { TUNE } from './tune.js';
-import { LINES, pickLine } from './ui/lines.js';
+import { LINES } from './ui/lines.js';
 
 const T = TABLE_Y;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -65,7 +65,6 @@ export class Director {
 
   reset() {
     this.round = 1;
-    this.dealerHurt = false; // (67차) 딜러가 한 번이라도 실탄에 맞았나 (첫 복귀 대사)
     this.hud.sayClear?.();
     this.maxHp = 3;
     this.hp = { player: 3, dealer: 3 };
@@ -182,7 +181,6 @@ export class Director {
     this.tally = null;
     // (50차 사용자) 라운드 시작: 전광판은 꺼진 채 → 시점이 전광판으로 간 다음에 목숨 불이 하나씩 들어온다
     this.drawLed(null, true, { player: 0, dealer: 0 });
-    const retry = this.dead;
     if (this.dead) {
       // 쓰러졌다가 정신을 차린다
       st.resetAll({ keepDealer: true });
@@ -204,8 +202,9 @@ export class Director {
     }
     st.gazeAtPlayer();
     await this.peekBoard(() => this.ledFill());
-    // (67차) 딜러 한마디 — 라운드 시작 / 다시 도전
-    await this.say(pickLine(retry ? LINES.retry : LINES.roundStart[e.round] ?? LINES.roundStart[1]), 1500);
+    // (68차 사용자) 딜러 한마디 — 라운드 시작 (2라운드는 말 없음)
+    const line = LINES.roundStart[e.round];
+    if (line) await this.say(line, 1500);
     // (50차 사용자) 라이프 확인 뒤, 아이템을 받기 전에: 지난 라운드 아이템이 남아 있으면 칸 묶음 판째 바뀐다
     const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
     if (any) {
@@ -246,13 +245,15 @@ export class Director {
       onWhirr: () => this.sound.whirr(),
       onClack: () => this.sound.clack(),
       // 1라운드에서만 딜러가 말로 설명한다 (참고 GIF). 그 뒤로는 탄 막대만 보고 판단
-      hold: () => (this.round === 1 && known ? this.say(`실탄 ${e.live}발. 공포탄 ${e.blank}발.`, 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
+      hold: () => (this.round === 1 && known ? this.say(LINES.shellCount(e.live, e.blank), 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
     });
     // 딜러가 총을 잡고 한 발씩 철컥철컥 장전
     st.gazeAt(st.gun.position);
     await st.look('sit', 600);
     await st.dealerGrabGun();
     await st.dealerMoveGun(['dealerReady'], 650, st.gripReady());
+    // (68차 사용자) 1라운드: 장전하면서 「순서는 나도 모르지.」
+    if (this.round === 1 && LINES.loading1) this.say(LINES.loading1, 1400);
     await this._dealerLoad(e.total);
     // (2026-11-13 사용자) 장전 뒤 펌프는 당기지 않는다 — 다 넣으면 총은 바로 테이블로 내려가고, 그와 동시에 내 시선도 내 차례 화면으로
     st.gazeAtPlayer();
@@ -798,11 +799,8 @@ export class Director {
       this.fallen = false;
       const cap = this.fallenCaption;
       this.fallenCaption = null;
-      if (e.hp > 0) {
-        await this._revive(e, cap);
-        this.stage.gazeAtPlayer();
-        await this.say(pickLine(LINES.playerRevive), 1300); // (67차) 깨어난 나에게 딜러가 한마디
-      } else await wait(2600);
+      if (e.hp > 0) await this._revive(e, cap);
+      else await wait(2600);
     } else if (e.side === 'player') {
       st.flash('#ff1a1a', 700, 0.7);
       this.sound.bad();
@@ -828,9 +826,6 @@ export class Director {
         await st.dealerReturn(1600, this.sound, { speed: 1.43 }); // (66차 30% 빠르게) (28차 사용자) 알약 실패 뒤에도 평소 복귀 그대로 (천장을 보며 고개가 돌던 것 삭제)
         this.dealerPillDown = false;
         st.gazeAtPlayer();
-        // (67차) 처음 맞고 돌아왔을 땐 표정이 바뀌며 한마디, 그 뒤로는 짧게
-        await this.say(pickLine(this.dealerHurt ? LINES.dealerReturn : LINES.dealerFirstReturn), 1300);
-        this.dealerHurt = true;
         if (away) await away();
         await this.goHome(500);
       }
@@ -877,8 +872,6 @@ export class Director {
       this.sound.drone();
       if (!st.dealerGone()) {
         await st.look('sit', 500);
-        st.gazeAtPlayer();
-        await this.say(pickLine(e.phase === 'victory' ? LINES.victory : LINES.roundWin), 1300); // (67차)
         await st.dealerVanish(st.dealerCuffed ? this.cuffMesh.dealer : null);
       }
       await wait(600);

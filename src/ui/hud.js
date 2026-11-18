@@ -42,16 +42,6 @@ const TEMPLATE = `
       <button class="mini" data-act="test-goto" data-where="hall">🚶 복도</button>
       <button class="mini" data-act="test-goto" data-where="room">🎲 게임 방</button>
     </div>
-    <div class="hall-tune" title="(임시) 복도 공간·불빛 맞추기 — 값을 정하면 없앤다">
-      <div class="hall-tune-h">🏢 복도 조정 (임시)</div>
-      <label>정면 벽 거리 <b data-ht-num="front"></b><input type="range" min="4" max="20" step="0.1" data-ht="front" /></label>
-      <label>오른쪽 벽 거리 <b data-ht-num="right"></b><input type="range" min="3" max="16" step="0.1" data-ht="right" /></label>
-      <label>화장실 오른쪽 벽 <b data-ht-num="bathR"></b><input type="range" min="0.9" max="3" step="0.05" data-ht="bathR" /></label>
-      <label>오른쪽 큰 공간 천장 높이 <b data-ht-num="ceil"></b><input type="range" min="3.8" max="7" step="0.05" data-ht="ceil" /></label>
-      <label>푸른 불빛 세기 <b data-ht-num="glow"></b><input type="range" min="0" max="3" step="0.05" data-ht="glow" /></label>
-      <label class="fc-check"><input type="checkbox" data-ht-bright /> 💡 복도 환하게 (구조물 확인)</label>
-      <button class="mini" data-act="ht-copy">📋 복도 값 복사</button>
-    </div>
 
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
@@ -269,35 +259,6 @@ export class Hud {
     this.modalButtons = {};
     root.addEventListener('click', (ev) => this._onClick(ev));
     this._wirePad();
-    this._wireHallTune();
-  }
-  /** (55차) 복도 조정 막대: 값은 handlers.hallTune(=HALL_TUNE) 에 바로 쓰고 onHallTune(key) 로 알린다 */
-  _wireHallTune() {
-    const T = this.h.hallTune;
-    const box = this.$('.hall-tune');
-    if (!T || !box) return;
-    const show = () => {
-      for (const r of box.querySelectorAll('[data-ht]')) {
-        r.value = T[r.dataset.ht];
-        box.querySelector(`[data-ht-num="${r.dataset.ht}"]`).textContent = Number(T[r.dataset.ht]).toFixed(2);
-      }
-      box.querySelector('[data-ht-bright]').checked = !!T.bright;
-    };
-    show();
-    box.addEventListener('input', (ev) => {
-      const r = ev.target.closest('[data-ht]');
-      if (r) {
-        T[r.dataset.ht] = Number(r.value);
-        show();
-        this.h.onHallTune?.(r.dataset.ht);
-      }
-      if (ev.target.matches('[data-ht-bright]')) {
-        T.bright = ev.target.checked;
-        this.h.onHallTune?.('bright');
-      }
-    });
-    box.addEventListener('keydown', (ev) => ev.stopPropagation());
-    this._hallTuneText = () => `복도 값: 정면 벽 ${T.front.toFixed(2)} / 오른쪽 벽 ${T.right.toFixed(2)} / 화장실 오른쪽 벽 ${T.bathR.toFixed(2)} / 천장 ${T.ceil.toFixed(2)} / 불빛 ${T.glow.toFixed(2)}`;
   }
   /** 휴대폰 화면(가로로 눕혀도 높이가 낮음 / 세로로 좁음)인가 — 패널을 접어 두고 하나씩만 펼친다 */
   get phone() {
@@ -462,13 +423,6 @@ export class Hud {
       case 'test-item':
         this.h.onTestItem?.(el.dataset.side, el.dataset.id);
         break;
-      case 'ht-copy': {
-        const txt = this._hallTuneText?.() || '';
-        navigator.clipboard?.writeText(txt).catch(() => {});
-        el.textContent = '📋 복사함';
-        setTimeout(() => (el.textContent = '📋 복도 값 복사'), 1200);
-        break;
-      }
       case 'test-goto':
         this.h.onTestGoto?.(el.dataset.where);
         break;

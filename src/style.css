@@ -1429,26 +1429,6 @@ button.test-btn {
   .modal.fog p { font-size: 13px; line-height: 1.55; }
 }
 
-/* (55차) 임시 복도 조정 */
-.hall-tune {
-  margin: 6px 0;
-  padding: 6px;
-  border: 1px dashed rgba(120, 160, 255, 0.4);
-  border-radius: 6px;
-  font-size: 12px;
-}
-.hall-tune-h {
-  font-weight: bold;
-  margin-bottom: 4px;
-}
-.hall-tune label {
-  display: block;
-  margin: 3px 0;
-}
-.hall-tune input[type='range'] {
-  width: 100%;
-}
-
 /* (58차) 불러오는 중: 검은 화면 오른쪽 아래 빙글빙글 */
 .loading-ind {
   position: fixed;
