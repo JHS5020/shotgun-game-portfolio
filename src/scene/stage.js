@@ -2689,12 +2689,14 @@ export class Stage {
     // 딜러 쪽 오른쪽 칸(초기화 때 딜러 맥주캔이 있는 칸) 위에서 아래로
     const can = slotPos('dealer', 4);
     const view = { pos: V(can.x + 0.05, T + 0.33, can.z + 0.02), look: mid.clone() };
-    await this.cameraTo(view, 650);
+    // (72차 사용자) 시점을 옮기자마자 바로 복구 시작 — 시선이 도착하기를 기다리지 않는다
     this.clearCutPiece();
     ud.setRestore(0);
-    await wait(300);
+    const cam = this.cameraTo(view, 650);
+    await wait(220);
     // 안개 속에서 서서히 — 처음엔 아주 느리게 군데군데, 점점 빨리 채워진다
     await animate(1900, (k) => ud.setRestore(k), (t) => t * t * (3 - 2 * t) * 0.85 + t * 0.15);
+    await cam;
     this.setCut(false);
     await wait(400);
   }

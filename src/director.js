@@ -3,7 +3,7 @@
 // 딜러는 큰 얼굴(시선)과 흰 장갑 두 개로만 움직인다.
 import * as THREE from 'three';
 import { animate, moveTo, wait, ease, SPEED } from './scene/anim.js';
-import { TABLE_Y, makeShell } from './scene/models.js';
+import { TABLE_Y, makeShell, makeItem } from './scene/models.js';
 import { slotPos, RIM_TOP, HALF_W, RIM_W, NEAR_Z, TZ } from './scene/table.js';
 import { CUFF_POINT, CUFF_VIEW, SAW_VIEW, GRIP_FIST, CUFF_IDLE_GAZE, BOW_GAZE } from './scene/stage.js';
 import { ITEMS } from './engine/items.js';
@@ -2164,6 +2164,28 @@ export class Director {
     await this._clink('dealer', 2);
     await wait(500);
     st.gazeAtPlayer();
+  }
+  /** (72차) 이어하기: 연출 없이 수갑이 채워진 마지막 모습 그대로 놓는다 */
+  placeCuffs(side) {
+    const st = this.stage;
+    const m = makeItem('cuffs');
+    const cu = m.userData;
+    cu.setFold?.(0);
+    cu.setOpen?.(0, 0);
+    cu.setOpen?.(1, 0);
+    if (side === 'dealer') {
+      m.position.copy(CUFF_POINT);
+      m.rotation.set(0, 0, 0);
+      m.scale.setScalar(1.7);
+      st.dealerCuffed = true;
+      st.glovesRest(0);
+    } else {
+      m.quaternion.setFromEuler(new THREE.Euler(0, 0, PCUFF_ANG));
+      m.scale.setScalar(1.5);
+      m.position.copy(this._cuffPos(st.playerCuffPoint(), PCUFF_ANG, 1.5));
+    }
+    this.cuffMesh[side] = m;
+    st.add(m);
   }
   /** 딜러가 나에게 (GIF 7, 2026-11-13): 수갑을 쥔 손이 테이블 위로 길게 뻗어 오는 동안 내 고개가 왼쪽 아래로 확 돌아가고,
    *  손은 테이블 내 쪽 왼편(내 왼손 자리)에 수갑을 탁 채워 놓고 곧바로 빠진다. 수갑은 테이블 위에 놓인 채 보인다 */

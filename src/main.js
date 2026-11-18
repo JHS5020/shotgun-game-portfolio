@@ -165,7 +165,9 @@ const SNAP_KEY = 'resumeSnap1';
 const SNAP_MS = 5 * 60 * 1000;
 function saveSnap() {
   try {
-    if (!game || game.phase !== 'playing') return localStorage.removeItem(SNAP_KEY);
+    // (72차) 라운드가 끝난 화면(roundOver)도 저장 — 돌아오면 다음 라운드(또는 그 라운드 다시)로 바로 이어 간다.
+    // 마지막 승리·게임 오버면 지운다 (진 판을 되살릴 수 없게)
+    if (!game || !['playing', 'roundOver'].includes(game.phase)) return localStorage.removeItem(SNAP_KEY);
     localStorage.setItem(SNAP_KEY, JSON.stringify({ t: Date.now(), test: testMode, game: game.snapshot() }));
   } catch {}
 }
@@ -203,6 +205,9 @@ async function resumeGame() {
   const left = (t) => game.shells.filter((x) => x.type === t).length;
   director.resetForTest(game, game.round < 3 ? { live: left('live'), blank: left('blank') } : { live: null });
   stage.syncSlots(game);
+  // (72차) 수갑·잘린 총열도 저장된 그대로 화면에
+  for (const side of ['player', 'dealer']) if (game.cuff[side]) director.placeCuffs(side);
+  if (game.sawActive) stage.setCut(true);
   const dealerTurn = game.turn === 'dealer' && !testMode;
   if (testMode) game.debugSetTurn('player');
   if (dealerTurn) director.home = 'sit';
@@ -214,6 +219,7 @@ async function resumeGame() {
   await stage.precompile();
   await Promise.all([stage.fade(0, 500), stage.dealerAppear(700)]);
   updateDev();
+  if (game.phase === 'roundOver') return continueRound(); // (72차) 라운드가 끝난 화면에서 나갔으면 다음으로 바로
   if (dealerTurn) return runDealer(); // 딜러 차례 시작점에서 이어 간다
   mode = 'idle';
 }
@@ -228,6 +234,9 @@ function updateDev() {
 async function playBatch(events) {
   mode = 'busy';
   const ep = getEpoch();
+  // (72차 사용자) 이어하기는 갑작스러운 초기화를 막는 용도일 뿐 — 질 것 같을 때 껐다 켜서 되돌리지 못하게,
+  // 행동의 결과가 정해진 그 순간(연출이 시작되기 전) 바로 저장한다. 판이 끝났으면(게임 오버) 저장이 지워진다
+  saveSnap();
   for (const e of events) {
     await director.play(e, game);
     if (getEpoch() !== ep) return; // 테스트 [초기화]로 멈췄다
