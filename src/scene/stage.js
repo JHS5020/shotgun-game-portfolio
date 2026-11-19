@@ -10,7 +10,7 @@ import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeCha
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { AutoBaker } from './bake.js';
+import { AutoBaker, bakeFrame } from './bake.js';
 import { withGrit } from './grit.js';
 import { buildHall } from './hall.js';
 import { TUNE } from '../tune.js';
@@ -586,9 +586,12 @@ export class Stage {
     return saved;
   }
   _render() {
-    // (76차 최적화) 합친 부품 확인 — 바뀐 부품이 있으면 이번 프레임부터 원래 부품으로 그린다
-    if (this.bakers) for (const b of this.bakers) b.update();
     const tuned = this._tuneApply();
+    // (76차 최적화) 합친 부품 확인 — 바뀐 부품이 있으면 이번 프레임부터 원래 부품으로 그린다 (조정 값을 더한 뒤에 확인)
+    if (this.bakers) {
+      bakeFrame();
+      for (const b of this.bakers) b.update();
+    }
     this._renderNow();
     if (tuned) for (let i = tuned.length - 1; i >= 0; i--) {
       tuned[i][0].position.copy(tuned[i][1]);
