@@ -676,3 +676,27 @@ describe('74차 규칙', () => {
     }
   });
 });
+
+describe('80차 규칙', () => {
+  const setup = (types) => {
+    const g = new Game({ seed: 1 });
+    g.shells = types.map((t, i) => ({ id: 900 + i, type: t, original: t, flipped: false }));
+    g.tally = { live: types.filter((t) => t === 'live').length, blank: types.filter((t) => t === 'blank').length };
+    g.debugSetItems('dealer', ['cuffs']);
+    g.debugSetItems('player', []);
+    g.turn = 'dealer';
+    g.hp.player = 3;
+    g.hp.dealer = 3;
+    g.knowledge.dealer.set(900, types[0]); // 돋보기로 지금 탄을 봄
+    return g;
+  };
+  it('실1·공1 남고 지금 탄을 알면 수갑을 쓰지 않는다 (공포탄이면 자기를, 실탄이면 상대를)', () => {
+    expect(decideDealerAction(setup(['blank', 'live']))).toEqual({ kind: 'shoot', target: 'self' });
+    expect(decideDealerAction(setup(['live', 'blank']))).toEqual({ kind: 'shoot', target: 'opponent' });
+  });
+  it('실탄 뒤에 탄이 더 남으면(실·실·공) 수갑은 여전히 쓸 수 있다', () => {
+    const g = setup(['live', 'live', 'blank']);
+    g.knowledge.dealer.set(901, 'live');
+    expect(decideDealerAction(g, () => 0.9)).toEqual({ kind: 'item', index: 0 });
+  });
+});

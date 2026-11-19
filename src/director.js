@@ -90,6 +90,7 @@ export class Director {
     this.maxHp = game.maxHp ?? this.maxHp;
     this.hp = { ...game.hp };
     this.tally = reload && reload.live != null ? { live: reload.live, blank: reload.blank } : null;
+    this.shellsLeft = reload?.total ?? game.getPublicShellCount();
     this.active = null;
     this.skipNext.clear();
     this.cuffMesh = { player: null, dealer: null };
@@ -119,7 +120,8 @@ export class Director {
       maxHp: this.maxHp,
       hp: { ...this.hp },
       tally: this.countShown ? this.tally : null,
-      total: game && this.countShown ? game.getPublicShellCount() : null, // (74차) 탄 막대로 보여 준 뒤에만
+      // (80차 사용자) 3라운드: 엔진은 쏘자마자 다음 장전까지 끝내 있어서, 예전엔 탄 막대 공개 전에 새 개수가 미리 보였다 → 연출이 센 개수
+      total: this.countShown ? this.shellsLeft ?? null : null,
       hints: game ? game.knownShells('player') : [],
     };
   }
@@ -231,6 +233,7 @@ export class Director {
     const talk = this.round === 1 && known && !this.r1Talked;
     if (talk) this.r1Talked = true;
     this.tally = known ? { live: e.live, blank: e.blank } : null;
+    this.shellsLeft = e.total;
     this.countShown = false; // (74차 사용자) 왼쪽 위 남은 탄은 탄 막대로 공개한 뒤부터
     // (79차) 장전 전에 남은 꽂힌 돋보기·잘린 조각도 순식간에 없애지 않고 작아지며 사라짐 (탄피는 아래 탄 확인 때 흐려지며)
     if (st.stuck.length || st.cutPiece) {
@@ -634,7 +637,7 @@ export class Director {
     }
 
     const countOut = () => {
-      if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 };
+      if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 }; this.shellsLeft = Math.max(0, (this.shellsLeft ?? 0) - 1);
     };
     const restoreCut = async () => {
       if (!e.sawed) return;
@@ -644,6 +647,8 @@ export class Director {
 
     // 쾅 / 찰칵 — 방아쇠를 당기는 순간 떨림이 멈춘다
     st.nerve = 0;
+    // (80차 사용자) 총을 쏘고 1초쯤 뒤 테이블의 잘린 조각이 (복구의 거꾸로) 군데군데 비어 가며 사라진다
+    if (e.sawed) setTimeout(() => st.dissolveCutPiece(700), 1000);
     const hitMe = live && e.target === 'player';
     const dealerSelfHit = live && e.shooter === 'dealer' && atSelf;
     if (live) {
@@ -2754,7 +2759,7 @@ export class Director {
       await this._hold('eject');
       // 펌프를 끝까지 당기면 탄이 튀어나간다 — 무슨 탄인지는 글로 알려 주지 않는다 (튀어나간 탄 색을 보고 안다)
       await st.pump({ eject: e.shell });
-      if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 };
+      if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 }; this.shellsLeft = Math.max(0, (this.shellsLeft ?? 0) - 1);
       await wait(420);
       await this._gunToTable(600);
       st.follow(null);
@@ -2850,7 +2855,7 @@ export class Director {
       const gp = pumpAt.clone();
       const gl = d.gloves[pk];
       await st.pump({ eject: e.shell, by: 'dealer', onMove: (dz) => gl.position.copy(gp).addScaledVector(zdir, dz * st.gun.scale.z) });
-      if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 };
+      if (this.tally) this.tally = { ...this.tally, [e.original]: this.tally[e.original] - 1 }; this.shellsLeft = Math.max(0, (this.shellsLeft ?? 0) - 1);
       st.handPose[pk] = null;
       await st.glovesRest(450);
       st.gazeAtPlayer();
@@ -2973,12 +2978,29 @@ export class Director {
       const KN = GRIP_FIST.clone().add(V(0, 0, 0.032)); // 장갑 원점 → 주먹 앞면(손가락 마디)
       const H = m.localToWorld(V(0.012, 0.0125, 0)).add(V(-sx * 0.003, 0, 0)); // 맞는 곳: 주먹 위로 나온 면의 가운데
       const Rw = H.clone().add(V(-sx * 0.48, 0.105, -0.085)); // (36차 사용자) 더 멀리 당긴다 // 다 당긴 곳: (딜러 기준) 오른쪽·조금 위
-      const Rb = H.clone().add(V(-sx * 0.07, 0.03, 0.0)); // 맞고 튕겨 나온 곳
-      // 치는 길: 몸통을 축으로 살짝 돌아 들어온다 (가운데가 내 쪽으로 조금 볼록)
-      const Cm = Rw.clone().lerp(H, 0.55).add(V(0, 0.012, 0.055));
-      const path = (u) => {
-        const a1 = Rw.clone().lerp(Cm, u);
-        const b1 = Cm.clone().lerp(H, u);
+      // (80차 사용자: 주먹 궤적이 너무 일정함) 네 번마다 당기는 곳·휘는 길·맞는 곳·속도가 제각각 — 사람이 막 내려치듯
+      const rr = (a) => (Math.random() * 2 - 1) * a;
+      const hits = [0, 1, 2, 3].map((i) => {
+        const Hi = H.clone().add(V(rr(0.005), rr(0.006), rr(0.003)));
+        const Rwi = Rw.clone().add(V(-sx * rr(0.07), rr(0.06) + (i === 3 ? 0.05 : 0), rr(0.045)));
+        // 치는 길: 몸통을 축으로 돌아 들어온다 (가운데가 내 쪽으로 볼록 — 볼록한 정도·방향이 매번 다름)
+        const Cmi = Rwi.clone().lerp(Hi, 0.45 + rr(0.15)).add(V(rr(0.035), 0.012 + rr(0.035), 0.055 + rr(0.035)));
+        return {
+          H: Hi,
+          Rw: Rwi,
+          Cm: Cmi,
+          ms: Math.round((i === 3 ? 74 : 62) + rr(14)), // 박는 데 걸리는 시간
+          pw: 1.8 + Math.random() * 0.9, // 가속하는 모양 (클수록 끝에서 확 빨라짐)
+          back: Math.round(245 + rr(55)), // 튕겨 나와 다시 당기는 시간
+          stay: Math.round(26 + rr(14)), // 박힌 채 머무는 시간
+          rb: V(-sx * (0.05 + Math.random() * 0.05), 0.015 + Math.random() * 0.035, rr(0.02)), // 튕겨 나오는 방향
+          twist: rr(0.18), // 주먹 각도도 조금씩
+        };
+      });
+      let cur = hits[0];
+      const path = (u, hh = cur) => {
+        const a1 = hh.Rw.clone().lerp(hh.Cm, u);
+        const b1 = hh.Cm.clone().lerp(hh.H, u);
         return a1.lerp(b1, u);
       };
       // 주먹: 마디가 기계 면으로, 손등은 거의 내 쪽 (세로 주먹 — 엄지가 위). 완전히 90도는 아님
@@ -3007,7 +3029,7 @@ export class Director {
       const yaw0 = st.headYaw;
       // 1) 몸을 비틀며 주먹을 오른쪽 위로 당긴다
       await Promise.all([
-        moveTo(f, { pos: glovePos(Rw, qWind), quat: qWind }, 420, ease.inOut),
+        moveTo(f, { pos: glovePos(hits[0].Rw, qWind), quat: qWind }, 420, ease.inOut),
         animate(420, (kk) => (st.headYaw = yaw0 + (YAW - yaw0) * kk), ease.inOut),
       ]);
       const h0 = m.position.clone();
@@ -3027,28 +3049,32 @@ export class Director {
       };
       for (let i = 0; i < 4; i++) {
         const last = i === 3;
+        cur = hits[i];
+        const qP = qPunch.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), cur.twist));
         // 2) 가속하며 박는다 — 몸(고개)도 같이 돌아 들어온다
-        await animate([58, 66, 52, 62][i], (kk) => { // (36차 사용자) 더 빠르게 — 네 번이 거의 같아 보이지만 조금씩 다르다
-          const u = Math.pow(kk, 2.2);
-          f.quaternion.copy(qWind).slerp(qPunch, Math.min(1, kk * 1.3));
+        await animate(cur.ms, (kk) => {
+          const u = Math.pow(kk, cur.pw);
+          f.quaternion.copy(qWind).slerp(qP, Math.min(1, kk * 1.3));
           f.position.copy(glovePos(path(u), f.quaternion));
           st.headYaw = YAW * (1 - u * 1.25);
         }, ease.linear);
-        s.thud();
-        if (last) s.thud();
+        s.crunch(i, last); // (80차 사용자) "뚱" 대신 기계가 부서지는 소리
         crumple((i + 1) / 4);
         const sh = shove(i);
-        await wait(last ? 70 : 24); // 3) 박힌 채 아주 잠깐
+        await wait(last ? 70 : cur.stay); // 3) 박힌 채 아주 잠깐
         if (last) {
           await sh;
           break;
         }
-        // 4) 튕겨 나왔다가 다시 오른쪽 위로 당김 (멈추지 않고 이어서, 고개도 다시 돌아감)
-        await animate([250, 228, 262][i], (kk) => {
+        // 4) 튕겨 나왔다가 다음 번 당기는 곳으로 (멈추지 않고 이어서, 고개도 다시 돌아감) — 다음 주먹의 길로 넘어간다
+        const nx = hits[i + 1];
+        const rbI = cur.H.clone().add(cur.rb);
+        const curH = cur.H;
+        await animate(cur.back, (kk) => {
           const b = Math.min(1, kk / 0.3);
-          const fp = kk < 0.3 ? H.clone().lerp(Rb, ease.out(b)) : Rb.clone().lerp(path(0), ease.inOut((kk - 0.3) / 0.7));
-          if (kk >= 0.3) fp.z += Math.sin(((kk - 0.3) / 0.7) * Math.PI) * 0.03;
-          f.quaternion.copy(qPunch).slerp(qWind, ease.inOut(kk));
+          const fp = kk < 0.3 ? curH.clone().lerp(rbI, ease.out(b)) : rbI.clone().lerp(path(0, nx), ease.inOut((kk - 0.3) / 0.7));
+          if (kk >= 0.3) fp.z += Math.sin(((kk - 0.3) / 0.7) * Math.PI) * (0.015 + Math.abs(nx.twist) * 0.12);
+          f.quaternion.copy(qP).slerp(qWind, ease.inOut(kk));
           f.position.copy(glovePos(fp, f.quaternion));
           st.headYaw = YAW * (-0.25 + 1.25 * ease.inOut(kk));
         }, ease.linear);

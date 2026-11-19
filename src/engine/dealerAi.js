@@ -25,6 +25,42 @@ export function liveProbability(game) {
   return game.shells[0].flipped ? 1 - pOriginalLive : pOriginalLive;
 }
 
+/**
+ * (80차) 딜러가 남은 탄 전부의 종류(지금 쏘면 나갈 종류)를 아는가 — 알면 ['blank','live',…] (맨 앞 = 지금 탄), 모르면 null.
+ * 아는 것: 돋보기·대포폰으로 본 탄 + 1·2라운드의 공개 개수로 셈 (남은 모르는 탄이 모두 같은 종류일 때)
+ */
+export function knownSequence(game) {
+  const n = game.shells.length;
+  if (!n) return null;
+  const seq = new Array(n).fill(null);
+  for (const { position, type } of game.knownShells(ME)) seq[position] = type;
+  if (seq.every(Boolean)) return seq;
+  if (!game.config.revealCounts) return null;
+  let live = game.tally.live;
+  let blank = game.tally.blank;
+  seq.forEach((t, i) => {
+    if (!t) return;
+    // 원래 종류로 센다 (지금 탄이 인버터로 뒤집혔으면 거꾸로)
+    const orig = i === 0 && game.shells[0].flipped ? (t === 'live' ? 'blank' : 'live') : t;
+    if (orig === 'live') live -= 1;
+    else blank -= 1;
+  });
+  if (live > 0 && blank > 0) return null;
+  const fill = live > 0 ? 'live' : 'blank';
+  return seq.map((t, i) => t ?? (i === 0 && game.shells[0].flipped ? (fill === 'live' ? 'blank' : 'live') : fill));
+}
+/**
+ * (80차 사용자) 수갑이 쓸모없는가: 남은 탄을 다 알고, 실탄이 없거나 마지막 한 발뿐이면
+ * 공포탄은 자기를 쏴서 차례를 지키고 마지막 실탄은 상대에게 쏘면 이 장전이 끝난다 → 상대를 묶어 둘 필요가 없다.
+ * (예: 실1·공1 남고 돋보기로 지금 탄을 봄 — 공포탄이면 자기 쏘고 다음 실탄을 상대에게, 실탄이면 바로 상대에게)
+ */
+function cuffsPointless(game) {
+  const seq = knownSequence(game);
+  if (!seq) return false;
+  // 공포탄은 자기를 쏴서 차례를 지키고, 첫 실탄을 상대에게 쏘면 차례가 넘어간다 — 그 뒤에 실탄이 또 없으면 묶어 둘 이유가 없다
+  return seq.filter((t) => t === 'live').length <= 1;
+}
+
 // ───────── 쏘기 판단: 기댓값 계산 + 확률적 과감함 ─────────
 // 남은 탄 구성(공개된 개수)으로 "내가 자신/상대를 쐈을 때" 남은 판의 결과를 끝까지 계산해서
 // 두 행동의 가치를 비교한다. 정답을 모를 때는 더 나은 쪽만 고르지 않고, 차이가 작을수록
@@ -163,7 +199,7 @@ export function decideDealerAction(game, rng = Math.random) {
   // (74차 사용자) 총열을 잘랐으면 무조건 상대를 쏜다 (자르고 자기를 쏘는 일은 없다) — 수갑만 먼저 걸 수 있음
   if (game.sawActive && p > 0) {
     const c = items.indexOf('cuffs');
-    if (c >= 0 && n >= 2 && game.canUseItem(ME, c).ok) return { kind: 'item', index: c };
+    if (c >= 0 && n >= 2 && !cuffsPointless(game) && game.canUseItem(ME, c).ok) return { kind: 'item', index: c };
     return { kind: 'shoot', target: 'opponent' };
   }
   const crisis = game.isCrisis(ME);
@@ -204,7 +240,7 @@ export function decideDealerAction(game, rng = Math.random) {
     () => (p > 0.3 && p < 0.7 && atLeast2 ? tryItem('beer') : null),
     // (60차 사용자) 탄 개수가 그대로면(지난번 대포폰 뒤로 아무도 쏘거나 빼지 않았으면) 대포폰을 또 쓰지 않는다 — 같은 정보뿐
     () => (n >= 3 && !(game.phoneMemo?.dealer && game.phoneMemo.dealer.count === game.shells.length) && rng() < 0.3 ? tryItem('phone') : null),
-    () => (p >= 0.5 && atLeast2 ? tryItem('cuffs') : null),
+    () => (p >= 0.5 && atLeast2 && !cuffsPointless(game) ? tryItem('cuffs') : null),
     // (74차 사용자) 톱: 실탄이 거의 확실할 때만이 아니라 도박으로도 — 실탄일 확률이 0.4 이상이면 확률이 높을수록 자주.
     // 상대 목숨이 1이면 어차피 한 발에 끝나니 쓰지 않는다. 자른 뒤에는 위에서 무조건 상대를 쏜다
     () => (game.hp.player >= 2 && (p >= 0.67 || (p >= 0.4 && rng() < (p - 0.25) * 1.3)) ? tryItem('saw') : null),

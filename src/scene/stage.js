@@ -969,7 +969,7 @@ export class Stage {
   }
   /** 자동 품질: 2.5초씩 평균 프레임을 재서 40 아래면 한 단계 낮춘다 (올리지는 않는다 — 오르락내리락 방지) */
   _watchFps(now) {
-    if (this.gfxMode !== 'auto' || this.quality >= 2) return;
+    if (this.gfxMode !== 'auto' || this.quality >= 1) return; // (80차 사용자) 자동은 높음 → 보통까지만. 낮음은 직접 골라야
     const f = (this._fps ??= { last: now, t: 0, n: 0, skip: 4000 });
     const d = now - f.last;
     f.last = now;
@@ -2848,6 +2848,13 @@ export class Stage {
     if (this.cutPiece) this.remove(this.cutPiece);
     this.cutPiece = null;
   }
+  /** (80차 사용자) 잘린 조각이 뚝 사라지지 않고, 총열 복구의 거꾸로 — 잡음 무늬로 군데군데 비어 가며 사라진다 */
+  dissolveCutPiece(ms = 700) {
+    const p = this.cutPiece;
+    if (!p) return Promise.resolve();
+    this.cutPiece = null;
+    return this._dissolveAway(p, ms);
+  }
   /** 잘린 총열 복구: 상대(딜러) 맥주캔 칸 쪽 위에서 총열을 내려다보면, 투명도 0 이던 총열이 제자리에 스르륵 다시 생긴다 */
   async restoreBarrel() {
     const g = this.gun;
@@ -2860,7 +2867,7 @@ export class Stage {
     const can = slotPos('dealer', 4);
     const view = { pos: V(can.x + 0.05, T + 0.33, can.z + 0.02), look: mid.clone() };
     // (72차 사용자) 시점을 옮기자마자 바로 복구 시작 — 시선이 도착하기를 기다리지 않는다
-    this.clearCutPiece();
+    this.dissolveCutPiece(); // 아직 남아 있으면 거꾸로 사라지게
     ud.setRestore(0);
     const cam = this.cameraTo(view, 650);
     await wait(220);
@@ -4336,7 +4343,7 @@ export class Stage {
     const Z1 = 0.36;
     u.setReach(Z0, Y0);
     await this.cameraTo({ pos: V(0, 1.36, 1.1), look: V(0, 0.9, -0.2) }, 700, ease.inOut);
-    const MS = 3200;
+    const MS = 4800; // (80차 사용자) 50% 더 느리게 3.2 → 4.8초
     sound?.servo?.(MS / 1000 + 0.2);
     await animate(
       MS,

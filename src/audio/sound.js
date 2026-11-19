@@ -121,6 +121,13 @@ export class Sound {
     this.sfx = ctx.createGain();
     this.sfx.connect(this.master);
 
+    // (80차 사용자) 총소리가 방에 울리게: 좁은 콘크리트 지하실 울림(합성 임펄스) — 총소리만 이쪽으로도 보낸다
+    this.room = ctx.createConvolver();
+    this.room.buffer = this._roomImpulse(ctx);
+    this.roomWet = ctx.createGain();
+    this.roomWet.gain.value = 0.55;
+    this.room.connect(this.roomWet).connect(this.sfx);
+
     // BGM: 곡 → (곡 크기 맞춤·바꿀 때 페이드) → 벽(lowpass) → 분위기 크기 → 음소거 버튼 → master
     this.clubIn = ctx.createGain();
     this.clubFilter = ctx.createBiquadFilter();
@@ -418,13 +425,52 @@ export class Sound {
     src.stop(t + end + 0.05);
     return true;
   }
+  /**
+   * (80차) 지하실 울림 임펄스: 가까운 벽·천장·바닥에서 오는 또렷한 초기 반사 몇 개 + 1.7초쯤 이어지는 잔향.
+   * 잔향은 시간이 갈수록 높은 소리가 먼저 사라져(콘크리트·천에 먹힘) 어둡게 웅— 하고 남는다. 좌우는 조금씩 다르게.
+   */
+  _roomImpulse(ctx) {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * 1.9);
+    const buf = ctx.createBuffer(2, len, sr);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
+    const early = [
+      [0.011, 0.55], [0.019, 0.42], [0.027, 0.36], [0.034, 0.3], [0.046, 0.24], [0.058, 0.2], [0.071, 0.16], [0.089, 0.12],
+    ];
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        // 뒤로 갈수록 거르는 정도가 커지는 한 단 lowpass (높은 소리가 먼저 사라짐)
+        const a = 0.18 + 0.78 * Math.min(1, t / 1.2);
+        lp = lp * a + rnd() * (1 - a);
+        const env = Math.exp(-t * 3.6) * Math.min(1, t / 0.012);
+        d[i] = lp * env * 1.6;
+      }
+      for (const [tt, g] of early) {
+        const i = Math.floor((tt + (ch ? 0.0023 : 0)) * sr);
+        for (let k = 0; k < 40; k++) d[i + k] += g * (ch ? -1 : 1) * Math.exp(-k / 9) * (k % 2 ? -0.6 : 1);
+      }
+    }
+    return buf;
+  }
+  /** 총소리 → 바로 + 방 울림 둘 다 */
+  _shotOut() {
+    const g = this.ctx.createGain();
+    g.connect(this.sfx);
+    g.connect(this.room);
+    setTimeout(() => g.disconnect(), 4000);
+    return g;
+  }
   /** 총소리 방식 — 효과음 고르기 패널의 '총소리' 번호 (0 = 뭉개고 음 떨어뜨림) */
   _shotOpts() {
     return SHOT_STYLES[0];
   }
   shot() {
     // (60차 사용자) 총소리는 하나만 — 내가 맞을 때 들리던 그 소리(합성 묵직한 산탄총)를 모든 발사에
-    if (this.ctx) return this._play((t) => synthShot(this, t, 'heavy'));
+    if (this.ctx) return this._play((t) => synthShot(this, t, 'heavy', this._shotOut()));
     if (this._shotFile(this._shotOpts())) return;
     this._play((t) => {
       this._noiseAt(t, { type: 'highpass', freq: 1800, gain: 0.9, attack: 0.001, decay: 0.09 });
@@ -505,6 +551,40 @@ export class Sound {
       this._noiseAt(t, { type: 'highpass', freq: 6500, gain: 0.3, attack: 0.001, decay: 0.09 });
       this._noiseAt(t + 0.02, { type: 'bandpass', freq: 9000, q: 3, gain: 0.12, attack: 0.001, decay: 0.16 });
       for (const [f, d] of [[7200, 0.12], [9400, 0.16], [11800, 0.1]]) this._toneAt(t + Math.random() * 0.02, { freq: f, gain: 0.03, attack: 0.001, decay: d });
+    });
+  }
+  /**
+   * (80차 사용자: 딜러가 인버터를 칠 때 "뚱뚱" 말고 부서지는 소리) 얇은 쇠판이 찌그러지고 회로판·플라스틱이 깨지는 소리.
+   * 높고 날카로운 금 가는 소리 + 찌그러지는 쇠의 짧은 비음(서로 안 맞는 높이 여러 개) + 잘게 부서진 조각이 뒤따라 달그락. 낮은 "뚱"은 거의 없음.
+   * i = 몇 번째(갈수록 더 부서짐), last = 마지막 한 방(제일 크게, 조각이 더 많이 흩어짐)
+   */
+  crunch(i = 0, last = false) {
+    this._play((t) => {
+      const k = 0.75 + i * 0.12 + (last ? 0.25 : 0);
+      const r = () => 0.85 + Math.random() * 0.3;
+      // 맞는 순간: 손이 쇠판에 부딪는 짧고 단단한 "탁"(살짝만 낮게)
+      this._noiseAt(t, { type: 'bandpass', freq: 900 * r(), q: 1.2, gain: 0.55 * k, attack: 0.001, decay: 0.035 });
+      this._toneAt(t, { freq: 180 * r(), freqEnd: 90, gain: 0.12 * k, attack: 0.001, decay: 0.05 });
+      // 금 가는/깨지는 소리: 아주 짧은 높은 잡음 터짐 여러 개가 다닥다닥
+      const cracks = 3 + i + (last ? 3 : 0);
+      for (let c = 0; c < cracks; c++) {
+        const d = c * (0.006 + Math.random() * 0.012);
+        this._noiseAt(t + d, { type: 'highpass', freq: 2600 + Math.random() * 3000, gain: (0.5 - c * 0.04) * k, attack: 0.0005, decay: 0.012 + Math.random() * 0.02 });
+      }
+      // 찌그러지는 얇은 쇠: 서로 안 맞는 높이의 짧은 쇳소리가 꺾이며 내려감
+      for (const f of [1270, 1930, 2710, 3480]) {
+        const ff = f * r();
+        this._toneAt(t + 0.002, { type: 'triangle', freq: ff, freqEnd: ff * 0.82, gain: 0.05 * k, attack: 0.001, decay: 0.05 + Math.random() * 0.05 });
+      }
+      this._noiseAt(t + 0.004, { type: 'bandpass', freq: 3200, q: 3, gain: 0.25 * k, attack: 0.002, decay: 0.09 });
+      // 부서진 조각: 조금 뒤 작은 것들이 달그락 (뒤로 갈수록 많이)
+      const bits = 1 + i + (last ? 5 : 0);
+      for (let b = 0; b < bits; b++) {
+        const d = 0.05 + Math.random() * (last ? 0.32 : 0.14);
+        const ff = 2400 + Math.random() * 3500;
+        this._noiseAt(t + d, { type: 'bandpass', freq: ff, q: 4, gain: 0.16 + Math.random() * 0.12, attack: 0.0005, decay: 0.015 + Math.random() * 0.02 });
+        this._toneAt(t + d, { type: 'square', freq: ff * 0.5, gain: 0.015, attack: 0.0005, decay: 0.012 });
+      }
     });
   }
   thud() {
