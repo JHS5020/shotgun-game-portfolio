@@ -502,8 +502,8 @@ function makeCuffs() {
   // 고리 하나 = 두 겹 뺨판(얇은 고리 두 장을 리벳으로 이음) + 그 사이로 드나드는 톱니 팔 + 열쇠 구멍 달린 잠금 몸통 + 사슬 고리 눈.
   // 고리의 축은 z, 펴지면 두 고리는 x 방향으로 ±0.047. setOpen(i, k): i 번째 팔을 k(0 닫힘 ~ 1 열림)만큼 연다. setFold(k): 1 접힘 ~ 0 펴짐
   const g = new THREE.Group();
-  const steel = M(0xa9a9b0, { metalness: 0.95, roughness: 0.27 }, 'metal');
-  const dark = M(0x55555c, { metalness: 0.9, roughness: 0.4 }, 'metal');
+  const steel = M(0xa9a9b0, { metalness: 0.95, roughness: 0.27 }, 'steel'); // (78차) 닳은 쇠 질감
+  const dark = M(0x55555c, { metalness: 0.9, roughness: 0.4 }, 'steel');
   const black = M(0x0c0c0d, { roughness: 0.7 });
   const R = 0.0165;
   const D = THREE.MathUtils.degToRad;
@@ -659,8 +659,8 @@ function makeSaw() {
   const g = new THREE.Group();
   const red = M(0xc42c1c, { roughness: 0.48 }, 'paint');
   const black = M(0x151517, { roughness: 0.8 }, 'rubber');
-  const steel = M(0xc6c9cf, { metalness: 0.9, roughness: 0.26 }, 'metal');
-  const dark = M(0x2a2a2c, { metalness: 0.6, roughness: 0.4 }, 'metal');
+  const steel = M(0xc6c9cf, { metalness: 0.9, roughness: 0.26 }, 'steel'); // (78차) 닳은 쇠 질감
+  const dark = M(0x2a2a2c, { metalness: 0.6, roughness: 0.4 }, 'steel');
   // 손잡이 (경첩에서 -x 로, 위로 볼록하게 휘며 내려가 끝이 아래로 말린 갈고리)
   const HL = 0.17; // 손잡이 길이
   const hs = new THREE.Shape();

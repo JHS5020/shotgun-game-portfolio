@@ -62,6 +62,7 @@ function make(kind) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = SIZE;
   const c = cv.getContext('2d');
+  if (kind === 'steel') return makeSteel();
   const R = rng({ metal: 11, wood: 23, cloth: 37, skin: 41, paint: 53, wall: 67, rubber: 79 }[kind] ?? 5);
   c.fillStyle = '#e4e4e4';
   c.fillRect(0, 0, SIZE, SIZE);
@@ -134,7 +135,137 @@ function make(kind) {
   return { map, bump };
 }
 
-/** kind: metal | wood | cloth | skin | rubber | wall | paint */
+/**
+ * (78차) 닳은 쇠(수갑·톱): 한 방향으로 난 가는 연마 결 + 손이 많이 닿는 곳의 반들반들 닳은 줄 + 손때·지문 얼룩 + 녹 슨 작은 점 + 깊게 팬 긁힘.
+ * 색(map) 말고 거칠기(roughnessMap)도 같이 — 닳은 곳은 반짝이고 손때 낀 곳은 탁하게 빛을 받는다.
+ */
+function makeSteel() {
+  const R = rng(97);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = SIZE;
+  const c = cv.getContext('2d');
+  const rv = document.createElement('canvas'); // 거칠기: 밝을수록 거침
+  rv.width = rv.height = SIZE;
+  const r = rv.getContext('2d');
+  c.fillStyle = '#e2e2e2';
+  c.fillRect(0, 0, SIZE, SIZE);
+  r.fillStyle = '#b4b4b4';
+  r.fillRect(0, 0, SIZE, SIZE);
+  // 연마 결: 가로로 가는 줄이 촘촘히 (밝고 어두운 줄이 섞임)
+  for (let y = 0; y < SIZE; y++) {
+    const v = R();
+    c.fillStyle = v < 0.5 ? `rgba(0,0,0,${0.03 + R() * 0.07})` : `rgba(255,255,255,${0.03 + R() * 0.06})`;
+    c.fillRect(0, y, SIZE, 1);
+    r.fillStyle = `rgba(${v < 0.5 ? '255,255,255' : '0,0,0'},${0.04 + R() * 0.08})`;
+    r.fillRect(0, y, SIZE, 1);
+  }
+  // 반들반들 닳은 줄 (손이 쓸고 지나간 자리): 밝고 매끈
+  for (let i = 0; i < 7; i++) {
+    const y = R() * SIZE;
+    const h = 3 + R() * 9;
+    for (const dy of [-SIZE, 0, SIZE]) {
+      const g = c.createLinearGradient(0, y + dy - h, 0, y + dy + h);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.5, `rgba(255,255,255,${0.12 + R() * 0.12})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g;
+      c.fillRect(0, y + dy - h, SIZE, h * 2);
+      const gr = r.createLinearGradient(0, y + dy - h, 0, y + dy + h);
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(0.5, 'rgba(0,0,0,0.45)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      r.fillStyle = gr;
+      r.fillRect(0, y + dy - h, SIZE, h * 2);
+    }
+  }
+  // 손때·지문 얼룩: 어둡고 탁함
+  for (let i = 0; i < 16; i++) {
+    const x = R() * SIZE;
+    const y = R() * SIZE;
+    const rad = 4 + R() * 14;
+    for (const dx of [-SIZE, 0, SIZE])
+      for (const dy of [-SIZE, 0, SIZE]) {
+        const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+        g.addColorStop(0, `rgba(40,34,28,${0.18 + R() * 0.2})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = g;
+        c.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+        const gr = r.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+        gr.addColorStop(0, 'rgba(255,255,255,0.5)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        r.fillStyle = gr;
+        r.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+      }
+  }
+  // 지문 같은 잔 동심 줄 몇 개
+  c.lineWidth = 1;
+  for (let i = 0; i < 4; i++) {
+    const x = R() * SIZE;
+    const y = R() * SIZE;
+    for (let k = 2; k < 8; k += 1.6) {
+      c.strokeStyle = 'rgba(30,26,22,0.12)';
+      c.beginPath();
+      c.ellipse(x, y, k * 1.3, k, R() * 3, 0, Math.PI * 2);
+      c.stroke();
+    }
+  }
+  // 녹 슨 작은 점 (갈색, 거침)
+  for (let i = 0; i < 70; i++) {
+    const x = R() * SIZE;
+    const y = R() * SIZE;
+    const s = 0.6 + R() * 1.8;
+    c.fillStyle = `rgba(${90 + R() * 40},${48 + R() * 20},${24},${0.35 + R() * 0.4})`;
+    c.beginPath();
+    c.arc(x, y, s, 0, Math.PI * 2);
+    c.fill();
+    r.fillStyle = 'rgba(255,255,255,0.8)';
+    r.beginPath();
+    r.arc(x, y, s, 0, Math.PI * 2);
+    r.fill();
+  }
+  // 깊게 팬 긁힘: 밝은 줄(쇠 속살) + 옆 그늘
+  for (let i = 0; i < 26; i++) {
+    const x = R() * SIZE;
+    const y = R() * SIZE;
+    const a = (R() - 0.5) * 1.2;
+    const l = 8 + R() * 26;
+    const ex = x + Math.cos(a) * l;
+    const ey = y + Math.sin(a) * l;
+    c.strokeStyle = 'rgba(0,0,0,0.3)';
+    c.beginPath();
+    c.moveTo(x, y + 1);
+    c.lineTo(ex, ey + 1);
+    c.stroke();
+    c.strokeStyle = `rgba(255,255,255,${0.35 + R() * 0.3})`;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(ex, ey);
+    c.stroke();
+    r.strokeStyle = 'rgba(0,0,0,0.6)';
+    r.beginPath();
+    r.moveTo(x, y);
+    r.lineTo(ex, ey);
+    r.stroke();
+  }
+  speckle(c, R, 1400, 0.3);
+  const tex = (cvs, color) => {
+    const t = new THREE.CanvasTexture(cvs);
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = 4;
+    t.userData.opaque = true;
+    return t;
+  };
+  const map = tex(cv, true);
+  const bump = map.clone();
+  bump.colorSpace = THREE.NoColorSpace;
+  bump.needsUpdate = true;
+  return { map, bump, rough: tex(rv, false) };
+}
+
+/** kind: metal | steel | wood | cloth | skin | rubber | wall | paint */
 export function grit(kind = 'paint') {
   if (!cache[kind]) cache[kind] = make(kind);
   return cache[kind];
@@ -148,7 +279,12 @@ export function withGrit(opts = {}, kind) {
   if (!out.map) out.map = t.map;
   if (!out.bumpMap) {
     out.bumpMap = t.bump;
-    out.bumpScale = k === 'metal' ? 0.6 : 0.9;
+    out.bumpScale = k === 'metal' || k === 'steel' ? 0.6 : 0.9;
+  }
+  if (t.rough && !out.roughnessMap) {
+    // 거칠기 지도(0.3~0.9 정도)를 곱하므로 기본 거칠기를 올려 평균을 맞춘다
+    out.roughnessMap = t.rough;
+    out.roughness = Math.min(1, (opts.roughness ?? 0.3) * 1.55);
   }
   return out;
 }

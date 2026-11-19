@@ -11,6 +11,7 @@ import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_S
 import { FreeCam } from './freeCam.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AutoBaker, bakeFrame } from './bake.js';
+import { makeHaze } from './haze.js';
 import { withGrit } from './grit.js';
 import { buildHall } from './hall.js';
 import { TUNE } from '../tune.js';
@@ -521,6 +522,9 @@ export class Stage {
     dc.fillRect(0, 0, 32, 32);
     this.dust = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xcfc8b0, size: 0.005, map: new THREE.CanvasTexture(dcv), transparent: true, opacity: 0.35, depthWrite: false }));
     s.add(this.dust);
+    // (78차) 딜러 뒤 어둠 속 희미한 빛줄기·연기
+    this.haze = makeHaze();
+    s.add(this.haze.group);
   }
 
   /** 터치하기 쉽도록 보이지 않는 큰 판정 상자 */
@@ -914,6 +918,9 @@ export class Stage {
       });
     }
     for (const l of this._minorLights) l.visible = n < 2;
+    // (78차) 낮음: 딜러 뒤 빛줄기·연기 끔, 작은 부품은 그림자를 안 드리우고, 표면의 오돌토돌한 요철(bump) 계산도 끔
+    if (this.haze) this.haze.group.visible = n < 2;
+    this._applyLow(this.scene);
     const sz = n === 2 ? 512 : 1024;
     for (const l of this.lights ?? []) {
       if (!l.castShadow || l.shadow.mapSize.x === sz) continue;
@@ -922,6 +929,43 @@ export class Stage {
       l.shadow.map = null;
     }
     this.onQuality?.(n);
+  }
+  /**
+   * (78차) 그래픽 '낮음' 일 때 root 아래를 가볍게: 지름 2cm 안 되는 작은 부품은 그림자를 드리우지 않고(그림자 그리기 횟수가 줄어듦),
+   * 모든 재질의 요철(bumpMap) 계산을 끈다(휴대폰에서 화소마다 하는 계산이 꽤 큼). 보통·높음으로 돌아오면 원래대로.
+   * 칸에 새로 놓이는 아이템도 setSlotItem 에서 부른다.
+   */
+  _applyLow(root) {
+    const low = this.quality === 2;
+    const box = this._lowBox ?? (this._lowBox = new THREE.Sphere());
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (!o.isMesh || o.userData.noBake === true && o.parent?.name === 'autoBaked') return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if (low && m.bumpMap) {
+          m.userData._bump = m.bumpMap;
+          m.bumpMap = null;
+          m.needsUpdate = true;
+        } else if (!low && m.userData._bump) {
+          m.bumpMap = m.userData._bump;
+          m.userData._bump = null;
+          m.needsUpdate = true;
+        }
+      }
+      if (low && o.castShadow) {
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        box.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+        if (box.radius < 0.01) {
+          o.castShadow = false;
+          o.userData._lowShadow = true;
+        }
+      } else if (!low && o.userData._lowShadow) {
+        o.castShadow = true;
+        o.userData._lowShadow = false;
+      }
+    });
   }
   /** 자동 품질: 2.5초씩 평균 프레임을 재서 40 아래면 한 단계 낮춘다 (올리지는 않는다 — 오르락내리락 방지) */
   _watchFps(now) {
@@ -1019,6 +1063,7 @@ export class Stage {
       p.setX(i, p.getX(i) + Math.sin(t * 0.2 + i * 3) * 0.0003);
     }
     p.needsUpdate = true;
+    if (this.haze?.group.visible) this.haze.update(t);
 
     if (this.hall) {
       // 일시정지 중엔 화장실·통로(흡연자·불빛)도 멈춘다
@@ -1499,6 +1544,7 @@ export class Stage {
     m.userData.hit = hit;
     this.scene.add(m);
     this.slots[side][slot] = m;
+    if (this.quality === 2) this._applyLow(m);
     this._bake(m);
     return m;
   }
