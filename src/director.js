@@ -214,6 +214,11 @@ export class Director {
     const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
     if (any) {
       await st.look('base', 500);
+      // (79차 사용자) 테이블에 남은 것(꽂힌 돋보기·탄피·잘린 조각)은 판을 갈기 전에 아주 빠르게 작아지며 사라짐
+      if (st.hasLeftovers()) {
+        await st.shrinkLeftovers(240);
+        await wait(120);
+      }
       await st.swapGrids();
       await wait(250);
     }
@@ -227,10 +232,12 @@ export class Director {
     if (talk) this.r1Talked = true;
     this.tally = known ? { live: e.live, blank: e.blank } : null;
     this.countShown = false; // (74차 사용자) 왼쪽 위 남은 탄은 탄 막대로 공개한 뒤부터
-    st.clearStuck();
+    // (79차) 장전 전에 남은 꽂힌 돋보기·잘린 조각도 순식간에 없애지 않고 작아지며 사라짐 (탄피는 아래 탄 확인 때 흐려지며)
+    if (st.stuck.length || st.cutPiece) {
+      await st.shrinkLeftovers(240, { shells: false });
+    }
     for (const side of ['player', 'dealer']) this._removeCuffs(side);
     if (st.gun.userData.tip.visible === false) st.setCut(false);
-    st.clearCutPiece();
     // 아이템 보급이 먼저: "딜러"/"나" 칸에서 상자가 올라와 빈 칸에 하나씩
     const gp = e.itemsGiven.player;
     const gd = e.itemsGiven.dealer;

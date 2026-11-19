@@ -4424,4 +4424,41 @@ export class Stage {
     for (const m of this.stuck) this.scene.remove(m);
     this.stuck = [];
   }
+  /** 테이블에 남은 것(꽂힌 돋보기·탄피·잘린 총열 조각)이 있나 */
+  hasLeftovers() {
+    return this.stuck.length > 0 || this.shells.length > 0 || !!this.cutPiece || this.particles.some((p) => p.settle);
+  }
+  /**
+   * (79차 사용자) 테이블에 남은 것을 순식간에 없애지 않고, 아주 빠르게 작아지며 사라지게 한다 (아이템 판을 갈기 전 등).
+   * 각 물건은 자기 모양의 가운데를 향해 줄어든다(가속하며 0 까지).
+   */
+  async shrinkLeftovers(ms = 240, { shells = true } = {}) {
+    const objs = [...this.stuck, ...(shells ? this.shells : [])];
+    for (let i = this.particles.length - 1; i >= 0; i--)
+      if (shells && this.particles[i].settle) {
+        objs.push(this.particles[i].mesh);
+        this.particles.splice(i, 1);
+      }
+    if (this.cutPiece) objs.push(this.cutPiece);
+    this.stuck = [];
+    if (shells) this.shells = [];
+    this.cutPiece = null;
+    const list = [...new Set(objs)].filter((o) => o.parent);
+    if (!list.length) return;
+    const box = new THREE.Box3();
+    const items = list.map((o) => {
+      o.updateMatrixWorld(true);
+      const c = box.setFromObject(o).getCenter(new THREE.Vector3());
+      o.parent.worldToLocal(c);
+      return { o, c, p0: o.position.clone(), s0: o.scale.clone() };
+    });
+    await animate(ms, (k) => {
+      const f = Math.max(0, 1 - k * k); // 처음엔 살짝, 끝으로 갈수록 빨리
+      for (const it of items) {
+        it.o.position.copy(it.c).addScaledVector(it.p0.clone().sub(it.c), f);
+        it.o.scale.copy(it.s0).multiplyScalar(Math.max(1e-4, f));
+      }
+    });
+    for (const it of items) this.remove(it.o);
+  }
 }
