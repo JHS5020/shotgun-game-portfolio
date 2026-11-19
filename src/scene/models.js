@@ -2041,7 +2041,7 @@ export function makeDealer() {
 
   // 입: 얼굴을 가로지르는 비뚤어진 검은 틈. 입술 가장자리는 고르지 않게 갈라져 있다
   //  'smile' = 넓게 찢어진 듯 한쪽이 더 올라간 비웃음, 'threat' = 좁고 입꼬리가 처지며 더 벌어짐
-  const mouthShape = (w, y0, curve, open, crook, seed) => {
+  const mouthShape = (w, y0, curve, open, crook, seed, sf = surf, parent = head, lift = 0.0012, mouthMat = null) => {
     const N = 26;
     const top = [],
       bot = [];
@@ -2061,7 +2061,7 @@ export function makeDealer() {
       for (let j = 0; j <= R; j++) {
         const x = top[i][0] + (bot[i][0] - top[i][0]) * (j / R);
         const y = top[i][1] + (bot[i][1] - top[i][1]) * (j / R);
-        pos.push(x, y, surf(x, y) + 0.0012);
+        pos.push(x, y, sf(x, y) + lift);
       }
     for (let i = 0; i < N; i++)
       for (let j = 0; j < R; j++) {
@@ -2072,8 +2072,8 @@ export function makeDealer() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }));
-    head.add(m);
+    const m = new THREE.Mesh(geo, mouthMat ?? new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }));
+    parent.add(m);
     return m;
   };
   const grin = mouthShape(0.098, -0.092, 0.032, 0.014, 0.004, 1);
@@ -2113,12 +2113,25 @@ export function makeDealer() {
     return br;
   });
   /** 'smile' = 비웃는 얼굴, 'threat' = 입꼬리가 내려가고 눈썹이 찡그린 위협적인 얼굴 */
-  const setMood = (mood) => {
-    const t = mood === 'threat';
+  let hard = false; // (81차 하드모드) 하회탈 가면
+  let lockSmile = false; // 4라운드: 맞아도 항상 웃는 얼굴
+  let reqMood = 'smile';
+  const maskParts = { group: null, happy: null, sad: null };
+  const applyMood = () => {
+    const t = reqMood === 'threat' && !(hard && lockSmile);
+    if (hard) {
+      if (maskParts.happy) maskParts.happy.visible = !t;
+      if (maskParts.sad) maskParts.sad.visible = t;
+      return;
+    }
     grin.visible = !t;
     for (const c of smileCreases) c.visible = !t;
     frown.visible = t;
     for (const b of brows) b.visible = t;
+  };
+  const setMood = (mood) => {
+    reqMood = mood;
+    applyMood();
   };
   // (41차 딜러 디자인 1안) 오래된 도자기 가면처럼 가는 금: 이마에서 내 기준 왼쪽 눈으로 내려오는 금 + 갈라진 가지, 턱 옆의 짧은 금
   {
@@ -2226,6 +2239,7 @@ export function makeDealer() {
     let ez = 0;
     for (let i = 0; i < 12; i++) ez = Math.max(ez, surf(ex + Math.cos((i / 12) * 6.283) * 0.046, ey + Math.sin((i / 12) * 6.283) * 0.04));
     const mono = new THREE.Group();
+    mono.name = 'mono';
     mono.add(new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.0021, 8, 40), gold));
     mono.position.set(ex, ey, ez + 0.006);
     mono.rotation.y = 0.16;
@@ -2239,6 +2253,117 @@ export function makeDealer() {
     n.position.set(x, -0.033, surf(x, -0.033) - 0.001);
     head.add(n);
   });
+
+  // (81차 하드모드) 흰 하회탈 가면: 원래 얼굴 위에 씌운다 (가려지는 얼굴 부분은 숨김).
+  //  웃는 눈(∩)·웃는 입(∪) ↔ 한 번 맞으면 눈과 입을 뒤집은 슬픈 얼굴. 눈과 입은 뚫려 있는 느낌의 새까만 면 (안은 보이지 않음).
+  const plainFace = head.children.filter((c) => (c.isMesh && c !== face) || c.name === 'mono');
+  {
+    const maskGroup = new THREE.Group();
+    maskGroup.visible = false;
+    // 얼굴 앞쪽 면만 바깥으로 살짝 띄운 흰 껍질
+    const src = faceGeo;
+    const sp = src.attributes.position;
+    const sn = src.attributes.normal;
+    const OUT = 0.05;
+    const mp = new Float32Array(sp.count * 3);
+    for (let i = 0; i < sp.count; i++) {
+      mp[i * 3] = sp.getX(i) + sn.getX(i) * OUT;
+      mp[i * 3 + 1] = sp.getY(i) + sn.getY(i) * OUT;
+      mp[i * 3 + 2] = sp.getZ(i) + sn.getZ(i) * OUT;
+    }
+    const ia = src.index.array;
+    const keep = [];
+    for (let i = 0; i < ia.length; i += 3) {
+      if (mp[ia[i] * 3 + 2] > 0.1 && mp[ia[i + 1] * 3 + 2] > 0.1 && mp[ia[i + 2] * 3 + 2] > 0.1) keep.push(ia[i], ia[i + 1], ia[i + 2]);
+    }
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
+    mg.setAttribute('normal', sn.clone());
+    mg.setIndex(keep);
+    mg.computeVertexNormals();
+    const maskMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.4, metalness: 0.0, emissive: 0x4a473f, emissiveIntensity: 1 });
+    const shell = mesh(mg, maskMat);
+    shell.scale.copy(face.scale);
+    maskGroup.add(shell);
+    maskGroup.updateMatrixWorld(true);
+    shell.updateMatrixWorld(true);
+    const mray = new THREE.Raycaster();
+    const msurf = (x, y) => {
+      mray.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1));
+      const hit = mray.intersectObject(shell, false)[0];
+      return hit ? hit.point.z : 0;
+    };
+    const hole = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }); // 뚫려 있는 듯한 새까만 면
+    const mdecal = (parent, outline, mat, lift = 0.0014) => {
+      const geo = new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), 1);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setZ(i, msurf(p.getX(i), p.getY(i)) + lift);
+      const m = new THREE.Mesh(geo, mat);
+      parent.add(m);
+      return m;
+    };
+    // (81차 사용자 사진) 눈 = 위가 둥글게 부푼 나뭇잎 모양(바깥 끝이 높고 안쪽 끝이 낮음), 입 = 얼굴 폭 대부분을 가로지르는 큰 초승달. 홍조·주름·눈썹은 없다.
+    //  슬픈 얼굴 = 그 모양을 위아래로 그대로 뒤집은 것 (눈은 안쪽 끝이 높고 아래가 부풀고, 입은 ∩)
+    const leafEye = (parent, cx, cy, sx, flip) => {
+      const N = 22;
+      const hw = 0.062;
+      const ox = cx + sx * hw, oy = cy + 0.013; // 바깥 끝
+      const ix = cx - sx * hw, iy = cy - 0.015; // 안쪽 끝
+      const top = [];
+      const bot = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const bx = ox + (ix - ox) * t;
+        const by = oy + (iy - oy) * t;
+        const sn = Math.sin(Math.PI * t);
+        top.push([bx, by + 0.03 * Math.pow(sn, 0.85)]);
+        bot.push([bx, by - 0.007 * sn]);
+      }
+      // 볼록한 껍질에 파묻히지 않게 위·아래 선 사이를 띠로 촘촘히 채운다 (입과 같은 방식)
+      const R = 4;
+      const pos = [];
+      const idx = [];
+      for (let i = 0; i <= N; i++)
+        for (let j = 0; j <= R; j++) {
+          const x = top[i][0] + (bot[i][0] - top[i][0]) * (j / R);
+          let y = top[i][1] + (bot[i][1] - top[i][1]) * (j / R);
+          if (flip) y = 2 * cy - y;
+          pos.push(x, y, msurf(x, y) + 0.004);
+        }
+      for (let i = 0; i < N; i++)
+        for (let j = 0; j < R; j++) {
+          const a = i * (R + 1) + j;
+          const b = a + R + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, hole);
+      parent.add(m);
+      return m;
+    };
+    const happy = new THREE.Group();
+    maskGroup.add(happy);
+    for (const sx of [-1, 1]) leafEye(happy, sx * 0.098, 0.056, sx, false);
+    mouthShape(0.116, -0.09, 0.048, 0.046, 0, 3, msurf, happy, 0.004, hole);
+    const sad = new THREE.Group();
+    sad.visible = false;
+    maskGroup.add(sad);
+    for (const sx of [-1, 1]) leafEye(sad, sx * 0.098, 0.056, sx, true);
+    mouthShape(0.116, -0.066, -0.048, 0.046, 0, 4, msurf, sad, 0.004, hole);
+    maskParts.group = maskGroup;
+    maskParts.happy = happy;
+    maskParts.sad = sad;
+    head.add(maskGroup);
+  }
+  const setHard = (on) => {
+    hard = !!on;
+    for (const c of plainFace) c.visible = !hard;
+    if (maskParts.group) maskParts.group.visible = hard;
+    reqMood = 'smile';
+    applyMood();
+  };
   // 2026-11-13: 참고 GIF 사진에 맞춤 — 얼굴 가운데는 테이블 면보다 약 37cm 위, 딜러 쪽 테이블 끝에서 약 20cm 뒤, 폭 약 39cm
   // 2026-11-14 사용자: 얼굴이 테이블에 너무 붙어 있다 → 조금 더 뒤로
   // (2026-11-14 GIF 맞춤) 딜러 시점에서 GIF 와 같은 크기·자리로 보이게 아주 살짝 낮춤
@@ -2312,6 +2437,12 @@ export function makeDealer() {
     faceMat,
     eyes,
     setMood,
+    setHard,
+    /** 4라운드: 하드 가면은 맞아도 늘 웃는 얼굴 */
+    setLockSmile(v) {
+      lockSmile = !!v;
+      applyMood();
+    },
     gloves,
     gloveRest,
     setOpacity(v) {

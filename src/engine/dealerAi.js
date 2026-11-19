@@ -255,7 +255,7 @@ export function decideDealerAction(game, rng = Math.random) {
 
 export function runDealerAction(game, action) {
   if (action.kind === 'item') {
-    return game.useItem(ME, action.index, { targetIndex: action.targetIndex });
+    return game.useItem(ME, action.index, { targetIndex: action.targetIndex, convertIndex: action.convertIndex });
   }
   return game.shoot(ME, action.target);
 }

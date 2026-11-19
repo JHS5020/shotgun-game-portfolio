@@ -123,6 +123,17 @@ const TEMPLATE = `
     <ul class="log"></ul>
   </div>
   <div class="layer modal-layer hidden"></div>
+  <div class="pill-ui hidden">
+    <div class="pill-text">
+      <div class="pill-name">수상한 알약</div>
+      <div class="pill-mode">하드모드 진입</div>
+      <p class="pill-desc">삼키면 되돌릴 수 없다.<br>라운드는 4개, 딜러는 훨씬 영리해지고<br>3라운드부터는 한 번 지면 끝이다.<br>4라운드는 탄이 6~8발 무작위, 모든 정보는 주어지지 않는다.<br>또한 회복 수단은 없다.</p>
+    </div>
+    <div class="pill-btns">
+      <button data-act="pill-eat">먹는다</button>
+      <button data-act="pill-put">내려놓는다</button>
+    </div>
+  </div>
   <div class="layer start-layer hidden">
     <div class="music-pick">
       <label>🎵 음악 <select data-music></select></label>
@@ -355,6 +366,10 @@ export class Hud {
       case 'resume':
         this.$('.start-layer').classList.add('hidden');
         this.h.onResume?.();
+        break;
+      case 'pill-eat':
+      case 'pill-put':
+        this._pillAnswer?.(el.dataset.act === 'pill-eat' ? 'eat' : 'put');
         break;
       case 'guide':
         this.openGuide(0);
@@ -893,8 +908,33 @@ export class Hud {
     this.$('.log').innerHTML = '';
   }
 
+  // ───────── (81차 하드모드) 알약 고르기 ─────────
+  /** 화면 아래에 [먹는다] [내려놓는다] 와 설명을 띄우고, 고른 것('eat' | 'put')을 돌려준다 */
+  pillChoice() {
+    const ui = this.$('.pill-ui');
+    ui.classList.remove('hidden');
+    requestAnimationFrame(() => ui.classList.add('show'));
+    return new Promise((resolve) => {
+      this._pillAnswer = (ans) => {
+        this._pillAnswer = null;
+        ui.classList.remove('show');
+        setTimeout(() => ui.classList.add('hidden'), 350);
+        resolve(ans);
+      };
+    });
+  }
+  /** 하드모드: 왼쪽 위 정보(라운드·체력·남은 탄·힌트)를 보여 주지 않는다 */
+  setHard(on) {
+    this.hard = !!on;
+    if (on) this.$('.dev').innerHTML = '';
+  }
+
   // ───────── 개발용 정보 (나중에 지울 예정) ─────────
   dev(info) {
+    if (this.hard) {
+      this.$('.dev').innerHTML = '';
+      return;
+    }
     if (!info) {
       this.$('.dev').innerHTML = '';
       return;

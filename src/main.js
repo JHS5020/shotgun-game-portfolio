@@ -3,6 +3,7 @@
 import './style.css';
 import { Game } from './engine/game.js';
 import { decideDealerAction, runDealerAction } from './engine/dealerAi.js';
+import { decideHardAction } from './engine/hardAi.js';
 import { Stage } from './scene/stage.js';
 import { SPEED, PAUSE, cancelAll, getEpoch, animNow } from './scene/anim.js';
 import { Sound, TRACKS } from './audio/sound.js';
@@ -30,6 +31,7 @@ let mode = 'busy';
 let selectHandler = null;
 let introDone = false;
 let testMode = false;
+let hardMode = false; // (81차) 하드모드: 화장실 세면대의 알약을 삼키면 켜진다
 let skipIntro = false; // (50차) 시작 화면 [입장 연출 건너뛰기] — 화장실·통로 없이 문만 박차고 들어감
 
 // 테스트 모드: 모든 아이템을 써 볼 수 있게 칸을 채운다 (딜러 칸은 아드레날린으로 빼앗아 볼 아이템)
@@ -204,8 +206,9 @@ async function resumeGame() {
   stage.dropHall();
   introDone = true;
   game = Game.restore(s.game);
+  applyHard(game.mode === 'hard');
   const left = (t) => game.shells.filter((x) => x.type === t).length;
-  director.resetForTest(game, game.round < 3 ? { live: left('live'), blank: left('blank') } : { live: null });
+  director.resetForTest(game, game.config.revealCounts ? { live: left('live'), blank: left('blank') } : { live: null });
   stage.syncSlots(game);
   // (72차) 수갑·잘린 총열도 저장된 그대로 화면에
   for (const side of ['player', 'dealer']) if (game.cuff[side]) director.placeCuffs(side);
@@ -286,7 +289,9 @@ async function runDealer() {
   dealerChain = false;
   await director.dealerThink(game, quick);
   if (getEpoch() !== ep) return;
-  const action = decideDealerAction(game);
+  // (81차) 하드모드 딜러는 스스로 시뮬레이션을 돌려 가장 이길 확률이 높은 행동을 고른다 (일반 모드는 그대로)
+  const action = game.mode === 'hard' ? await decideHardAction(game) : decideDealerAction(game);
+  if (getEpoch() !== ep) return;
   dealerChain = true; // 아이템이든 자기를 쏴 공포탄이든 — 딜러 차례가 이어지면 곧바로 다음 행동
   await playBatch(runDealerAction(game, action));
 }
@@ -426,13 +431,25 @@ async function startGame() {
   } else if (!introDone) {
     introDone = true;
     if (skipIntro) stage.dropHall();
-    await stage.intro(sound);
+    // (81차) 화장실 세면대의 알약을 삼키면 'hard' (깨끗한 화장실·붉은 복도로 다시 시작)
+    const how = await stage.intro(sound, { ask: () => hud.pillChoice() });
+    hardMode = how === 'hard';
   }
   beginGame();
 }
 
+/** (81차) 하드모드 켜고 끄기: 딜러 가면·대사·왼쪽 위 정보 */
+function applyHard(on) {
+  hardMode = !!on;
+  director.hard = hardMode;
+  hud.setHard(hardMode && !testMode);
+  stage.dealer.userData.setHard?.(hardMode);
+  stage.dealer.userData.setLockSmile?.(hardMode && game?.round === 4);
+}
+
 function beginGame() {
-  game = new Game({ seed: (Math.random() * 4294967296) >>> 0 });
+  game = new Game({ seed: (Math.random() * 4294967296) >>> 0, mode: hardMode ? 'hard' : 'normal' });
+  applyHard(hardMode);
   // 개발용: 주소 끝에 ?give=magnifier,adrenaline 처럼 붙이면 그 아이템을 들고 시작 (npm run dev 에서만)
   const give = new URLSearchParams(location.search).get('give');
   const events = game.log.slice();

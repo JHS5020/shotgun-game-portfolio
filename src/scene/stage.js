@@ -842,6 +842,11 @@ export class Stage {
     this.viewW = w;
     this.viewH = h;
     this.renderer.domElement.style.marginTop = top + 'px';
+    // (81차 사용자) 세로 화면: 자막·말 상자 등이 그림(16:9) 밖 검은 띠가 아니라 그림 안에 들어오게 — CSS 가 이 값으로 위치를 계산한다
+    const rs = document.documentElement.style;
+    rs.setProperty('--view-top', top + 'px');
+    rs.setProperty('--view-h', h + 'px');
+    rs.setProperty('--view-bot', window.innerHeight - top - h + 'px');
     this.renderer.setSize(w, h);
     this._sizeRetro();
     this.camera.aspect = w / h;
@@ -1070,6 +1075,7 @@ export class Stage {
       this._hallT = (this._hallT ?? 0) + (PAUSE.on ? 0 : dt);
       this.hall.update(this._hallT, PAUSE.on ? 0 : dt, this.camera.position);
     }
+    if (this.pillDisp) this.pillDisp.userData.spin.rotation.y += (PAUSE.on ? 0 : dt) * 1.15; // (81차) 약병이 한 방향으로 계속 천천히 회전
     // (75차 최적화) 3라운드 잡음 번개: 전광판을 가까이 볼 때만 초당 15번, 멀리서는 초당 5번 다시 그림 (그림을 올리는 비용)
     this.table.led.tick(t, this.camera.position.distanceTo(this.table.screenWorld) < 0.9);
     // 깜빡이는 전구
@@ -4170,13 +4176,198 @@ export class Stage {
     });
   }
 
+  /** (81차 하드모드) 목록 [{id, obj}] 중 하나를 누를 때까지 기다린다 → 누른 것의 id (문과 약병 둘 다 눌릴 때) */
+  _tapAny(list) {
+    return new Promise((resolve) => {
+      const rc = new THREE.Raycaster();
+      rc.layers.enableAll();
+      let down = null;
+      const onDown = (ev) => (down = { x: ev.clientX, y: ev.clientY });
+      const onUp = (ev) => {
+        if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 14) return;
+        down = null;
+        const rect = this.canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+        rc.setFromCamera(ndc, this.camera);
+        // 가장 가까이 맞은 것
+        let best = null;
+        for (const it of list) {
+          const hit = rc.intersectObject(it.obj, true)[0];
+          if (hit && (!best || hit.distance < best.d)) best = { id: it.id, d: hit.distance };
+        }
+        if (!best) return;
+        this.canvas.removeEventListener('pointerdown', onDown);
+        this.canvas.removeEventListener('pointerup', onUp);
+        resolve(best.id);
+      };
+      this.canvas.addEventListener('pointerdown', onDown);
+      this.canvas.addEventListener('pointerup', onUp);
+    });
+  }
+
+  /**
+   * (81차 하드모드) 약병을 눌렀을 때: 카메라가 부드럽게 병 가까이로 → 비스듬히 세운 약병이 가운데 위에서 천천히 돈다 → ask()(HUD 의 [먹는다]/[내려놓는다])
+   * 돌려주는 값: 'put'(내려놓음 — 처음 시점으로 돌아옴) | 'eat'(삼킴 — 암전까지 연출하고 돌려줌)
+   */
+  async _pillScene(sound, ask) {
+    const H = this.hall;
+    const pill = H.pill.group;
+    H.st.pillShine = 0;
+    H.st.shine = 0;
+    const wp = pill.getWorldPosition(new THREE.Vector3());
+    const from = { pos: this.camPos.clone(), look: this.camLook.clone() };
+    const dir = from.pos.clone().sub(wp).setY(0).normalize();
+    const pos = wp.clone().addScaledVector(dir, 0.72).add(V(0, 0.3, 0));
+    const look = wp.clone().add(V(0, 0.07, 0));
+    pill.visible = false;
+    // 카메라에 붙은 약병 (비스듬히, 가운데 위) — 자기만의 재질이라 원래 병의 빛 표시와 섞이지 않는다
+    const disp = pill.clone(true);
+    disp.visible = true;
+    disp.position.set(0, 0, 0);
+    disp.rotation.set(0, 0, 0);
+    disp.scale.setScalar(2.3);
+    const dispMats = [];
+    disp.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      o.material.emissive = new THREE.Color(0x9a6a2a);
+      o.material.emissiveIntensity = 0.32;
+      dispMats.push(o.material);
+    });
+    const spin = new THREE.Group();
+    spin.add(disp);
+    const holder = new THREE.Group();
+    holder.position.set(0, 0.085, -0.56);
+    holder.rotation.set(0.16, 0, 0.34);
+    holder.scale.setScalar(0.001);
+    holder.add(spin);
+    this.camera.add(holder);
+    this.pillDisp = holder;
+    holder.userData.spin = spin;
+    holder.userData.disp = disp;
+    holder.userData.mats = dispMats;
+    await Promise.all([this.cameraTo({ pos, look }, 1000, ease.inOut), animate(900, (k) => holder.scale.setScalar(Math.max(0.001, k)), ease.out)]);
+    const ans = await ask();
+    if (ans === 'put') {
+      await Promise.all([animate(380, (k) => holder.scale.setScalar(Math.max(0.001, 1 - k)), ease.in), this.cameraTo(from, 900, ease.inOut)]);
+      this.camera.remove(holder);
+      this.pillDisp = null;
+      for (const m of dispMats) m.dispose();
+      pill.visible = true;
+      H.st.pillShine = 1;
+      H.st.shine = 1;
+      H.st.age = 6; // 표시는 바로 다시 보이게
+      return 'put';
+    }
+    await this._pillEat(sound, holder);
+    return 'eat';
+  }
+
+  /** 삼키는 장면: 병이 가운데로 → 뚜껑이 열리고 병은 왼쪽 아래로 내려가 사라짐 → 빨간 캡슐 하나 → 입으로 → 시점이 위로 젖혀지며 뒤로 넘어가 암전 */
+  async _pillEat(sound, holder) {
+    const spin = holder.userData.spin;
+    const disp = holder.userData.disp;
+    const cap = disp.children.find((c) => c.geometry && c.geometry.parameters && c.geometry.parameters.height === 0.026) ?? disp.children[1];
+    // 1) 가운데로, 똑바로 세워지며 (회전은 멈춘다)
+    const r0 = holder.rotation.z;
+    const x0 = holder.position.y;
+    const spin0 = spin.rotation.y;
+    this.pillDisp = null; // 회전 멈춤
+    await animate(520, (k) => {
+      holder.rotation.z = r0 * (1 - k);
+      holder.rotation.x = 0.16 * (1 - k);
+      holder.position.y = x0 + (0.0 - x0) * k;
+      spin.rotation.y = spin0 + (Math.round(spin0 / (Math.PI * 2)) * Math.PI * 2 - spin0) * k;
+    }, ease.inOut);
+    // 2) 뚜껑이 열린다
+    sound?.clack?.();
+    const c0 = cap ? cap.position.clone() : null;
+    if (cap) {
+      await animate(420, (k) => {
+        cap.position.set(c0.x + 0.03 * k, c0.y + 0.05 * k, c0.z);
+        cap.rotation.z = -0.9 * k;
+      }, ease.out);
+    }
+    // 3) 병은 왼쪽 아래로 내려가며 사라지고, 가운데에는 빨간 캡슐 하나
+    const capsule = new THREE.Group();
+    const redM = new THREE.MeshStandardMaterial({ color: 0xb01418, roughness: 0.25, metalness: 0.05, emissive: 0x4a0608, emissiveIntensity: 0.8 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.0125, 0.034, 6, 14), redM);
+    body.rotation.z = Math.PI / 2;
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.0127, 0.0008, 6, 18), new THREE.MeshStandardMaterial({ color: 0x6a0a0c, roughness: 0.4 }));
+    seam.rotation.y = Math.PI / 2;
+    capsule.add(body, seam);
+    capsule.scale.setScalar(3.0);
+    capsule.position.set(0, 0.02, 0.0);
+    capsule.visible = false;
+    holder.add(capsule);
+    const sp0 = spin.position.clone();
+    const mats = holder.userData.mats;
+    for (const m of mats) m.transparent = true;
+    capsule.visible = true;
+    await Promise.all([
+      animate(900, (k) => {
+        spin.position.set(sp0.x - 0.34 * k, sp0.y - 0.36 * k, sp0.z + 0.04 * k);
+        spin.scale.setScalar(1 - 0.55 * k);
+        for (const m of mats) m.opacity = 1 - Math.max(0, (k - 0.55) / 0.45);
+      }, ease.in),
+      animate(700, (k) => capsule.position.set(0, 0.02 + 0.04 * Math.sin(k * Math.PI), 0), ease.inOut),
+    ]);
+    spin.visible = false;
+    await wait(650);
+    // 4) 입(화면 아래 가운데)으로 — 시점이 위로 젖혀지며 뒤로 넘어가고 어두워진다
+    sound?.gulpOne?.();
+    const look0 = this.camLook.clone();
+    const pos0 = this.camPos.clone();
+    const roll0 = this.roll;
+    const cp0 = capsule.position.clone();
+    const dark = (async () => {
+      await wait(700);
+      await this.fade(1, 800);
+    })();
+    await animate(1500, (k) => {
+      capsule.position.set(cp0.x, cp0.y + (-0.36 - cp0.y) * Math.min(1, k * 1.6), cp0.z + 0.16 * Math.min(1, k * 1.6));
+      capsule.scale.setScalar(3.0 * (1 - 0.55 * Math.min(1, k * 1.6)));
+      const back = k * k;
+      this.camLook.set(look0.x, look0.y + 1.7 * back, look0.z - 0.4 * back);
+      this.camPos.set(pos0.x, pos0.y - 0.16 * back, pos0.z + 0.22 * back);
+      this.roll = roll0 + 0.5 * back;
+    }, ease.linear);
+    await dark;
+    this.camera.remove(holder);
+    for (const m of mats) m.dispose();
+    capsule.traverse((o) => o.material?.dispose?.());
+    this.roll = 0;
+  }
+
+  /** 하드모드로 다시 시작: (검은 화면에서) 지저분한 화장실을 지우고 깨끗한 화장실 + 붉은 복도를 만들어 처음 시점으로 */
+  async _hardReset(sound) {
+    this.fx.loading.classList.add('on');
+    this.bob.set(0, 0, 0);
+    this.roll = 0;
+    sound?.setMood('bath');
+    this.dropHall();
+    this.hall = buildHall(this.scene, DOOR_Z, { clean: true, hard: true });
+    this.hall.st.age = 0;
+    this._hallT = 0;
+    this.dealer.userData.setHard?.(true); // 딜러는 하회탈을 쓴다
+    await this.precompile(); // 화면이 검은 동안 새 화장실·복도를 전부 미리 그려 둔다
+    const I = this.hall.info;
+    this.camPos.copy(I.start);
+    this.camLook.copy(I.startLook);
+    this.snapCam();
+    this.hall.bathDoor.userData.hinge.rotation.y = 0;
+    await wait(400);
+    await this.fade(0, 900);
+  }
+
   // ───────── 입장 연출 (48차): 화장실 → 문을 눌러 나감 → 2층 복도 → 게임 방 문을 박차고 → 걸어와서 → 앉는다 ─────────
-  async intro(sound) {
+  async intro(sound, { ask = null } = {}) {
     const hinge = this.door.userData.hinge;
     hinge.rotation.y = 0;
     this.hideDealer();
     await this.precompile();
-    const H = this.hall;
+    let hardMode = false; // (81차) 화장실 세면대의 알약을 삼키면 하드모드
+    let H = this.hall;
     if (!H) {
       this.camPos.set(0, 1.62, DOOR_Z + 1.5);
       this.camLook.set(0, 1.45, DOOR_Z);
@@ -4193,7 +4384,19 @@ export class Stage {
       this.snapCam();
       H.st.age = 0; // 문 반짝임·화살표는 화장실이 보인 뒤 5초부터
       await this.fade(0, 380); // (58차) 준비가 끝나면 화면이 빠르게 켜짐
-      await this._tapOn(H.bathDoor); // 문 전체가 살짝 반짝반짝 (누를 수 있는 것)
+      // 문 전체가 살짝 반짝반짝 (누를 수 있는 것) — 세면대의 약병도 같은 표시 (누르면 하드모드 선택)
+      for (;;) {
+        const pick = H.pill && ask ? await this._tapAny([{ id: 'door', obj: H.bathDoor }, { id: 'pill', obj: H.pill.hit }]) : (await this._tapOn(H.bathDoor), 'door');
+        if (pick === 'door') break;
+        const ans = await this._pillScene(sound, ask);
+        if (ans === 'eat') {
+          hardMode = true;
+          await this._hardReset(sound);
+          H = this.hall;
+          await this._tapOn(H.bathDoor); // 깨끗한 화장실: 문만 누를 수 있다
+          break;
+        }
+      }
       H.st.shine = 0;
       const walkBob = (phase, w) => {
         this.bob.y = -Math.abs(Math.sin(phase * Math.PI)) * 0.03 * w;
@@ -4328,6 +4531,7 @@ export class Stage {
     await Promise.all([sitting, this.dealerReturn(1900, sound, { threat: false })]);
     this.dropHall();
     await wait(400);
+    return hardMode ? 'hard' : 'normal';
   }
 
   /** 새 게임: 모든 연출 상태 초기화 */

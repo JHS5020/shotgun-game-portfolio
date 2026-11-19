@@ -95,7 +95,7 @@ export class Led {
   /** 상태 전체를 다시 그린다. blink = {side, index} 이면 그 번개만 on 값대로 켜거나 끈다 (hp 와 상관없이) */
   draw(args) {
     this._last = args;
-    const { round, hp, maxHp, blink = null, on = true } = args;
+    const { round, hp, maxHp, blink = null, on = true, allNoisy = false } = args;
     const l = this.lctx;
     l.setTransform(1, 0, 0, 1, 0, 0);
     l.clearRect(0, 0, W / LOW, H / LOW);
@@ -139,7 +139,8 @@ export class Led {
         const lit = blink && blink.side === side && blink.index === i ? on : i < hp[side];
         // (50차) 3라운드(목숨 6): 양쪽 끝 2개는 잡음 낀 번개 — 여기부터는 회복이 안 된다는 암시
         const cx = side === 'dealer' ? 54 + i * GAP : W - 54 - i * GAP;
-        if (lit) maxHp >= 6 && i < 2 ? this._noisyBolt(cx, 250) : this._bolt(cx, 250);
+        // (81차 하드 4R) 회복이 아예 없는 라운드는 목숨이 모두 지지직 번개
+        if (lit) allNoisy || (maxHp >= 6 && i < 2) ? this._noisyBolt(cx, 250) : this._bolt(cx, 250);
       }
     }
 

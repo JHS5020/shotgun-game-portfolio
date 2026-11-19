@@ -15,12 +15,34 @@ export const ROUND_CONFIG = {
   3: { maxHp: 6, minShells: 5, maxShells: 8, revealCounts: false },
 };
 /**
+ * (81차 하드모드) 라운드 4개. 체력·탄·아이템·공개 정보가 일반과 다르다.
+ *  - 1R 3 / 2R 4 / 3R 6 / 4R 6. 4R 은 회복 없음(담배·알약이 안 나오고 변환기 결과에서도 뺌), 총 개수도 비공개, 공포탄이 조금 더 많이 나올 확률이 높다(고정 아님).
+ *  - 3R 이상에서 지면 게임 오버.
+ */
+export const HARD_CONFIG = {
+  1: { maxHp: 3, minShells: 3, maxShells: 6, revealCounts: true },
+  2: { maxHp: 4, minShells: 4, maxShells: 7, revealCounts: true },
+  3: { maxHp: 6, minShells: 6, maxShells: 8, revealCounts: false, split: 'wide' },
+  4: { maxHp: 6, minShells: 6, maxShells: 8, revealCounts: false, hideTotal: true, noHeal: true, split: 'blankSkew' },
+};
+
+/**
  * 장전할 때마다 양쪽에 주는 아이템 개수. 탄이 적으면 아이템도 적게 준다.
  * 1·2R: 탄 3발 이하 1개 / 4발 이상 2개.  3R: 5~6발 3개 / 7~8발 4개 (3R 최소 3개, 50차).
  * 거기에 10% 확률로 +1, 10% 확률로 -1 (1·2R 최소 1개, 3R 최소 3개). 양쪽에 같은 개수.
  */
-export function itemsForLoad(round, total, rng) {
+export function itemsForLoad(round, total, rng, mode = 'normal') {
   let n;
+  if (mode === 'hard') {
+    // (81차 하드모드) 1R 2개 / 2R 3개(±1) / 3R 4개(±1, 최소 3) / 4R 4개 고정
+    if (round === 1) return 2;
+    if (round === 4) return 4;
+    n = round === 2 ? 3 : 4;
+    const rr = rng();
+    if (rr < 0.1) n += 1;
+    else if (rr < 0.2) n -= 1;
+    return Math.max(round === 3 ? 3 : 1, n);
+  }
   // (70차 사용자) 1라운드: 무조건 2개 (늘거나 줄지 않음)
   if (round === 1) return 2;
   // (60차 사용자) 3R: 탄 8발이면 5개(±1 없음), 그 밖은 기본 4개(±1 적용)
@@ -52,6 +74,40 @@ export function shellSplits(total) {
   }
   return out;
 }
+/**
+ * (81차 하드모드) 실탄 개수의 사전 분포 — 장전할 때 이 분포로 뽑고, 딜러 AI 도 같은 분포로 남은 탄을 추정한다.
+ * 돌려주는 값: [{live, w}] (live = 이번 장전의 실탄 수).
+ *  - 'wide'(3R): 차이 최대 4, 한쪽 1발이면 다른 쪽 3발까지.
+ *  - 'blankSkew'(4R): 실탄이 전체의 40% 안팎일 확률이 높다 (고정 아님 — 아닐 수도 있다). 둘 다 최소 1발.
+ */
+export function livePrior(cfg, total) {
+  const out = [];
+  if (cfg.split === 'blankSkew') {
+    const mu = 0.4 * total;
+    for (let l = 1; l < total; l++) out.push({ live: l, w: Math.exp(-((l - mu) ** 2) / (2 * 1.5 * 1.5)) + 0.04 });
+    return out;
+  }
+  const W = cfg.split === 'wide' ? { 0: 1, 1: 1, 2: 0.5, 3: 0.3, 4: 0.15 } : SPLIT_WEIGHT;
+  const maxDiff = cfg.split === 'wide' ? 4 : 3;
+  const oneMax = cfg.split === 'wide' ? 3 : 2;
+  for (let small = 1; small * 2 <= total; small++) {
+    const big = total - small;
+    const diff = big - small;
+    if (diff > maxDiff || (small === 1 && big > oneMax)) continue;
+    if (big === small) out.push({ live: small, w: W[diff] });
+    else {
+      out.push({ live: small, w: W[diff] / 2 });
+      out.push({ live: big, w: W[diff] / 2 });
+    }
+  }
+  return out;
+}
+/** 장전할 수 있는 총 개수의 분포 [{n, w}] */
+export function totalPrior(cfg) {
+  const out = [];
+  for (let n = cfg.minShells; n <= cfg.maxShells; n++) out.push({ n, w: (cfg.shellWeights && cfg.shellWeights[n]) || 1 });
+  return out;
+}
 function pickWeighted(rng, list) {
   const sum = list.reduce((a, x) => a + x.w, 0);
   let r = rng() * sum;
@@ -75,8 +131,9 @@ export const other = (side) => (side === 'player' ? 'dealer' : 'player');
 const emptySlots = () => Array(MAX_ITEMS).fill(null);
 
 export class Game {
-  constructor({ seed, rng } = {}) {
+  constructor({ seed, rng, mode } = {}) {
     this.rng = rng ?? createRng(seed);
+    this.mode = mode === 'hard' ? 'hard' : 'normal';
     this.round = 1;
     this.deaths = 0;
     this.nextShellId = 1;
@@ -87,7 +144,52 @@ export class Game {
   }
 
   get config() {
-    return ROUND_CONFIG[this.round];
+    return (this.mode === 'hard' ? HARD_CONFIG : ROUND_CONFIG)[this.round];
+  }
+
+  /** 마지막 라운드 번호 (일반 3 / 하드 4) */
+  get finalRound() {
+    return this.mode === 'hard' ? 4 : FINAL_ROUND;
+  }
+
+  /** 총 개수가 비공개인지 (하드 4R) */
+  get totalHidden() {
+    return !!this.config.hideTotal;
+  }
+
+  /** 몇 번째 장전인지 (딜러 AI 시뮬레이션이 "장전이 끝났다"를 알아채는 용도) */
+  get loadId() {
+    return this.loadSeq ?? 0;
+  }
+
+  /**
+   * 딜러 AI 가 시뮬레이션하려고 판을 복사한다 (무작위는 새로 준다 — 진짜 판의 무작위 자리를 건드리지 않는다).
+   * 이벤트 기록은 비어 있는 채로 시작한다.
+   */
+  clone(rng) {
+    const g = Object.create(Game.prototype);
+    g.rng = rng;
+    g.mode = this.mode;
+    g.round = this.round;
+    g.deaths = this.deaths;
+    g.nextShellId = this.nextShellId;
+    g.phase = this.phase;
+    g.roundResult = this.roundResult;
+    g.maxHp = this.maxHp;
+    g.hp = { ...this.hp };
+    g.items = { player: this.items.player.slice(), dealer: this.items.dealer.slice() };
+    g.cuff = { ...this.cuff };
+    g.shells = this.shells.map((x) => ({ ...x }));
+    g.tally = { ...this.tally };
+    g.knowledge = { player: new Map(this.knowledge.player), dealer: new Map(this.knowledge.dealer) };
+    g.sawActive = this.sawActive;
+    g.turn = this.turn;
+    g.spent = { ...(this.spent || { live: 0, blank: 0 }) };
+    g.loadSeq = this.loadSeq ?? 0;
+    g.phoneMemo = this.phoneMemo ? { ...this.phoneMemo } : undefined;
+    g.log = [];
+    g._events = [];
+    return g;
   }
 
   /** 지금 상태를 글(JSON)로 저장할 수 있는 모양으로 (잠깐 나갔다 온 뒤 이어하기용) */
@@ -102,7 +204,7 @@ export class Game {
   }
   /** snapshot() 으로 저장한 상태에서 이어 간다. (72차) 수갑·톱 상태도 그대로 — 껐다 켜서 수갑을 푸는 악용을 막는다 */
   static restore(o, opts = {}) {
-    const g = new Game(o.rngState != null ? { seed: 1, ...opts } : opts);
+    const g = new Game(o.rngState != null ? { seed: 1, ...opts, mode: o.mode } : { ...opts, mode: o.mode });
     if (o.rngState != null) g.rng.setState?.(o.rngState);
     for (const [k, v] of Object.entries(o)) {
       if (k === 'rngState') continue;
@@ -146,7 +248,9 @@ export class Game {
   }
 
   isCrisis(side) {
-    return this.round === FINAL_ROUND && this.hp[side] <= CRISIS_HP;
+    // (81차) 하드 4R 은 회복이 아예 없다 — 체력과 상관없이 늘 위기. 그 밖엔 3R 에서 체력 2 이하
+    if (this.config.noHeal) return true;
+    return this.round === 3 && this.hp[side] <= CRISIS_HP;
   }
 
   /** 아드레날린으로 빼앗을 수 있는 상대 아이템 칸 */
@@ -263,7 +367,9 @@ export class Game {
 
   _convert(side, t) {
     const from = this.items[side][t];
-    const to = CONVERT_POOL[randInt(this.rng, 0, CONVERT_POOL.length - 1)];
+    // (81차) 회복 없는 라운드(하드 4R)에서는 담배·알약으로 바뀌지 않는다
+    const pool = this.config.noHeal ? CONVERT_POOL.filter((x) => x !== 'cigarette' && x !== 'pill') : CONVERT_POOL;
+    const to = pool[randInt(this.rng, 0, pool.length - 1)];
     this.items[side][t] = to;
     this._emit({ type: 'convert', side, slot: t, from, to });
   }
@@ -423,6 +529,9 @@ export class Game {
   _takeCurrentShell() {
     const shell = this.shells.shift();
     this.tally[shell.original] -= 1;
+    // (81차) 지나간 탄(쏘거나 맥주로 뺀 것)은 누구나 본다 — 딜러 AI 가 남은 탄 구성을 추정할 때 쓴다
+    this.spent ??= { live: 0, blank: 0 };
+    this.spent[shell.original] += 1;
     this.knowledge.player.delete(shell.id);
     this.knowledge.dealer.delete(shell.id);
     return shell;
@@ -453,7 +562,7 @@ export class Game {
     this.hp = { player: cfg.maxHp, dealer: cfg.maxHp };
     this.items = { player: emptySlots(), dealer: emptySlots() };
     this.cuff = { player: 0, dealer: 0 }; // (59차) 새 라운드는 수갑 없이 (풀리는 연출 없이 바로)
-    this._emit({ type: 'roundStart', round: this.round, maxHp: cfg.maxHp });
+    this._emit({ type: 'roundStart', round: this.round, maxHp: cfg.maxHp, noHeal: !!cfg.noHeal, mode: this.mode });
     this._reload();
   }
 
@@ -463,11 +572,19 @@ export class Game {
     const totals = [];
     for (let n = cfg.minShells; n <= cfg.maxShells; n++) totals.push({ n, w: (cfg.shellWeights && cfg.shellWeights[n]) || 1 });
     const total = pickWeighted(rng, totals).n;
-    // (50차) 실탄/공포탄은 최대한 비슷하게 (shellSplits)
-    const sp = pickWeighted(rng, shellSplits(total));
-    const smallIsLive = rng() < 0.5;
-    const live = smallIsLive ? sp.small : sp.big;
+    let live;
+    if (this.mode === 'hard' && (cfg.split === 'wide' || cfg.split === 'blankSkew')) {
+      // (81차 하드모드) 3R 넓게 / 4R 공포탄 쪽으로 기운 분포
+      live = pickWeighted(rng, livePrior(cfg, total)).live;
+    } else {
+      // (50차) 실탄/공포탄은 최대한 비슷하게 (shellSplits)
+      const sp = pickWeighted(rng, shellSplits(total));
+      const smallIsLive = rng() < 0.5;
+      live = smallIsLive ? sp.small : sp.big;
+    }
     const blank = total - live;
+    this.spent = { live: 0, blank: 0 };
+    this.loadSeq = (this.loadSeq ?? 0) + 1;
 
     const types = [...Array(live).fill('live'), ...Array(blank).fill('blank')];
     this.shells = shuffle(rng, types).map((type) => ({
@@ -486,7 +603,7 @@ export class Game {
 
     const given = { player: [], dealer: [] };
     const lost = { player: [], dealer: [] }; // (51차) 칸이 꽉 차서 못 받은 아이템 (상자에서 보여 주기만 하고 도로 들어감)
-    const count = itemsForLoad(this.round, total, rng);
+    const count = itemsForLoad(this.round, total, rng, this.mode);
     for (const side of ['player', 'dealer']) {
       // (59차 사용자) 변환기 조건 — 이미 갖고 있으면 안 나옴 / 한 번에 두 개 이상 안 나옴 /
       // 지금 가진 개수 + 이번에 받는 개수(±1 적용 뒤)가 3개 이상일 때만 나옴
@@ -497,7 +614,10 @@ export class Game {
       // (66차 사용자) 1라운드에는 알약·변환기가 나오지 않음
       if (this.round === 1) convOk = false;
       const pick = () => {
-        const pool = ITEM_IDS.filter((x) => (x !== 'converter' || convOk) && (x !== 'phone' || phoneOk) && (x !== 'pill' || this.round !== 1));
+        // (81차) 하드 4R(회복 없음)에는 담배·알약이 나오지 않는다
+        const pool = ITEM_IDS.filter(
+          (x) => (x !== 'converter' || convOk) && (x !== 'phone' || phoneOk) && (x !== 'pill' || (this.round !== 1 && !cfg.noHeal)) && (x !== 'cigarette' || !cfg.noHeal),
+        );
         // (66차 사용자) 알약은 다른 아이템보다 30% 덜 나옴 (가중치 0.7)
         const id = pickWeighted(rng, pool.map((x) => ({ x, w: ITEM_WEIGHT[x] ?? 1 }))).x;
         if (id === 'converter') convOk = false;
@@ -521,7 +641,8 @@ export class Game {
 
     this._emit({
       type: 'reload',
-      total, // 총 개수는 모든 라운드 공개
+      total, // 총 개수는 (하드 4R 을 빼고) 모든 라운드 공개
+      hideTotal: !!cfg.hideTotal,
       live: cfg.revealCounts ? live : null,
       blank: cfg.revealCounts ? blank : null,
       itemsGiven: given,
@@ -532,8 +653,8 @@ export class Game {
 
   _endRound(result) {
     this.roundResult = result;
-    if (result === 'win' && this.round === FINAL_ROUND) this.phase = 'victory';
-    else if (result === 'lose' && this.round === FINAL_ROUND) this.phase = 'gameOver';
+    if (result === 'win' && this.round === this.finalRound) this.phase = 'victory';
+    else if (result === 'lose' && this.round >= 3) this.phase = 'gameOver'; // 일반 3R / 하드 3R·4R 에서 지면 게임 오버
     else this.phase = 'roundOver';
     this._emit({ type: 'roundEnd', round: this.round, result, phase: this.phase });
   }

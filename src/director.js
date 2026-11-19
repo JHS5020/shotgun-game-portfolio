@@ -8,7 +8,7 @@ import { slotPos, RIM_TOP, HALF_W, RIM_W, NEAR_Z, TZ } from './scene/table.js';
 import { CUFF_POINT, CUFF_VIEW, SAW_VIEW, GRIP_FIST, CUFF_IDLE_GAZE, BOW_GAZE } from './scene/stage.js';
 import { ITEMS } from './engine/items.js';
 import { TUNE } from './tune.js';
-import { LINES } from './ui/lines.js';
+import { LINES, HARD_LINES } from './ui/lines.js';
 
 const T = TABLE_Y;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -65,6 +65,8 @@ export class Director {
 
   reset() {
     this.round = 1;
+    this.hard = false; // (81차) 하드모드: 대사 거의 없음·왼쪽 위 정보 없음·가면
+    this.noHeal = false; // 하드 4R: 전광판 목숨이 모두 지지직 번개 (회복 불가)
     this.hud.sayClear?.();
     this.maxHp = 3;
     this.hp = { player: 3, dealer: 3 };
@@ -74,6 +76,8 @@ export class Director {
     this.cuffMesh = { player: null, dealer: null };
     this.dead = false;
     this.stage.dealer.userData.setMood('smile'); // 새 게임: 실실 웃는 얼굴
+    this.stage.dealer.userData.setHard?.(false);
+    this.stage.dealer.userData.setLockSmile?.(false);
     this.holds = this.holds ?? new Set();
     this._release = null; // (멈춰 있던 연출은 이어서 진행하지 않는다)
     this.fallen = false; // 실탄/알약으로 암전된 상태 (소생 연출 대기)
@@ -130,7 +134,7 @@ export class Director {
   drawLed(blink = null, on = true, hp = this.hp) {
     // (76차) hp 를 복사해서 넘긴다 — 예전엔 this.hp 그 자체를 넘겨서, 3라운드 잡음 번개가 다시 그릴 때(_last)
     // 아직 보여 주기 전의 새 목숨이 미리 그려졌다 (회복 전 6 → 5 → 6 으로 보이던 것)
-    this.stage.table.led.draw({ round: this.round, hp: { ...hp }, maxHp: this.maxHp, blink, on });
+    this.stage.table.led.draw({ round: this.round, hp: { ...hp }, maxHp: this.maxHp, blink, on, allNoisy: this.noHeal });
   }
   /** (51차 사용자) 목숨이 바뀔 때: 깜빡이지 않고 시점이 간 뒤 잠깐 있다가 "띵" 한 번에 바뀐다 (여러 칸도 한꺼번에) */
   async ledChange(side, from, to) {
@@ -182,6 +186,9 @@ export class Director {
     const st = this.stage;
     this.round = e.round;
     this.maxHp = e.maxHp;
+    this.noHeal = !!e.noHeal;
+    // (81차 하드모드) 4라운드: 맞아도 항상 웃는 얼굴
+    if (this.hard) st.dealer.userData.setLockSmile?.(e.round === 4);
     this.r1Talked = false;
     this.countShown = false;
     this.hp = { player: e.maxHp, dealer: e.maxHp };
@@ -210,7 +217,7 @@ export class Director {
     st.gazeAtPlayer();
     await this.peekBoard(() => this.ledFill());
     // (68차 사용자) 딜러 한마디 — 라운드 시작 (2라운드는 말 없음)
-    const line = LINES.roundStart[e.round];
+    const line = (this.hard ? HARD_LINES : LINES).roundStart[e.round];
     if (line) await this.say(line, 1500);
     // (50차 사용자) 라이프 확인 뒤, 아이템을 받기 전에: 지난 라운드 아이템이 남아 있으면 칸 묶음 판째 바뀐다
     const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
@@ -230,10 +237,11 @@ export class Director {
     const st = this.stage;
     const known = e.live !== null;
     // (69차 사용자) 딜러 말은 1라운드 첫 장전에만 (탄 공개 + 장전 중)
-    const talk = this.round === 1 && known && !this.r1Talked;
+    const talk = this.round === 1 && known && !this.r1Talked && !this.hard;
     if (talk) this.r1Talked = true;
     this.tally = known ? { live: e.live, blank: e.blank } : null;
-    this.shellsLeft = e.total;
+    const hideTotal = !!e.hideTotal; // (81차 하드 4R) 총 개수도 비공개 — 탄 막대를 뒤집지 않고, 장전 모션도 개수와 상관없이 한 번
+    this.shellsLeft = hideTotal ? null : e.total;
     this.countShown = false; // (74차 사용자) 왼쪽 위 남은 탄은 탄 막대로 공개한 뒤부터
     // (79차) 장전 전에 남은 꽂힌 돋보기·잘린 조각도 순식간에 없애지 않고 작아지며 사라짐 (탄피는 아래 탄 확인 때 흐려지며)
     if (st.stuck.length || st.cutPiece) {
@@ -249,7 +257,8 @@ export class Director {
       this.sound.whirr();
       await st.supplyItems(e.itemsGiven, () => this.sound.insert(), e.itemsLost, async (side) => {
         if (side !== 'player') return wait(700);
-        await this.say('아쉽겠군... 더 이상 가질 수 없는데.');
+        if (!this.hard) await this.say('아쉽겠군... 더 이상 가질 수 없는데.');
+        else await wait(700);
       });
       await wait(400);
     }
@@ -259,13 +268,17 @@ export class Director {
     const types = known ? shuffled([...Array(e.live).fill('live'), ...Array(e.blank).fill('blank')]) : Array(e.total).fill('unknown');
     // 탄 확인으로 확대되는 동안 지난 장전의 탄피를 치운다
     // (2026-11-15 사용자 27차) 탄 확인하러 가는 시선을 더 빠르게 (0.85 → 0.6초)
-    await Promise.all([st.look('strip', 600, ease.inOut), wait(120).then(() => st.clearShells(380))]);
-    await st.table.flipStrip(types, {
-      onWhirr: () => this.sound.whirr(),
-      onClack: () => this.sound.clack(),
-      // 1라운드에서만 딜러가 말로 설명한다 (참고 GIF). 그 뒤로는 탄 막대만 보고 판단
-      hold: () => ((this.countShown = true), this.onCount?.(), talk ? this.say(LINES.shellCount(e.live, e.blank), 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
-    });
+    if (hideTotal) {
+      await Promise.all([wait(500), wait(120).then(() => st.clearShells(380))]);
+    } else {
+      await Promise.all([st.look('strip', 600, ease.inOut), wait(120).then(() => st.clearShells(380))]);
+      await st.table.flipStrip(types, {
+        onWhirr: () => this.sound.whirr(),
+        onClack: () => this.sound.clack(),
+        // 1라운드에서만 딜러가 말로 설명한다 (참고 GIF). 그 뒤로는 탄 막대만 보고 판단
+        hold: () => ((this.countShown = true), this.onCount?.(), talk ? this.say(LINES.shellCount(e.live, e.blank), 1200).then(() => wait(700)) : wait(known ? 1900 : 1600)),
+      });
+    }
     // 딜러가 총을 잡고 한 발씩 철컥철컥 장전
     st.gazeAt(st.gun.position);
     await st.look('sit', 600);
@@ -273,13 +286,13 @@ export class Director {
     await st.dealerMoveGun(['dealerReady'], 650, st.gripReady());
     // (68차 사용자) 1라운드: 장전하면서 「순서는 나도 모르지.」
     if (talk && LINES.loading1) this.say(LINES.loading1, 1400);
-    await this._dealerLoad(e.total);
+    await this._dealerLoad(hideTotal ? 1 : e.total, hideTotal); // (81차) 비공개일 땐 몇 발이든 같은 모션 한 번
     // (2026-11-13 사용자) 장전 뒤 펌프는 당기지 않는다 — 다 넣으면 총은 바로 테이블로 내려가고, 그와 동시에 내 시선도 내 차례 화면으로
     st.gazeAtPlayer();
     await Promise.all([st.dealerDropGun(), this.goHome(650)]);
   }
   /** 딜러가 탄을 장전한다: 탄은 그리지 않고, 오른손으로 총 아래 장전구에 한 발씩 밀어 넣듯 착… 착… (조금 느긋하게) */
-  async _dealerLoad(n) {
+  async _dealerLoad(n, slow = false) {
     const st = this.stage;
     // (2026-11-14 사용자) 장전하는 동안 총이 아니라 나를 본다 — "어떤 순서로 넣는지 너는 모른다"는 듯. 아래를 내려다보지 않는다
     st.gazeAtPlayer();
@@ -294,7 +307,7 @@ export class Director {
         this.sound.shellLoad();
         // (2026-11-15 사용자) 탄 넣는 속도 조금 더 빠르게 (200+90 → 160+60ms) → (27차) 20% 더 빠르게 (128+48ms)
         await animate(
-          128, // (52차) 51차에 잘못 알아듣고 40% 빠르게 했던 것 되돌림
+          slow ? 520 : 128, // (52차) 51차에 잘못 알아듣고 40% 빠르게 했던 것 되돌림 / (81차) 개수 비공개 땐 한 번을 천천히
           (k) => {
             const a = Math.sin(k * Math.PI);
             tq.setFromAxisAngle(ax, -a * 0.32);
@@ -1555,7 +1568,8 @@ export class Director {
       const lens1 = m.position.clone();
       const peer = animate(2600, (k) => m.position.copy(lens1).add(V(-0.006 * k, -0.004 * k, 0.01 * k)), ease.inOut);
       await wait(240);
-      await this.say(Math.random() < 0.5 ? '흥미롭군…' : '아주 흥미롭군…', 1400);
+      if (!this.hard) await this.say(Math.random() < 0.5 ? '흥미롭군…' : '아주 흥미롭군…', 1400);
+      else await wait(1400);
       await Promise.all([wait(1200), peer]);
       // 고개를 되돌리는 것과 동시에, 손은 렌즈를 눈에서 떼며 바깥으로 가볍게 뿌리듯 놓는다 (한 동작)
       // (2026-11-15 사용자 27차) 힘주어 휙 던지지 않는다 — 각지게 꺾이거나 중간에 끊기지 않고, 손은 놓은 뒤에도 같은 흐름으로 제자리로

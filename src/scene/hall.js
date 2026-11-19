@@ -559,6 +559,7 @@ export const HALL_TUNE = {
 
 export function buildHall(scene, DOOR_Z, opts = {}) {
   const clean = !!opts.clean;
+  const hard = !!opts.hard; // (81차 하드모드) 복도의 푸른 클럽빛이 붉은기 도는 빛으로, 흡연자 대신 비웃는 마네킹
   const g = new THREE.Group();
   const side = THREE.DoubleSide;
   // ── 치수 ──
@@ -923,7 +924,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   };
   // (57차 사용자) 흰 빛이 동그랗게 딱 떨어져 볼품없음 → 가장자리를 완전히 흐리게(penumbra 1), 멀어질수록 빨리 약해지게(decay 2), 세기 낮춤
   // (58차 사용자) 흡연자 위 갓등은 예전처럼 밝게 — 이곳은 밝아야 함 (가장자리만 조금 부드럽게)
-  const keyNear = new THREE.SpotLight(0xdfe6ff, 11, 7, 0.95, 0.75, 1.4); // (61차 사용자) 너무 밝아 분위기가 안 삶 → 절반
+  const keyNear = new THREE.SpotLight(hard ? 0xffd9d0 : 0xdfe6ff, 11, 7, 0.95, 0.75, 1.4); // (61차 사용자) 너무 밝아 분위기가 안 삶 → 절반
   keyNear.position.set(0.25, CY - 0.1, DOOR_Z + 1.75);
   keyNear.target.position.set(0.45, 0, DOOR_Z + 1.55);
   keyNear.castShadow = true;
@@ -939,14 +940,14 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   const hiLights = [];
   {
     const x = colX - 1.4, z = FZ + 3.0;
-    const L = new THREE.SpotLight(0xd6defa, 4.5, 0, 1.0, 1, 2);
+    const L = new THREE.SpotLight(hard ? 0xffd2c8 : 0xd6defa, 4.5, 0, 1.0, 1, 2);
     L.position.set(x, CE - 0.25, z);
     L.target.position.set(x + 0.2, -FL, z);
     g.add(L, L.target);
     fixture(x, CE - 0.18, z);
     hiLights.push(L);
   }
-  const moon = new THREE.DirectionalLight(0xc8d2ff, 0.06);
+  const moon = new THREE.DirectionalLight(hard ? 0xffc8c0 : 0xc8d2ff, 0.06);
   moon.position.set(railX + 3, CE + 4, FZ - 2);
   moon.target.position.set(railX + 1, -FL, midZ);
   g.add(moon, moon.target);
@@ -1021,7 +1022,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   doorway(6.8, -2 * FL, FZ, 0, 0);
 
   // 1층 클럽 불빛: 아래에서 올라와 벽·천장·구조물에 번쩍 (56차: 바탕에 깔리던 어두운 파랑 없앰 — 반짝일 때만 닿는 곳이 밝아지고, 안 닿는 곳도 있음)
-  const BLUE = 0x2f5cff;
+  const BLUE = hard ? 0xff3a1c : 0x2f5cff;
+  const ALT = hard ? 0xd01e58 : 0x6a3cff;
   const pools = [];
   const addPool = (x, y, z, ry, w, h, ph, color = BLUE, rx = 0) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: glowTex, color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -1033,17 +1035,17 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   for (let i = 0; i < 22; i++) {
     const y = -2.4 * FL + Math.pow(rnd(), 1.5) * 2.7 * FL;
     const sz = 3 + rnd() * 5;
-    addPool(farX - 0.02, y, FZ + 1 + rnd() * (bathZ + 2 - FZ), -Math.PI / 2, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : 0x6a3cff);
+    addPool(farX - 0.02, y, FZ + 1 + rnd() * (bathZ + 2 - FZ), -Math.PI / 2, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : ALT);
   }
   for (let i = 0; i < 10; i++) {
     const y = -2.4 * FL + Math.pow(rnd(), 1.5) * 2.7 * FL;
     const sz = 3 + rnd() * 4;
-    addPool(-W + rnd() * (farX + W), y, FZ + 0.02, 0, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : 0x6a3cff);
+    addPool(-W + rnd() * (farX + W), y, FZ + 0.02, 0, sz * (1 + rnd()), sz, rnd() * 9, rnd() < 0.8 ? BLUE : ALT);
   }
   for (let i = 0; i < 6; i++) addPool(railX + 1 + rnd() * (farX - railX - 2), CE - 0.03, FZ + 1 + rnd() * (bathZ - FZ), 0, 4 + rnd() * 3, 4 + rnd() * 3, rnd() * 9, BLUE, Math.PI / 2); // 천장에 비친 빛
   const haze = [];
   for (let i = 0; i < 16; i++) {
-    const mat = new THREE.SpriteMaterial({ map: glowTex, color: rnd() < 0.85 ? 0x2a50ff : 0x5a3aff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const mat = new THREE.SpriteMaterial({ map: glowTex, color: hard ? (rnd() < 0.85 ? 0xff3016 : 0xb81850) : rnd() < 0.85 ? 0x2a50ff : 0x5a3aff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
     const sp = new THREE.Sprite(mat);
     const y = -2.6 * FL + Math.pow(rnd(), 1.3) * 2.6 * FL;
     const sz = 3 + rnd() * 5;
@@ -1054,14 +1056,14 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   }
   const sweeps = [];
   for (let i = 0; i < 5; i++) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.8), new THREE.MeshBasicMaterial({ map: glowTex, color: 0x2a50ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.8), new THREE.MeshBasicMaterial({ map: glowTex, color: hard ? 0xff3016 : 0x2a50ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.position.set(-W + 0.01, 1.6, DOOR_Z + 0.9 + i * (LEN / 5));
     m.rotation.set(0, Math.PI / 2, 0.35);
     g.add(m);
     sweeps.push({ m, ph: i * 0.37 });
   }
   // 그림자 드리우는 푸른 빛: 난간 바깥 아래에서 왼쪽 벽 쪽으로 (난간 기둥·바닥 그림자가 벽에)
-  const shadowSpot = new THREE.SpotLight(0x3a62ff, 0, 24, 0.6, 0.55, 1.3);
+  const shadowSpot = new THREE.SpotLight(hard ? 0xff4524 : 0x3a62ff, 0, 24, 0.6, 0.55, 1.3);
   shadowSpot.castShadow = true;
   shadowSpot.shadow.mapSize.set(1024, 1024);
   shadowSpot.shadow.camera.near = 0.5;
@@ -1072,15 +1074,15 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   g.add(shadowSpot, shadowSpot.target);
   for (const o of shadowers) o.castShadow = true;
   // 흡연자에게 닿는 아래 불빛
-  const upLight = new THREE.SpotLight(0x4a6cff, 0, 9, 0.32, 0.5, 1.2);
+  const upLight = new THREE.SpotLight(hard ? 0xff5a38 : 0x4a6cff, 0, 9, 0.32, 0.5, 1.2);
   upLight.position.set(railX + 1.6, -3.2, DOOR_Z + 1.9);
   upLight.target.position.set(railX - 0.45, 1.15, DOOR_Z + 1.6);
   g.add(upLight, upLight.target);
-  const blue1 = new THREE.PointLight(0x2a5cff, 0, 26, 1.0);
+  const blue1 = new THREE.PointLight(hard ? 0xff2e14 : 0x2a5cff, 0, 26, 1.0);
   blue1.position.set(farX - 2, -2.2 * FL, DOOR_Z + 2.5);
-  const blue2 = new THREE.PointLight(0x3a40ff, 0, 26, 1.0);
+  const blue2 = new THREE.PointLight(hard ? 0xd0224a : 0x3a40ff, 0, 26, 1.0);
   blue2.position.set(farX - 2.5, -2.2 * FL, DOOR_Z + 7.0);
-  const blue4 = new THREE.PointLight(0x2a50ff, 0, 22, 1.0);
+  const blue4 = new THREE.PointLight(hard ? 0xff3a18 : 0x2a50ff, 0, 22, 1.0);
   blue4.position.set(farX * 0.45, -2.2 * FL, FZ + 2.2);
   g.add(blue4);
   const brightL = new THREE.HemisphereLight(0xffffff, 0x8899aa, 0); // 테스트 [💡 복도 환하게]
@@ -1118,13 +1120,40 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     });
   }
 
+  // (81차 하드모드) 난간 너머 맞은편·정면 통로에서 배를 잡고 웃으며 나를 손가락질하는 마네킹 (공포감)
+  const mannMats = [];
+  if (hard) {
+    const mats = [0, 1, 2].map(() => new THREE.MeshStandardMaterial({ color: 0xd2c8bd, roughness: 0.55, emissive: 0x3a1410, emissiveIntensity: 0.1 }));
+    for (const m of mats) mannMats.push({ m, ph: rnd() * 9 });
+    const mouthM = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    let mi = 0;
+    // (81차 사용자) 마네킹은 내가 지나다니는 복도(x≈0, 문~화장실 사이)를 향한다 — 얼굴과 손가락 모두. 아래층이면 손가락이 위를 가리킨다
+    const place = (x, y, z) => {
+      const tz = Math.min(bathZ - 0.6, Math.max(DOOR_Z + 1.2, z));
+      const dx = -0.08 - x;
+      const dz = tz - z;
+      const pitch = Math.atan2(1.5 - (y + 1.4), Math.hypot(dx, dz));
+      const man = makeMannequin(mats[mi++ % 3], mouthM, rnd, pitch);
+      man.position.set(x, y, z);
+      man.rotation.y = Math.atan2(dx, dz) + (rnd() - 0.5) * 0.08;
+      man.scale.setScalar(1.0 + rnd() * 0.12);
+      g.add(man);
+    };
+    // 맞은편 통로(우리 쪽 난간 줄 ex 바로 안쪽): 우리를 향해(-x)
+    for (const [k, zs] of [[0, [FZ + 2.4, FZ + 4.6, FZ + 7.6, FZ + 10.4]], [1, [FZ + 3.2, FZ + 6.2, FZ + 9.4]], [2, [FZ + 2.8, FZ + 5.4, FZ + 8.8]]])
+      for (const z of zs) place(ex + 0.5, -k * FL, z);
+    // 정면 통로(fz1 난간 줄 안쪽): 우리를 향해(+z)
+    for (const [k, xs] of [[0, [2.2, 4.4, 6.0]], [1, [1.6, 3.4, 5.4]], [2, [2.6, 4.8]]])
+      for (const x of xs) place(x, -k * FL, fz1 - 0.5);
+  }
+
   // ═════════ 화장실 ═════════
   const bz0 = bathZ;
   const bz1 = bathZ + BD;
   const bmz = (bz0 + bz1) / 2;
   const bw = BR - BL;
   const bmx = (BR + BL) / 2;
-  const wallMat = (wm, hm, u0 = 0) => new THREE.MeshStandardMaterial({ map: dirtyTileTex(wm, hm, u0), roughness: 0.62, side });
+  const wallMat = (wm, hm, u0 = 0) => new THREE.MeshStandardMaterial({ map: clean ? cleanTileTex(wm, hm) : dirtyTileTex(wm, hm, u0), roughness: clean ? 0.38 : 0.62, side });
   plane(BD, BH, wallMat(BD, BH), BL, BH / 2, bmz, Math.PI / 2);
   plane(bw, BH, wallMat(bw, BH), bmx, BH / 2, bz1, Math.PI);
   // 앞 벽 (문 구멍 가운데 x=0)
@@ -1132,7 +1161,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   plane(BR - 0.5, BH, wallMat(BR - 0.5, BH), (BR + 0.5) / 2, BH / 2, bz0 + 0.004);
   plane(1.0, BH - 2.15, wallMat(1.0, BH - 2.15), 0, (BH + 2.15) / 2, bz0 + 0.004);
   // 오른쪽: 어둡게 칠한 칸막이 벽
-  plane(BD, BH, new THREE.MeshStandardMaterial({ map: scrawlTex(BD, BH), roughness: 0.7, side }), BR, BH / 2, bmz, -Math.PI / 2);
+  plane(BD, BH, new THREE.MeshStandardMaterial({ map: clean ? cleanTileTex(BD, BH, true) : scrawlTex(BD, BH), roughness: clean ? 0.45 : 0.7, side }), BR, BH / 2, bmz, -Math.PI / 2);
   // (55차 사용자) 오른쪽 벽을 밀어 넓힘 → 그 벽 앞에 닫힌 변기 칸 문 두 개 (칸막이 + 문 + 아래 틈 + 손잡이·잠금 표시)
   {
     const stallMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x2a2422, roughness: 0.7 }, 'paint'));
@@ -1154,7 +1183,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   // 바닥 (깨진 체크 타일)
   plane(bw, BD, new THREE.MeshStandardMaterial({ map: brokenFloorTex([bw / 0.6, BD / 0.6], clean), roughness: 0.75 }), bmx, 0.001, bmz, 0, -Math.PI / 2);
   // 천장 (네모 판)
-  plane(bw, BD, new THREE.MeshStandardMaterial({ map: bigTileTex([bw / 0.6, BD / 0.6], true), roughness: 0.9, side }), bmx, BH, bmz, 0, Math.PI / 2);
+  plane(bw, BD, new THREE.MeshStandardMaterial({ map: bigTileTex([bw / 0.6, BD / 0.6], true, clean), roughness: 0.9, side }), bmx, BH, bmz, 0, Math.PI / 2);
   // 세면대: 왼쪽 벽을 따라 긴 판 + 세면기 셋 + 수도꼭지
   const counterMat = new THREE.MeshStandardMaterial(withGrit({ color: 0x2c2826, roughness: 0.55 }, 'paint'));
   const CZ0 = bz0 + 0.15, CZ1 = bz0 + 2.75;
@@ -1206,6 +1235,9 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   g.add(disp);
 
   // 일반 모드만: 깨진 거울 조각·기계·엉킨 전선·약병·깨진 타일 조각
+  const pillMats = [];
+  let pillHit = null;
+  let pillArrow = null;
   if (!clean) {
     const shard = new THREE.MeshStandardMaterial({ color: 0x55606a, metalness: 0.8, roughness: 0.2, side });
     for (let i = 0; i < 16; i++) {
@@ -1282,9 +1314,43 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     g.add(pill);
     g.userData.pillBottle = pill;
     g.userData.devScreen = scrMat;
+    // (81차 하드모드) 약병이 하드모드 입구 — 문처럼 노란 화살표·빛으로 표시하고, 병보다 큰 보이지 않는 상자로 누르기 쉽게
+    pill.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      o.material.emissive = new THREE.Color(0xffc23a);
+      o.material.emissiveIntensity = 0;
+      pillMats.push(o.material);
+    });
+    pillHit = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.34), new THREE.MeshBasicMaterial({ visible: false }));
+    pillHit.position.copy(pill.position);
+    pillHit.position.y += 0.05;
+    g.add(pillHit);
+    {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0);
+      sh.lineTo(0.09, 0.1);
+      sh.lineTo(0.036, 0.1);
+      sh.lineTo(0.036, 0.22);
+      sh.lineTo(-0.036, 0.22);
+      sh.lineTo(-0.036, 0.1);
+      sh.lineTo(-0.09, 0.1);
+      sh.closePath();
+      const am = new THREE.MeshBasicMaterial({ color: 0xffcc33, transparent: true, opacity: 0, depthWrite: false, side });
+      pillArrow = new THREE.Group();
+      pillArrow.add(new THREE.Mesh(new THREE.ShapeGeometry(sh), am));
+      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: softDot(), color: 0xffaa22, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      gl.position.set(0, 0.11, -0.01);
+      pillArrow.add(gl);
+      pillArrow.userData.mats = [am, gl.material];
+      pillArrow.userData.baseY = pill.position.y + 0.16;
+      pillArrow.position.set(pill.position.x, pillArrow.userData.baseY, pill.position.z);
+      pillArrow.renderOrder = 5;
+      g.add(pillArrow);
+    }
   }
-  // (50차) 오래 방치된 화장실: 바닥 쓰레기·꽁초·찌그러진 캔·물웅덩이, 세면대 녹물 자국, 떨어진 타일 조각
-  {
+  // (50차) 오래 방치된 화장실: 바닥 쓰레기·꽁초·찌그러진 캔·물웅덩이, 세면대 녹물 자국, 떨어진 타일 조각 (하드 모드의 깨끗한 화장실에는 없음)
+  if (!clean) {
     const paperM = new THREE.MeshStandardMaterial({ color: 0x8f877a, roughness: 0.95 });
     for (let i = 0; i < 9; i++) {
       const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.03 + rnd() * 0.03, 0), paperM);
@@ -1330,12 +1396,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     }
   }
   // 형광등 (분홍빛이 도는 흐린 빛, 가끔 지직)
-  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x9a8a88, emissive: 0xffd8d0, emissiveIntensity: 2.2 });
+  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x9a8a88, emissive: clean ? 0xf4f6ff : 0xffd8d0, emissiveIntensity: 2.2 });
   const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.0, 8), tubeMat);
   tube.rotation.x = Math.PI / 2;
   tube.position.set(bmx + 0.2, BH - 0.04, bmz);
   g.add(tube);
-  const fluo = new THREE.PointLight(0xffd2c6, 7, 6, 1.5);
+  const fluo = new THREE.PointLight(clean ? 0xf2f4ff : 0xffd2c6, 7, 6, 1.5);
   fluo.position.set(bmx + 0.2, BH - 0.3, bmz);
   g.add(fluo);
 
@@ -1392,7 +1458,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     outLook: V(0.55, 1.5, DOOR_Z), // 문을 열었을 때: 통로를 따라 살짝 오른쪽
     doorZ: DOOR_Z,
   };
-  const st = { shine: 1 };
+  const st = { shine: 1, pillShine: 1 };
   // (60차 사용자) 게임 방 문을 차는 순간부터 복도의 모든 조명(클럽 푸른빛·달빛·작업등)이 게임 방까지 비추던 것 → 0.35초 만에 끔
   // 고정 조명은 매 프레임 처음 세기로 되돌린 뒤(아래 update 끝에서) 줄이므로 겹쳐서 계속 줄지 않는다
   const hallLights = [];
@@ -1441,7 +1507,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     shadowSpot.position.x = railX + 3.0 + Math.sin(t * 0.17 + 1) * 0.5;
     shadowSpot.target.position.z = shadowSpot.position.z * 0.6 + midZ * 0.4;
     brightL.intensity = HALL_TUNE.bright ? 2.2 : 0;
-    const flick = Math.sin(t * 37) > 0.97 || (Math.sin(t * 0.7) > 0.93 && Math.random() < 0.4);
+    const flick = !clean && (Math.sin(t * 37) > 0.97 || (Math.sin(t * 0.7) > 0.93 && Math.random() < 0.4)); // 깨끗한 화장실의 형광등은 깜빡이지 않는다
     tubeMat.emissiveIntensity = flick ? 0.35 : 2.2;
     fluo.intensity = flick ? 1.2 : 7;
     redLamp.intensity = 6 * (0.9 + Math.sin(t * 11) * 0.05 + (Math.random() < 0.02 ? -0.5 : 0));
@@ -1461,6 +1527,16 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     }
     arrow.userData.mats[0].opacity = show * 0.95;
     arrow.userData.mats[1].opacity = show * (0.35 + 0.35 * pulse);
+    // (81차) 약병: 같은 표시 (화살표가 병을 향해 콕콕)
+    if (pillArrow) {
+      const showP = st.pillShine * Math.min(1, Math.max(0, (st.age - 5) / 0.6));
+      pillArrow.position.y = pillArrow.userData.baseY + Math.abs(Math.sin(t * 3.5 + 1)) * 0.045;
+      pillArrow.userData.mats[0].opacity = showP * 0.95;
+      pillArrow.userData.mats[1].opacity = showP * (0.35 + 0.35 * pulse);
+      for (const m of pillMats) m.emissiveIntensity = showP * (0.05 + 0.5 * pulse);
+    }
+    // (81차 하드모드) 비웃는 마네킹: 붉은 번쩍임에 맞춰 흐릿하게 드러난다
+    for (const mm of mannMats) mm.m.emissiveIntensity = 0.1 + flash(mm.ph) * 1.5 * (0.7 + swell * 0.3) * G;
     if (smoker) smoker.update(t, dt, camPos);
     if (st.roomMode) {
       st.roomK = Math.min(1, (st.roomK || 0) + dt / 0.35);
@@ -1487,11 +1563,136 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     };
     setTimeout(step, 400);
   };
-  return { group: g, bathDoor, info, update, dispose, st };
+  return { group: g, bathDoor, info, update, dispose, st, pill: pillHit ? { group: g.userData.pillBottle, hit: pillHit } : null };
+}
+
+// (81차 하드모드) 배를 잡고 웃으며 손가락질하는 마네킹 — 얼굴은 없고(매끈), 크게 벌린 검은 입만. 앞(+z)을 본다.
+let _mannGeo = null;
+function makeMannequin(mat, mouthM, rand, pitch = 0) {
+  if (!_mannGeo) {
+    _mannGeo = {
+      leg: new THREE.CylinderGeometry(0.075, 0.052, 0.92, 8),
+      torso: new THREE.CylinderGeometry(0.15, 0.19, 0.62, 10),
+      chest: new THREE.SphereGeometry(0.19, 10, 8),
+      neck: new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8),
+      head: new THREE.SphereGeometry(0.115, 12, 10),
+      seg: new THREE.CylinderGeometry(1, 1, 1, 7),
+      joint: new THREE.SphereGeometry(1, 7, 6),
+      foot: new THREE.BoxGeometry(0.1, 0.06, 0.22),
+      mouth: new THREE.CircleGeometry(0.05, 12),
+    };
+  }
+  const G = _mannGeo;
+  const m = new THREE.Group();
+  const limb = (parent, a, b, r) => {
+    const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+    const seg = new THREE.Mesh(G.seg, mat);
+    seg.scale.set(r, d.length(), r);
+    seg.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    parent.add(seg);
+    const j = new THREE.Mesh(G.joint, mat);
+    j.scale.setScalar(r * 1.1);
+    j.position.set(...b);
+    parent.add(j);
+  };
+  // 다리: 살짝 벌리고 무릎을 조금 굽힘
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(G.leg, mat);
+    leg.position.set(sx * 0.17, 0.46, 0.02);
+    leg.rotation.z = -sx * 0.17;
+    m.add(leg);
+    const foot = new THREE.Mesh(G.foot, mat);
+    foot.position.set(sx * 0.255, 0.03, 0.07);
+    foot.rotation.y = sx * 0.2;
+    m.add(foot);
+  }
+  // 몸통: 골반에서 앞으로 숙임 (배를 잡고 웃는 자세)
+  const pelvis = new THREE.Group();
+  pelvis.position.set(0, 0.92, 0);
+  pelvis.rotation.x = 0.5 + rand() * 0.15;
+  m.add(pelvis);
+  const torso = new THREE.Mesh(G.torso, mat);
+  torso.position.y = 0.32;
+  pelvis.add(torso);
+  const chest = new THREE.Mesh(G.chest, mat);
+  chest.scale.set(1.0, 0.7, 0.75);
+  chest.position.y = 0.58;
+  pelvis.add(chest);
+  // 머리: 뒤로 젖힘 + 크게 벌린 검은 입
+  const neck = new THREE.Group();
+  neck.position.set(0, 0.68, 0);
+  neck.rotation.x = -(0.95 + rand() * 0.25);
+  pelvis.add(neck);
+  const nk = new THREE.Mesh(G.neck, mat);
+  nk.position.y = 0.04;
+  neck.add(nk);
+  const head = new THREE.Mesh(G.head, mat);
+  head.scale.set(0.9, 1.08, 1);
+  head.position.y = 0.19;
+  neck.add(head);
+  const mouth = new THREE.Mesh(G.mouth, mouthM);
+  mouth.scale.set(1.1, 1.5, 1);
+  mouth.position.set(0, 0.145, 0.112);
+  mouth.rotation.x = -0.12;
+  neck.add(mouth);
+  // 한 팔은 배를 잡고, 다른 팔은 앞(나)을 손가락질
+  limb(pelvis, [-0.22, 0.56, 0.0], [-0.3, 0.3, 0.13], 0.045);
+  limb(pelvis, [-0.3, 0.3, 0.13], [-0.1, 0.18, 0.2], 0.04);
+  // 손가락질하는 팔: 몸통 숙임과 상관없이 "복도 쪽"을 정확히 가리킨다 (pitch = 위로 들린 각도 — 아래층일수록 위를 가리킴)
+  {
+    const th = pelvis.rotation.x;
+    const S = [0.22, 0.92 + 0.56 * Math.cos(th), 0.56 * Math.sin(th)];
+    const d = [0.05, Math.sin(pitch), Math.cos(pitch)];
+    const len = Math.hypot(...d);
+    const at = (k) => [S[0] + (d[0] / len) * k, S[1] + (d[1] / len) * k, S[2] + (d[2] / len) * k];
+    limb(m, S, at(0.26), 0.045);
+    limb(m, at(0.26), at(0.5), 0.04);
+    limb(m, at(0.5), at(0.66), 0.014); // 쭉 뻗은 검지
+  }
+  return m;
+}
+
+// (81차 하드모드) 깨끗한 화장실 벽: 큰 타일(0.3m)·가는 줄눈·옅은 흐림뿐
+function cleanTileTex(wm, hm, dark = false) {
+  const PX = 110;
+  const W = Math.max(64, Math.round(wm * PX));
+  const H = Math.max(64, Math.round(hm * PX));
+  const t = canvasTex(W, H, (c, w, h) => {
+    const T = 0.3 * PX;
+    c.fillStyle = dark ? '#6f7275' : '#b8bcc0';
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i * T < w; i++)
+      for (let j = 0; j * T < h; j++) {
+        const v = (dark ? 96 : 204) + rnd() * 6;
+        c.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
+        c.fillRect(i * T + 1.5, h - (j + 1) * T + 1.5, T - 3, T - 3);
+      }
+    const gr = c.createLinearGradient(0, h, 0, 0);
+    gr.addColorStop(0, 'rgba(40,44,50,0.10)');
+    gr.addColorStop(1, 'rgba(255,255,255,0.0)');
+    c.fillStyle = gr;
+    c.fillRect(0, 0, w, h);
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
 }
 
 // 큰 네모 벽 타일 (분홍빛 도는 잿빛, 줄눈·얼룩·흘러내린 때). ceil = 천장 판(더 어둡고 누렇게)
-function bigTileTex(rep, ceil = false) {
+function bigTileTex(rep, ceil = false, clean = false) {
+  if (clean) {
+    return canvasTex(128, 128, (c, w, h) => {
+      c.fillStyle = '#7b7e80';
+      c.fillRect(0, 0, w, h);
+      const s = w / 2;
+      for (let i = 0; i < 2; i++)
+        for (let j = 0; j < 2; j++) {
+          const v = 176 + rnd() * 5;
+          c.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
+          c.fillRect(i * s + 2, j * s + 2, s - 4, s - 4);
+        }
+    }, rep);
+  }
   return canvasTex(128, 128, (c, w, h) => {
     c.fillStyle = '#231c1b';
     c.fillRect(0, 0, w, h);

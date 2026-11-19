@@ -1552,3 +1552,68 @@ button.st-guide:hover { color: #fff; border-color: #d0574a; }
   opacity: 0; pointer-events: none; transition: opacity 0.25s;
 }
 .toast.show { opacity: 1; }
+
+/* (81차 하드모드) 약병 고르기: 가운데 위에 병이 돌고, 그 밑에 이름·설명, 맨 아래 가운데 버튼 */
+.pill-ui {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--view-top, 0px);
+  height: var(--view-h, 100vh);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 24px max(28px, env(safe-area-inset-bottom));
+  pointer-events: none;
+  z-index: 30;
+  opacity: 0;
+  transition: opacity 0.35s;
+  font-family: 'Nanum Myeongjo', 'Batang', serif;
+  text-align: center;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.5) 45%, transparent 70%);
+}
+.pill-ui.show { opacity: 1; }
+.pill-ui.hidden { display: none; }
+.pill-name { color: #efe6d6; font-size: 24px; font-weight: 700; letter-spacing: 0.3em; text-shadow: 0 0 12px #000; }
+.pill-mode { color: #d8473a; font-size: 15px; letter-spacing: 0.5em; margin-top: 6px; text-shadow: 0 0 10px rgba(180, 30, 20, 0.7); }
+.pill-desc { color: #c9c0b2; font-size: 13px; line-height: 1.7; margin: 10px 0 16px; text-shadow: 0 0 8px #000; }
+.pill-btns { display: flex; gap: 18px; pointer-events: auto; }
+.pill-btns button {
+  font-family: inherit;
+  min-width: 150px;
+  padding: 12px 18px 12px calc(18px + 0.35em);
+  letter-spacing: 0.35em;
+  color: #d8cfc2;
+  background: rgba(10, 9, 8, 0.5);
+  border: none;
+  border-top: 1px solid rgba(220, 205, 185, 0.4);
+  border-bottom: 1px solid rgba(220, 205, 185, 0.4);
+  border-radius: 0;
+}
+.pill-btns button[data-act='pill-eat'] { color: #f0e2cf; font-weight: 700; border-color: rgba(190, 50, 38, 0.9); background: linear-gradient(90deg, transparent, rgba(120, 22, 16, 0.5), transparent); }
+@media (max-height: 520px), (max-width: 600px) {
+  .pill-name { font-size: 17px; }
+  .pill-mode { font-size: 12px; }
+  .pill-desc { font-size: 11px; line-height: 1.5; margin: 6px 0 10px; }
+  .pill-btns button { min-width: 120px; padding: 9px 12px; }
+}
+
+/* (81차 사용자) 세로 휴대폰: 자막·말 상자·안내 띠는 위아래 검은 띠가 아니라 16:9 그림 안쪽 아래에 (--view-bot = 아래 검은 띠 높이, --view-h = 그림 높이) */
+.say-wrap { bottom: calc(var(--view-bot, 0px) + var(--view-h, 100vh) * 0.18 + env(safe-area-inset-bottom)); }
+.banner { bottom: calc(var(--view-bot, 0px) + 18px + env(safe-area-inset-bottom)); }
+.caption-wrap { bottom: calc(var(--view-bot, 0px) + 76px + env(safe-area-inset-bottom)); }
+@media (max-height: 520px), (max-width: 600px) {
+  .say-wrap { bottom: calc(var(--view-bot, 0px) + var(--view-h, 100vh) * 0.13 + env(safe-area-inset-bottom)); }
+  .banner { bottom: calc(var(--view-bot, 0px) + 10px + env(safe-area-inset-bottom)); }
+}
+@media (orientation: portrait) {
+  .say { font-size: clamp(12px, 3.4vw, 16px); padding: 7px 12px; min-width: 0; }
+  .pill-ui { padding-bottom: 8px; }
+}
+@media (orientation: portrait) {
+  .pill-name { font-size: 14px; letter-spacing: 0.2em; }
+  .pill-mode { font-size: 10px; margin-top: 2px; }
+  .pill-desc { font-size: 9.5px; line-height: 1.35; margin: 4px 0 6px; }
+  .pill-btns button { padding: 6px 10px; min-width: 96px; font-size: 12px; }
+}
