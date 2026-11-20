@@ -2015,7 +2015,7 @@ export function makeCapsule({ r = 0.0098, len = 0.06, detail = true } = {}) {
   };
   const mat = (color, emis, map = null) =>
     detail
-      ? new THREE.MeshPhysicalMaterial({ color, roughness: 0.18, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.12, emissive: emis, emissiveIntensity: 0.55, map, side: THREE.DoubleSide })
+      ? new THREE.MeshPhysicalMaterial({ color, roughness: 0.18, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.12, emissive: emis, emissiveIntensity: 0.35, map, side: THREE.DoubleSide })
       : new THREE.MeshStandardMaterial({ color, roughness: 0.3, emissive: emis, emissiveIntensity: 0.4 });
   // 파란 몸통의 작은 흰 각인 (가까이서만 보임)
   let imprint = null;
@@ -2024,12 +2024,12 @@ export function makeCapsule({ r = 0.0098, len = 0.06, detail = true } = {}) {
     cv.width = 256;
     cv.height = 256;
     const c = cv.getContext('2d');
-    c.fillStyle = '#1d4fc4';
+    c.fillStyle = '#4c70a6';
     c.fillRect(0, 0, 256, 256);
     c.save();
     c.translate(128, 150);
     c.rotate(Math.PI / 2);
-    c.fillStyle = '#c9d4ee';
+    c.fillStyle = '#c3cbd8';
     c.font = 'bold 24px sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -2038,11 +2038,11 @@ export function makeCapsule({ r = 0.0098, len = 0.06, detail = true } = {}) {
     imprint = new THREE.CanvasTexture(cv);
     imprint.colorSpace = THREE.SRGBColorSpace;
   }
-  const red = new THREE.Mesh(new THREE.LatheGeometry(profile(rc, Lc, true), seg), mat(0xb3141a, 0x3a0406));
+  const red = new THREE.Mesh(new THREE.LatheGeometry(profile(rc, Lc, true), seg), mat(0x9a3034, 0x240909)); // (83차 사용자) 너무 빨갛지 않게 — 차분한 붉은 갈색
   red.rotation.z = -Math.PI / 2; // 둥근 끝이 왼쪽, 열린 끝이 오른쪽
   red.position.x = -len / 2 + rc;
   red.name = 'capRed';
-  const blue = new THREE.Mesh(new THREE.LatheGeometry(profile(r, Lb, false), seg, Math.PI), mat(imprint ? 0xffffff : 0x1d4fc4, 0x061a44, imprint));
+  const blue = new THREE.Mesh(new THREE.LatheGeometry(profile(r, Lb, false), seg, Math.PI), mat(imprint ? 0xffffff : 0x4c70a6, 0x101a2a, imprint)); // 너무 파랗지 않게 — 회색이 섞인 청색
   blue.rotation.z = Math.PI / 2; // 둥근 끝이 오른쪽, 열린 끝이 왼쪽
   blue.position.x = len / 2 - r;
   blue.name = 'capBlue';
@@ -2507,71 +2507,31 @@ export function makeDealer() {
     head.add(n);
   });
 
-  // (82차 사용자) 하드모드 가면: 원래 얼굴(얼굴형·눈코입·외알 안경·금)은 지우지 않고 그대로 두고,
-  //  그보다 작은 흰 가면 한 장을 얼굴 위에 "얹는다"(얼굴 표면을 따라 살짝 떠 있는 판 — 광대가 뚫고 나오지 않게 늘 얼굴보다 앞).
-  //  웃는 눈(가는 초승달)·큰 초승달 입 ↔ 한 번 맞으면 위아래로 뒤집은 슬픈 눈·입. 눈과 입은 뚫려 있는 느낌의 새까만 면.
-  const mono = head.getObjectByName('mono');
-  const monoZ0 = mono ? mono.position.z : 0;
-  let monoMaskZ = monoZ0;
+  // (83차 사용자) 하드모드 가면: 82차의 "작은 가면 + 원래 얼굴"은 부자연스러워서 81차 디자인(얼굴 전체를 덮는 큰 흰 가면 판, 원래 얼굴은 숨김)으로 되돌림.
+  //  가면 말고는 아무것도 덧붙이지 않는다(끈·외알 안경·금 없음). 눈은 가는 반달이 아니라 두껍고 큰 초승달, 입은 큰 초승달.
+  //  한 번 맞으면 눈·입을 위아래로 뒤집은 슬픈 얼굴. 눈과 입은 뚫려 있는 느낌의 새까만 면.
+  const plainFace = head.children.filter((c) => (c.isMesh && c !== face) || c.name === 'mono');
+  plainFace.push(face);
   {
     const maskGroup = new THREE.Group();
     maskGroup.visible = false;
-    // 가면 윤곽: 둥근 이마 → 광대에서 가장 넓고 → 아래로 좁아지는 둥근 턱 (얼굴보다 한 둘레 작다)
-    const MH = 0.142; // 가면 맨 위 y (이마가 조금 보이게 모자 챙보다 아래)
-    const MB = -0.178; // 턱 끝 y (원래 턱보다 위)
+    // 가면 윤곽: 위는 넓고 둥근 이마, 광대에서 가장 넓고, 아래로 갈수록 좁아지는 긴 턱
+    const MH = 0.19; // 가면 맨 위 y (모자 챙 아래)
+    const MB = -0.196; // 턱 끝 y
     const tOf = (y) => Math.min(1, Math.max(0, (MH - y) / (MH - MB)));
     const hwAt = (t) => {
-      let w = 0.166 * (1 - 0.72 * Math.pow(t, 2.3));
-      if (t < 0.24) w *= Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.24, 2))); // 둥근 이마
-      if (t > 0.86) w *= Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.86) / 0.14, 2))); // 둥근 턱
+      let w = 0.206 * (1 - 0.94 * Math.pow(t, 2.6));
+      if (t < 0.2) w *= 0.66 + 0.34 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.2, 2)));
       return w;
     };
-    // 얼굴 높이 지도(광선을 몇백 번만 쏴서 격자로 재고, 사이는 이어 계산) — 눈두덩처럼 꺼진 곳은 메워 가면이 평평하게 덮는다
-    const GX0 = -0.2, GY0 = -0.2, GS = 0.02, GN = 21, GM = 19;
-    const raw = new Float32Array(GN * GM);
-    for (let j = 0; j < GM; j++)
-      for (let i = 0; i < GN; i++) {
-        const x = GX0 + i * GS, y = GY0 + j * GS;
-        const z = surf(x, y);
-        raw[j * GN + i] = z || 0.17 * Math.sqrt(Math.max(0, 1 - (x / 0.222) ** 2 - (y / 0.232) ** 2));
-      }
-    let blur = raw.slice();
-    const K = [1, 4, 6, 4, 1];
-    for (let pass = 0; pass < 3; pass++) {
-      for (const dir of [0, 1]) {
-        const out = new Float32Array(GN * GM);
-        for (let j = 0; j < GM; j++)
-          for (let i = 0; i < GN; i++) {
-            let s = 0, w = 0;
-            for (let k = -2; k <= 2; k++) {
-              const ii = dir ? i : Math.min(GN - 1, Math.max(0, i + k));
-              const jj = dir ? Math.min(GM - 1, Math.max(0, j + k)) : j;
-              s += blur[jj * GN + ii] * K[k + 2];
-              w += K[k + 2];
-            }
-            out[j * GN + i] = s / w;
-          }
-        blur = out;
-      }
-    }
-    const samp = (arr, x, y) => {
-      const fx = Math.min(GN - 1.001, Math.max(0, (x - GX0) / GS));
-      const fy = Math.min(GM - 1.001, Math.max(0, (y - GY0) / GS));
-      const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
-      const a = arr[j * GN + i], b = arr[j * GN + i + 1], c = arr[(j + 1) * GN + i], d = arr[(j + 1) * GN + i + 1];
-      return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
-    };
-    // 가면 표면 z: (메운 얼굴 ⊔ 진짜 얼굴)을 부드럽게 합친 것 + 떠 있는 틈(가운데는 조금 더, 가장자리는 얼굴에 거의 붙음)
+    // 가면 표면 높이: 가운데가 앞으로 볼록, 가장자리·턱 끝은 뒤로 물러남
     const zAt = (x, y) => {
       const t = tOf(y);
-      const hw = Math.max(0.01, hwAt(t));
-      const e = Math.max(Math.min(1, Math.abs(x) / hw), t < 0.12 ? (0.12 - t) / 0.12 : 0, t > 0.85 ? (t - 0.85) / 0.15 : 0);
-      const a = samp(blur, x, y), b = samp(raw, x, y);
-      const sm = (a + b + Math.sqrt((a - b) * (a - b) + 0.006 * 0.006)) / 2;
-      return sm + 0.005 + 0.007 * (1 - e * e);
+      const u = Math.min(1, Math.abs(x) / 0.206);
+      return 0.15 + 0.075 * (1 - u * u) - 0.035 * Math.pow(t, 3) - 0.02 * Math.pow((y - 0.03) / 0.2, 2);
     };
-    const NS = 28;
-    const NT = 40;
+    const NS = 30;
+    const NT = 36;
     const pos = [];
     const idx = [];
     for (let j = 0; j <= NT; j++) {
@@ -2594,32 +2554,13 @@ export function makeDealer() {
     mg.setIndex(idx);
     mg.computeVertexNormals();
     const maskMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.38, metalness: 0.0, emissive: 0x4a473f, emissiveIntensity: 1, side: THREE.DoubleSide });
-    const shell = mesh(mg, maskMat);
-    maskGroup.add(shell);
-    // 가면 가장자리의 두께(둥근 테) — 옆에서 봐도 종이처럼 얇지 않게
-    {
-      const loop = [];
-      const NE = 40;
-      for (let j = 0; j <= NE; j++) {
-        const t = j / NE;
-        const y = MH + (MB - MH) * t;
-        const x = hwAt(t);
-        loop.push(new THREE.Vector3(x, y, zAt(x, y) - 0.0015));
-      }
-      for (let j = NE - 1; j >= 1; j--) {
-        const t = j / NE;
-        const y = MH + (MB - MH) * t;
-        const x = -hwAt(t);
-        loop.push(new THREE.Vector3(x, y, zAt(x, y) - 0.0015));
-      }
-      maskGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(loop, true), 160, 0.0024, 6, true), maskMat));
-    }
+    maskGroup.add(mesh(mg, maskMat));
     const hole = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }); // 뚫려 있는 듯한 새까만 면
-    const LIFT = 0.0012;
+    const LIFT = 0.003;
     // 위·아래 선 사이를 띠로 촘촘히 채워 가면 표면에 붙인다 (flipAbout: 그 y 를 기준으로 위아래를 뒤집음 = 슬픈 얼굴)
     const strip = (parent, top, bot, flipAbout = null) => {
       const N = top.length - 1;
-      const R = 5;
+      const R = 6;
       const pp = [];
       const ii = [];
       for (let i = 0; i <= N; i++)
@@ -2642,13 +2583,13 @@ export function makeDealer() {
       parent.add(m);
       return m;
     };
-    // 눈: 가는 초승달(위 선과 아래 선이 둘 다 위로 휘고, 가운데만 조금 두껍고 양 끝은 뾰족) — 바깥 끝이 살짝 높다
-    const EYE = { x: 0.079, y: 0.046, hw: 0.047, top: 0.03, bot: 0.018 };
+    // 눈: 두껍고 큰 초승달 (위·아래 선이 둘 다 위로 휘고, 가운데가 두껍고 양 끝은 뾰족) — 바깥 끝이 살짝 높다
+    const EYE = { x: 0.104, y: 0.04, hw: 0.064, top: 0.05, bot: 0.022 };
     const crescentEye = (parent, sx, flip) => {
-      const N = 24;
+      const N = 26;
       const cx = sx * EYE.x;
-      const ox = cx + sx * EYE.hw, oy = EYE.y + 0.006;
-      const ix = cx - sx * EYE.hw, iy = EYE.y - 0.006;
+      const ox = cx + sx * EYE.hw, oy = EYE.y + 0.008;
+      const ix = cx - sx * EYE.hw, iy = EYE.y - 0.008;
       const top = [];
       const bot = [];
       for (let i = 0; i <= N; i++) {
@@ -2656,13 +2597,13 @@ export function makeDealer() {
         const bx = ox + (ix - ox) * t;
         const by = oy + (iy - oy) * t;
         const sn = Math.sin(Math.PI * t);
-        top.push([bx, by + EYE.top * Math.pow(sn, 0.9)]);
-        bot.push([bx, by + EYE.bot * Math.pow(sn, 1.35)]);
+        top.push([bx, by + EYE.top * Math.pow(sn, 0.8)]);
+        bot.push([bx, by + EYE.bot * Math.pow(sn, 1.5)]);
       }
-      return strip(parent, top, bot, flip ? EYE.y + 0.012 : null);
+      return strip(parent, top, bot, flip ? EYE.y + 0.018 : null);
     };
     // 입: 얼굴 폭 대부분을 가로지르는 가늘고 긴 초승달 — 위 선은 얕게, 아래 선은 깊게 휘고 양 끝은 뾰족
-    const MOUTH = { hw: 0.104, yC: -0.06, dTop: 0.022, dBot: 0.052 };
+    const MOUTH = { hw: 0.15, yC: -0.024, dTop: 0.03, dBot: 0.07 };
     const crescentMouth = (parent, flip) => {
       const N = 34;
       const top = [];
@@ -2684,35 +2625,6 @@ export function makeDealer() {
     maskGroup.add(sad);
     for (const sx of [-1, 1]) crescentEye(sad, sx, true);
     crescentMouth(sad, true);
-    // 양옆 검은 끈: 가면 가장자리에서 머리 옆을 감아 뒤로
-    {
-      const band = new THREE.MeshStandardMaterial({ color: 0x121212, roughness: 0.8 });
-      const y = 0.04;
-      const rx = 0.222 * Math.sqrt(1 - (y / 0.232) ** 2) * 1.008; // 머리 겉면에 붙어 감긴다 (옆으로 튀어나오지 않게)
-      const rz = 0.17 * Math.sqrt(1 - (y / 0.232) ** 2) * 1.008;
-      const hx = hwAt(tOf(y)) - 0.004;
-      for (const sx of [-1, 1]) {
-        const pts = [new THREE.Vector3(sx * hx, y, zAt(sx * hx, y) - 0.002)];
-        const a0 = Math.asin(Math.min(0.99, (hx + 0.012) / rx));
-        for (let i = 0; i <= 6; i++) {
-          const a = a0 + (1.9 - a0) * (i / 6);
-          pts.push(new THREE.Vector3(sx * rx * Math.sin(a), y + 0.01 * (i / 6), rz * Math.cos(a)));
-        }
-        const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.0026, 5, false), band);
-        tube.scale.set(1, 1.3, 1); // 살짝 납작한 끈
-        tube.position.y = -y * 0.3;
-        maskGroup.add(tube);
-      }
-    }
-    // 외알 안경은 가면 위로 (가면 눈 위에 걸친 듯)
-    if (mono) {
-      let z = -1;
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        z = Math.max(z, zAt(mono.position.x + Math.cos(a) * 0.047, mono.position.y + Math.sin(a) * 0.042));
-      }
-      monoMaskZ = z + 0.009;
-    }
     maskParts.group = maskGroup;
     maskParts.happy = happy;
     maskParts.sad = sad;
@@ -2720,8 +2632,8 @@ export function makeDealer() {
   }
   const setHard = (on) => {
     hard = !!on;
+    for (const c of plainFace) c.visible = !hard;
     if (maskParts.group) maskParts.group.visible = hard;
-    if (mono) mono.position.z = hard ? monoMaskZ : monoZ0;
     reqMood = 'smile';
     applyMood();
   };

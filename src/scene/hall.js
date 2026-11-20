@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { makeDoor, makePillBottle } from './models.js';
 import { withGrit } from './grit.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -1127,6 +1128,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     for (const m of mats) mannMats.push({ m, ph: rnd() * 9 });
     const mouthM = new THREE.MeshBasicMaterial({ color: 0x000000 });
     let mi = 0;
+    // (83차 렉) 마네킹 18개 × 부품 수십 개를 재질별로 한 덩어리씩 합친다 (그리기 수백 번 → 4번). 빛 번쩍임으로 재질 값이 매 프레임 바뀌어 자동 합치기도 안 됐다
+    const parts = new Map();
     // (81차 사용자) 마네킹은 내가 지나다니는 복도(x≈0, 문~화장실 사이)를 향한다 — 얼굴과 손가락 모두. 아래층이면 손가락이 위를 가리킨다
     const place = (x, y, z) => {
       const tz = Math.min(bathZ - 0.6, Math.max(DOOR_Z + 1.2, z));
@@ -1137,8 +1140,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
       man.position.set(x, y, z);
       man.rotation.y = Math.atan2(dx, dz) + (rnd() - 0.5) * 0.08;
       man.scale.setScalar(1.0 + rnd() * 0.12);
-      man.userData.mannequin = true;
-      g.add(man);
+      man.updateMatrixWorld(true);
+      man.traverse((o) => {
+        if (!o.isMesh) return;
+        if (!parts.has(o.material)) parts.set(o.material, []);
+        parts.get(o.material).push(o.geometry.clone().applyMatrix4(o.matrixWorld));
+      });
     };
     // 맞은편 통로(우리 쪽 난간 줄 ex 바로 안쪽): 우리를 향해(-x)
     for (const [k, zs] of [[0, [FZ + 2.4, FZ + 4.6, FZ + 7.6, FZ + 10.4]], [1, [FZ + 3.2, FZ + 6.2, FZ + 9.4]], [2, [FZ + 2.8, FZ + 5.4, FZ + 8.8]]])
@@ -1146,6 +1153,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     // 정면 통로(fz1 난간 줄 안쪽): 우리를 향해(+z)
     for (const [k, xs] of [[0, [2.2, 4.4, 6.0]], [1, [1.6, 3.4, 5.4]], [2, [2.6, 4.8]]])
       for (const x of xs) place(x, -k * FL, fz1 - 0.5);
+    for (const [mat, geos] of parts) {
+      const mm = new THREE.Mesh(mergeGeometries(geos), mat);
+      mm.userData.noBake = true;
+      g.add(mm);
+      for (const gg of geos) gg.dispose();
+    }
   }
 
   // ═════════ 화장실 ═════════
@@ -1306,6 +1319,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     // 약병 (주황 갈색 병 + 흰 뚜껑 + 붙은 종이) — 나중에 하드 모드 진입용으로 반짝일 자리
     // (82차 사용자) 디테일을 올린 약병 (models.js makePillBottle: 속에 캡슐, 나사산, 톱니 뚜껑, 처방 종이)
     const pill = makePillBottle();
+    // (83차) 자동 합치기에서 뺀다 — 합쳐진 원본은 숨김 층으로 옮겨져서, 복제한 확대 병의 몸통/뚜껑이 따로 안 보이는 일이 있었다
+    pill.traverse((o) => (o.userData.noBake = true));
     pill.position.set(BL + 0.5, 0.932, bz0 + 1.3); // (50차) 세면기와 겹치지 않게 세면대 앞쪽 끝으로
     g.add(pill);
     g.userData.pillBottle = pill;
@@ -1392,12 +1407,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     }
   }
   // 형광등 (분홍빛이 도는 흐린 빛, 가끔 지직)
-  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x9a8a88, emissive: clean ? 0xff2a58 : 0xffd8d0, emissiveIntensity: 2.2 });
+  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x9a8a88, emissive: clean ? 0xffc6d6 : 0xffd8d0, emissiveIntensity: 2.2 }); // (83차) 하드: 덜 빨간 연분홍
   const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.0, 8), tubeMat);
   tube.rotation.x = Math.PI / 2;
   tube.position.set(bmx + 0.2, BH - 0.04, bmz);
   g.add(tube);
-  const fluo = new THREE.PointLight(clean ? 0xff2e5a : 0xffd2c6, 7, 6, 1.5);
+  const fluo = new THREE.PointLight(clean ? 0xffb4c8 : 0xffd2c6, 7, 6, 1.5);
   fluo.position.set(bmx + 0.2, BH - 0.3, bmz);
   g.add(fluo);
 
@@ -1505,8 +1520,9 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     brightL.intensity = HALL_TUNE.bright ? 2.2 : 0;
     const flick = !clean && (Math.sin(t * 37) > 0.97 || (Math.sin(t * 0.7) > 0.93 && Math.random() < 0.4)); // 깨끗한 화장실의 형광등은 깜빡이지 않는다
     // (81차 사용자) 하드 화장실은 밝은 흰 형광등이 아니라 클럽 조명 — 붉은 자홍빛이 박자에 맞춰 부풀었다 가라앉는다
-    tubeMat.emissiveIntensity = clean ? 0.9 + flash(0.2) * 1.5 : flick ? 0.35 : 2.2;
-    fluo.intensity = clean ? 3.4 + flash(0.2) * 5.5 : flick ? 1.2 : 7;
+    // (83차 사용자) 너무 어둡고 너무 빨갰다 → 밝은 연분홍 빛이 박자에 맞춰 살짝만 부푼다 (어두워지지 않음)
+    tubeMat.emissiveIntensity = clean ? 1.8 + flash(0.2) * 0.8 : flick ? 0.35 : 2.2;
+    fluo.intensity = clean ? 6.5 + flash(0.2) * 2.5 : flick ? 1.2 : 7;
     redLamp.intensity = 6 * (0.9 + Math.sin(t * 11) * 0.05 + (Math.random() < 0.02 ? -0.5 : 0));
     if (g.userData.devScreen) g.userData.devScreen.emissiveIntensity = 0.45 + Math.random() * 0.25 + (Math.sin(t * 2.3) > 0.9 ? 0.6 : 0);
     // 문 전체가 살짝 반짝반짝 (은은한 숨 + 가끔 스치는 반짝임)
@@ -1689,11 +1705,11 @@ function cleanTileTex(wm, hm, dark = false) {
   const H = Math.max(64, Math.round(hm * PX));
   const t = canvasTex(W, H, (c, w, h) => {
     const T = 0.3 * PX;
-    c.fillStyle = dark ? '#505356' : '#8c9094';
+    c.fillStyle = dark ? '#5e6164' : '#a2a6aa';
     c.fillRect(0, 0, w, h);
     for (let i = 0; i * T < w; i++)
       for (let j = 0; j * T < h; j++) {
-        const v = (dark ? 70 : 150) + rnd() * 6;
+        const v = (dark ? 84 : 178) + rnd() * 6;
         c.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
         c.fillRect(i * T + 1.5, h - (j + 1) * T + 1.5, T - 3, T - 3);
       }

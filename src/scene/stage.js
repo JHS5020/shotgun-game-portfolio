@@ -4246,6 +4246,7 @@ export class Stage {
     disp.scale.setScalar(2.3);
     const dispMats = [];
     disp.traverse((o) => {
+      o.layers.set(0); // (83차) 혹시 합치기로 숨김 층에 있던 부품도 보이게
       if (!o.isMesh) return;
       o.material = o.material.clone();
       o.material.emissive = new THREE.Color(0x9a6a2a);
