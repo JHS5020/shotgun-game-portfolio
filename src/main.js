@@ -462,7 +462,7 @@ function applyHard(on) {
   hud.setHard(hardMode && !testMode);
   stage.dealer.userData.setHard?.(hardMode);
   stage.hardFlicker = hardMode;
-  stage.dealer.userData.setLockSmile?.(hardMode && game?.round === 4);
+  stage.dealer.userData.setLockSmile?.(!!(hardMode && game?.isCrisis('player'))); // (85차) 내가 위기면 늘 웃는 가면
 }
 
 function beginGame() {

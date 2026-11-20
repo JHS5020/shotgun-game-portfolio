@@ -1596,19 +1596,27 @@ function makeMannequin(mat, mouthM, rand, pitch = 0) {
   const G = _mannGeo;
   const m = new THREE.Group();
   const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
-  const limb = (parent, a, b, r0, r1 = r0) => {
+  // (85차 사용자) 공을 붙인 듯한 관절 대신: 양 끝이 둥글고 가운데가 살짝 불룩한 매끈한 한 덩어리 팔다리 (이웃 마디와 끝이 겹쳐 이어진다)
+  const limb = (parent, a, b, r0, r1 = r0, bulge = 0.1) => {
     const d = V3(b).sub(V3(a));
     const L = d.length();
-    // 위아래 굵기가 다른 팔다리: 원통 대신 크기를 늘린 원기둥(윗쪽이 굵다) — 짧은 마디라 선형 보간으로 충분
-    const seg = new THREE.Mesh(G.seg, mat);
-    seg.scale.set((r0 + r1) / 2, L, (r0 + r1) / 2);
-    seg.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    const pts = [];
+    for (let i = 0; i <= 4; i++) {
+      const t = -Math.PI / 2 + (i / 4) * (Math.PI / 2);
+      pts.push(new THREE.Vector2(Math.cos(t) * r0 + (i === 0 ? 0.0001 : 0), Math.sin(t) * r0));
+    }
+    for (let i = 1; i < 6; i++) {
+      const k = i / 6;
+      pts.push(new THREE.Vector2((r0 + (r1 - r0) * k) * (1 + bulge * Math.sin(Math.PI * k)), L * k));
+    }
+    for (let i = 0; i <= 4; i++) {
+      const t = (i / 4) * (Math.PI / 2);
+      pts.push(new THREE.Vector2(Math.cos(t) * r1 + (i === 4 ? 0.0001 : 0), L + Math.sin(t) * r1));
+    }
+    const seg = new THREE.Mesh(new THREE.LatheGeometry(pts, 10), mat);
+    seg.position.set(a[0], a[1], a[2]);
     seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
     parent.add(seg);
-    const j = new THREE.Mesh(G.ball, mat);
-    j.scale.setScalar(r1 * 1.12);
-    j.position.set(b[0], b[1], b[2]);
-    parent.add(j);
   };
   // 다리: 넓게 벌리고 무릎을 굽힌 채 버팀 (웃음에 몸이 꺾인 자세)
   const lean = 0.5 + rand() * 0.14; // 몸통이 앞으로 숙는 정도
@@ -1616,8 +1624,8 @@ function makeMannequin(mat, mouthM, rand, pitch = 0) {
     const hip = [sx * 0.085, 0.92, 0.0];
     const knee = [sx * 0.2, 0.5, 0.1 + sx * 0.02 * (rand() - 0.5)];
     const ankle = [sx * 0.25, 0.07, -0.02];
-    limb(m, hip, knee, 0.075, 0.058);
-    limb(m, knee, ankle, 0.058, 0.04);
+    limb(m, hip, knee, 0.078, 0.052, 0.14);
+    limb(m, knee, ankle, 0.052, 0.034, 0.16);
     const foot = new THREE.Mesh(G.foot, mat);
     foot.position.set(ankle[0], 0.03, 0.06);
     foot.rotation.y = sx * 0.28;
@@ -1628,31 +1636,22 @@ function makeMannequin(mat, mouthM, rand, pitch = 0) {
   pelvis.position.set(0, 0.93, 0);
   pelvis.rotation.x = lean;
   m.add(pelvis);
-  const hips = new THREE.Mesh(G.ball, mat);
-  hips.scale.set(0.125, 0.09, 0.1);
-  pelvis.add(hips);
-  const waist = new THREE.Mesh(G.seg, mat);
-  waist.scale.set(0.095, 0.2, 0.075); // 가는 허리
-  waist.position.y = 0.17;
-  pelvis.add(waist);
-  const chest = new THREE.Mesh(G.ball, mat);
-  chest.scale.set(0.2, 0.24, 0.13); // 넓은 가슴
-  chest.position.y = 0.46;
-  pelvis.add(chest);
-  const shoulders = new THREE.Mesh(G.seg, mat);
-  shoulders.scale.set(0.05, 0.4, 0.05);
-  shoulders.rotation.z = Math.PI / 2;
-  shoulders.position.y = 0.6;
-  pelvis.add(shoulders);
+  // (85차 사용자) 몸통은 공·원통을 붙이지 않고 한 덩어리로 깎는다: 골반 → 가는 허리 → 넓은 가슴 → 비스듬한 어깨 → 목, 앞뒤로 납작
+  {
+    const prof = [
+      [0.0001, -0.11], [0.07, -0.1], [0.115, -0.06], [0.128, 0.0], [0.118, 0.07], [0.098, 0.15], [0.094, 0.21], [0.108, 0.28],
+      [0.145, 0.36], [0.176, 0.44], [0.192, 0.51], [0.205, 0.57], [0.196, 0.615], [0.14, 0.66], [0.06, 0.69], [0.0001, 0.7],
+    ].map(([x, y]) => new THREE.Vector2(x, y));
+    const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 18), mat);
+    torso.scale.set(1, 1, 0.62);
+    pelvis.add(torso);
+  }
   // 머리: 뒤로 크게 젖혀 웃는다 + 벌어진 턱 + 크게 찢어진 검은 입
   const neck = new THREE.Group();
   neck.position.set(0, 0.7, 0.01);
   neck.rotation.x = -(0.95 + rand() * 0.3);
   pelvis.add(neck);
-  const nk = new THREE.Mesh(G.seg, mat);
-  nk.scale.set(0.04, 0.12, 0.04);
-  nk.position.y = 0.04;
-  neck.add(nk);
+  limb(neck, [0, -0.04, 0], [0, 0.12, 0], 0.045, 0.036, 0);
   const head = new THREE.Mesh(G.head, mat);
   head.scale.set(0.9, 1.1, 1);
   head.position.y = 0.19;
@@ -1672,8 +1671,8 @@ function makeMannequin(mat, mouthM, rand, pitch = 0) {
     const S = [-0.2, 0.6, 0.0];
     const E = [-0.27, 0.32, 0.1];
     const H = [-0.05, 0.1, 0.17];
-    limb(pelvis, S, E, 0.05, 0.04);
-    limb(pelvis, E, H, 0.04, 0.036);
+    limb(pelvis, S, E, 0.05, 0.036, 0.12);
+    limb(pelvis, E, H, 0.036, 0.026, 0.1);
     const hand = new THREE.Mesh(G.ball, mat);
     hand.scale.set(0.05, 0.03, 0.05);
     hand.position.set(H[0], H[1], H[2] + 0.015);
@@ -1687,13 +1686,13 @@ function makeMannequin(mat, mouthM, rand, pitch = 0) {
     const d = [0.04, Math.sin(pitch), Math.cos(pitch)];
     const len = Math.hypot(...d);
     const at = (k) => [S[0] + (d[0] / len) * k, S[1] + (d[1] / len) * k, S[2] + (d[2] / len) * k];
-    limb(m, S, at(0.26), 0.05, 0.04);
-    limb(m, at(0.26), at(0.5), 0.04, 0.034);
+    limb(m, S, at(0.26), 0.05, 0.036, 0.12);
+    limb(m, at(0.26), at(0.5), 0.036, 0.027, 0.1);
     const fist = new THREE.Mesh(G.ball, mat);
     fist.scale.set(0.042, 0.04, 0.05);
     fist.position.set(...at(0.54));
     m.add(fist);
-    limb(m, at(0.54), at(0.72), 0.013); // 쭉 뻗은 검지
+    limb(m, at(0.54), at(0.7), 0.011, 0.009, 0); // 쭉 뻗은 검지
   }
   return m;
 }

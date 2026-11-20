@@ -188,7 +188,10 @@ export class Director {
     this.maxHp = e.maxHp;
     this.noHeal = !!e.noHeal;
     // (81차 하드모드) 4라운드: 맞아도 항상 웃는 얼굴
-    if (this.hard) st.dealer.userData.setLockSmile?.(e.round === 4);
+    if (this.hard) {
+      st.dealer.userData.setLockSmile?.(e.round === 4);
+      st.dealer.userData.setMood('smile'); // (85차 사용자) 새 라운드는 웃는 가면으로 시작
+    }
     this.r1Talked = false;
     this.countShown = false;
     this.hp = { player: e.maxHp, dealer: e.maxHp };
@@ -789,6 +792,8 @@ export class Director {
     const st = this.stage;
     const s = this.sound;
     st.fx.fade.style.opacity = '1';
+    // (85차 사용자) 하드: 딜러가 나를 맞혀 암전되면, 제세동기가 켜지기 전에 다시 웃는 가면
+    if (this.hard) st.dealer.userData.setMood('smile');
     // 완전한 암흑 + 무음 (2026-11-13 사용자: 까만 화면에서는 "위잉" 소리도 나지 않는다)
     await wait(2100);
     st.roll = 0;
@@ -828,6 +833,8 @@ export class Director {
     const st = this.stage;
     const before = this.hp[e.side];
     this.hp[e.side] = e.hp;
+    // (85차 사용자) 하드: 내가 위기(3R 체력 2 이하, 4R)면 딜러는 맞아도 늘 웃는 가면
+    if (this.hard && e.side === 'player') st.dealer.userData.setLockSmile?.(this.noHeal || (this.round === 3 && e.hp <= 2));
     if (e.side === 'player' && this.fallen) {
       // 쓰러졌다(총/알약) → 목숨이 남았으면 제세동기로 소생, 0 이면 아무 소리도 없이 끝
       this.fallen = false;

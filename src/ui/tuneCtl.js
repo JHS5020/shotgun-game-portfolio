@@ -218,7 +218,7 @@ export class TuneCtl {
     } else if (sec === 'param') {
       setTune(key, v);
       // (84차) 딜러 가면 값은 바로 다시 만든다
-      if (/^(mask|eye|mouth)/.test(key)) this.st.dealer.userData.rebuildMask?.();
+      if (/^(mask|eye|mouth|sad)/.test(key)) this.st.dealer.userData.rebuildMask?.();
     }
   }
 

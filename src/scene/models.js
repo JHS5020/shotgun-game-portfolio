@@ -2591,33 +2591,39 @@ export function makeDealer() {
     };
     const D2R = Math.PI / 180;
     // 눈: 두껍고 큰 초승달 (위·아래 선이 둘 다 위로 휘고, 가운데가 두껍고 양 끝은 뾰족). eyeRot = 바깥 끝이 올라가는 각도
+    // (85차) 웃는 가면(eye*/mouth*) 과 우울한 가면(sadEye*/sadMouth*) 은 값을 따로 쓴다
+    const F = (flip) => (flip
+      ? { ex: P.sadEyeX, ey: P.sadEyeY, ew: P.sadEyeW, et: P.sadEyeTop, eb: P.sadEyeBot, er: P.sadEyeRot, my: P.sadMouthY, mw: P.sadMouthW, mt: P.sadMouthTop, mb: P.sadMouthBot, mr: P.sadMouthRot }
+      : { ex: P.eyeX, ey: P.eyeY, ew: P.eyeW, et: P.eyeTop, eb: P.eyeBot, er: P.eyeRot, my: P.mouthY, mw: P.mouthW, mt: P.mouthTop, mb: P.mouthBot, mr: P.mouthRot });
     const crescentEye = (parent, sx, flip) => {
+      const E = F(flip);
       const N = 26;
       const top = [];
       const bot = [];
-      const mid = (P.eyeTop + P.eyeBot) / 2; // 가운데(뒤집는 기준)가 눈 자리에 오게
+      const mid = (E.et + E.eb) / 2; // 가운데(뒤집는 기준)가 눈 자리에 오게
       for (let i = 0; i <= N; i++) {
         const t = i / N;
-        const lx = (t * 2 - 1) * P.eyeW;
+        const lx = (t * 2 - 1) * E.ew;
         const sn = Math.sin(Math.PI * t);
-        top.push([lx, P.eyeTop * Math.pow(sn, 0.8) - mid * 0.5]);
-        bot.push([lx, P.eyeBot * Math.pow(sn, 1.5) - mid * 0.5]);
+        top.push([lx, E.et * Math.pow(sn, 0.8) - mid * 0.5]);
+        bot.push([lx, E.eb * Math.pow(sn, 1.5) - mid * 0.5]);
       }
-      return strip(parent, top, bot, sx * P.eyeX, P.eyeY, sx * P.eyeRot * D2R, flip);
+      return strip(parent, top, bot, sx * E.ex, E.ey, sx * E.er * D2R, flip);
     };
     // 입: 가늘고 긴 초승달 — 위 선은 얕게, 아래 선은 깊게 휘고 양 끝은 뾰족
     const crescentMouth = (parent, flip) => {
+      const E = F(flip);
       const N = 34;
       const top = [];
       const bot = [];
-      const mid = P.mouthBot / 2;
+      const mid = E.mb / 2;
       for (let i = 0; i <= N; i++) {
         const t = (i / N) * 2 - 1;
         const k = 1 - t * t;
-        top.push([t * P.mouthW, -P.mouthTop * k + mid]);
-        bot.push([t * P.mouthW, -P.mouthBot * Math.pow(k, 0.85) + mid]);
+        top.push([t * E.mw, -E.mt * k + mid]);
+        bot.push([t * E.mw, -E.mb * Math.pow(k, 0.85) + mid]);
       }
-      return strip(parent, top, bot, 0, P.mouthY - mid, P.mouthRot * D2R, flip);
+      return strip(parent, top, bot, 0, E.my - mid, E.mr * D2R, flip);
     };
     const happy = new THREE.Group();
     maskGroup.add(happy);
