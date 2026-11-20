@@ -215,13 +215,27 @@ export class Director {
     if (st.dealerGone()) {
       await st.look('sit', 600);
       this.sound.drone();
-      await st.dealerReturn(1800, this.sound, { speed: 1.43 });
+      // (86차 사용자) 하드: 다음 라운드는 딜러가 맞아 끝났어도 웃는 가면으로 다시 나온다
+      await st.dealerReturn(1800, this.sound, { speed: 1.43, threat: !this.hard });
     }
     st.gazeAtPlayer();
     await this.peekBoard(() => this.ledFill());
     // (68차 사용자) 딜러 한마디 — 라운드 시작 (2라운드는 말 없음)
     const line = (this.hard ? HARD_LINES : LINES).roundStart[e.round];
-    if (line) for (const l of [].concat(line)) await this.say(l, 1700);
+    if (line) {
+      const lines = [].concat(line);
+      // (86차 사용자) 하드 4R 설명: 배경음을 잠깐 끄고, 줄마다 충분히 읽을 시간을 준다
+      const quiet = this.hard && lines.length > 1;
+      if (quiet) {
+        this.sound.fadeBgm?.(0, 0.5);
+        await wait(700);
+      }
+      for (const l of lines) {
+        await this.say(l, quiet ? 1500 + l.length * 90 : 1700);
+        if (quiet) await wait(350);
+      }
+      if (quiet) this.sound.setMood('normal');
+    }
     // (50차 사용자) 라이프 확인 뒤, 아이템을 받기 전에: 지난 라운드 아이템이 남아 있으면 칸 묶음 판째 바뀐다
     const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
     if (any) {
@@ -592,6 +606,7 @@ export class Director {
     const live = e.shell === 'live';
     st.table.showLabels(false);
     const atSelf = e.shooter === e.target;
+    st.shrinkStuck(); // (86차 사용자) 돋보기로 본 탄이 나가면 꽂힌 돋보기도 사라진다
 
     if (e.shooter === 'player') {
       // 2026-11-13 사용자: 사진 이어 붙이듯 각 잡고 끊어 움직이지 말고 한 동작으로 부드럽게 (총을 가로로 눕히는 단계 없음).
@@ -1384,7 +1399,10 @@ export class Director {
 
   // ───────── 돋보기 / 대포폰 ─────────
   async on_reveal(e) {
-    if (e.by === 'magnifier') return this._magnifier(e);
+    if (e.by === 'magnifier') {
+      await this.stage.shrinkStuck(); // (86차 사용자) 앞에 꽂아 둔 돋보기와 겹치지 않게
+      return this._magnifier(e);
+    }
     return this._phone(e);
   }
 
@@ -2689,6 +2707,7 @@ export class Director {
     const a = this.active;
     const m = a.mesh;
     const { setTab, hole } = m.userData;
+    st.shrinkStuck(); // (86차 사용자) 돋보기로 본 탄을 맥주로 빼면 꽂힌 돋보기도 사라진다
     // 칙 — 따개만 들었다 눕힌다 (마시는 구멍은 그 사람 쪽)
     const openCan = async (quiet = false) => {
       await animate(110, (k) => setTab(1.15 * k), ease.out);
@@ -2810,7 +2829,7 @@ export class Director {
       ]);
       // 입으로 들어 올리며 기울이고, 고개는 같이 젖혀진다 — 하나의 곡선 (중간에 멈추지 않는다)
       // (28차 사용자) 턱이 아니라 입에서 마시게: 예전보다 6cm 위
-      const mouth = st.headPos().add(V(0.02, -0.04, 0.25)); // (60차 사용자) 입 위치에 맞게 5cm 더 위
+      const mouth = st.headPos().add(V(0.02, -0.04, 0.25)).add(d.mouthShift?.() ?? V(0, 0, 0)); // (60차 사용자) 입 위치에 맞게 5cm 더 위 / (86차) 하드 = 가면 입
       st.gazeOn = false;
       const hq0 = d.head.rotation.x;
       const tilt = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -1.75).multiply(flip);
@@ -3637,7 +3656,7 @@ export class Director {
     st.gazeOn = false;
     const tilt0 = tiltHead(0.12, 360);
     // (29차) 담배는 필터가 입(딜러 쪽), 불붙는 끝이 내 쪽으로 — 살짝 아래로 처지게 문다 (예전엔 거꾸로 얼굴 속으로 들어가 있었다)
-    const mouth = st.headPos().add(V(0, -0.1, 0.16));
+    const mouth = st.headPos().add(V(0, -0.1, 0.16)).add(st.dealer.userData.mouthShift?.() ?? V(0, 0, 0)); // (86차) 하드 = 가면 입
     const filterDir = V(0, 0.2, -1).normalize(); // 담배 자기 x(필터 쪽)가 향하는 곳
     const q = orientX(filterDir);
     const origin = mouth.clone().addScaledVector(filterDir, -half);
@@ -3829,7 +3848,7 @@ export class Director {
     // 몸을 앞으로 기울여 딜러의 아이템을 본다
     await st.look('dealerItems', 650);
   }
-  async on_steal(e) {
+  async on_steal(e, game) {
     const st = this.stage;
     if (e.side === 'player') {
       // 빼앗은 아이템이 내 앞으로 떠 온다
@@ -3847,8 +3866,19 @@ export class Director {
     } else {
       // 딜러 (29차 2 사용자): 오른손으로 가져온 아드레날린을 바깥쪽으로 살짝 옮겨 → 주먹을 꽉 쥐어 손 안에서 터뜨림 → 곧바로 내 아이템을 고른다
       const a = this.active;
-      const syringe = a.mesh;
-      const k0 = a.glove ?? 'r';
+      // (86차 사용자: 4R 에 딜러 아드레날린이 손에서 안 떨어짐) 들고 있는 게 주사기가 아니면(연출 순서가 어긋난 경우) 칸에서 주사기를 꺼내 쓴다
+      let syringe = a?.item === 'adrenaline' ? a.mesh : null;
+      if (!syringe) {
+        const i = st.slots.dealer.findIndex((m, j) => m?.userData.itemId === 'adrenaline' && !game?.items.dealer[j]);
+        syringe = i >= 0 ? st.takeSlotItem('dealer', i, 'adrenaline') : null;
+      }
+      if (!syringe) {
+        await this._dealerStealRest(e);
+        return;
+      }
+      // 부서지는 동안 자동 합치기에 묶이지 않게 (조각이 손에 남아 보이지 않게)
+      syringe.traverse((o) => (o.userData.noBake = true));
+      const k0 = a?.glove ?? 'r';
       const sx0 = k0 === 'l' ? 1 : -1;
       st.gazeAt(syringe.position);
       {
@@ -3916,12 +3946,20 @@ export class Director {
         }, ease.inOut);
         st.temps.delete(syringe);
         st.remove(syringe);
+        if (syringe.parent) syringe.parent.remove(syringe);
       }
+      st.handPose[k0] = null;
+      await this._dealerStealRest(e, k0);
+    }
+  }
+  /** 딜러: 아드레날린을 터뜨린 뒤 내 칸의 아이템을 채간다 */
+  async _dealerStealRest(e, k0 = null) {
+    const st = this.stage;
+    {
       // 내 칸의 아이템을 채간다: 빼앗는 손이 정해지면, 주사기를 쥔 손이 그 손이 아닐 때만 그 손을 제자리로 (두 동작이 한 손에서 부딪치지 않게)
       const p = slotPos('player', e.slot);
       const k = this._dealerHand(e.item) ?? this._gloveFor(V(-p.x, 0, 0));
-      st.handPose[k0] = null;
-      if (k0 !== k) st.gloveTo(k0, st.gloveRestPose()[k0].pos, 500);
+      if (k0 && k0 !== k) st.gloveTo(k0, st.gloveRestPose()[k0].pos, 500);
       const m = st.takeSlotItem('player', e.slot, e.item);
       const kk = await this._dealerFetch('player', e.slot, m, e.item);
       this.active = { side: 'dealer', item: e.item, mesh: m, glove: kk, stolen: true };
@@ -3937,14 +3975,15 @@ export class Director {
     const m = st.takeSlotItem('player', slot, 'converter');
     this.hud.caption(itemLabel('converter'), 'mine');
     await st.liftArc(m, this._chest(), 300, { scale: 1 }); // 먼저 가슴 쪽 화면 밖으로
-    await wait(120);
-    m.rotation.set(0, 0, 0);
-    await moveTo(m, { pos: this._front(0.3, 0.06, -0.08), scale: 1 }, 260, ease.out);
     this.active = { side: 'player', item: 'converter', mesh: m, pre: true };
-    await st.look('myItems', 550);
-    // 시선이 바뀐 뒤 다시 시야 앞으로
-    await moveTo(m, { pos: this._front(0.42, 0.13, -0.16) }, 300);
-    this._faceMe(m, -0.6);
+    // (86차 사용자) 꺼내서 한 번 보여 주고 또 준비하던 두 단계를 하나로: 시선이 내 칸으로 가는 동안 펜도 곧장 겨눌 자리로 (칸은 처음부터 고를 수 있다)
+    const v = st.view('myItems');
+    const dst = st.viewPointOf(v, 0.42, 0.13, -0.16);
+    const o = new THREE.Object3D();
+    o.position.copy(dst);
+    o.lookAt(v.pos);
+    o.rotateX(-0.6);
+    await Promise.all([st.look('myItems', 500), moveTo(m, { pos: dst, quat: o.quaternion, scale: 1 }, 500, ease.inOut)]);
   }
   async on_convert(e) {
     const st = this.stage;

@@ -16,14 +16,15 @@ export const ROUND_CONFIG = {
 };
 /**
  * (81차 하드모드) 라운드 4개. 체력·탄·아이템·공개 정보가 일반과 다르다.
- *  - 1R 3 / 2R 4 / 3R 6 / 4R 6. 4R 은 회복 없음(담배·알약이 안 나오고 변환기 결과에서도 뺌), 총 개수도 비공개, 공포탄이 조금 더 많이 나올 확률이 높다(고정 아님).
+ *  - 1R 3 / 2R 4 / 3R 6 / 4R 6. 4R 은 회복 없음(담배·알약이 안 나오고 변환기 결과에서도 뺌), 총 개수도 비공개. 실탄/공포탄은 모든 라운드에서 비슷하게(86차).
  *  - 3R 이상에서 지면 게임 오버.
  */
 export const HARD_CONFIG = {
   1: { maxHp: 3, minShells: 3, maxShells: 6, revealCounts: true },
   2: { maxHp: 4, minShells: 4, maxShells: 7, revealCounts: true },
-  3: { maxHp: 6, minShells: 6, maxShells: 8, revealCounts: false, split: 'wide' },
-  4: { maxHp: 6, minShells: 6, maxShells: 8, revealCounts: false, hideTotal: true, noHeal: true, split: 'blankSkew' },
+  // (86차 사용자) 3·4R 도 실탄/공포탄은 일반처럼 "비슷하게"(shellSplits) — 딜러 AI 도 이것을 안다. 4R 은 총 개수만 모른다.
+  3: { maxHp: 6, minShells: 6, maxShells: 8, revealCounts: false },
+  4: { maxHp: 6, minShells: 6, maxShells: 8, revealCounts: false, hideTotal: true, noHeal: true },
 };
 
 /**

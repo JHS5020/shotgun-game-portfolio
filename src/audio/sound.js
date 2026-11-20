@@ -1162,6 +1162,14 @@ export class Sound {
       this.clubGain.gain.setValueAtTime(0, t);
     } else this.setMood('normal');
   }
+  /** (86차) BGM 을 부드럽게 줄인다 (v=0 이면 끔, sec 초 정도에 걸쳐). 되살리기는 setMood */
+  fadeBgm(v = 0, sec = 0.5) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.mood = 'cut';
+    this.clubGain.gain.cancelScheduledValues(t);
+    this.clubGain.gain.setTargetAtTime(v, t, sec / 3);
+  }
   /** "위이잉" 충전음 */
   defibCharge() {
     this._play((t) => {

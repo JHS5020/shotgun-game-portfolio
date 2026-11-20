@@ -402,8 +402,9 @@ async function useItem(slot) {
     director.skipNext.add('itemUsedadrenaline');
     await playBatch(game.useItem('player', slot, { targetIndex, convertIndex }));
   } else if (id === 'converter') {
-    await director.playerConverterIntro(slot);
+    const intro = director.playerConverterIntro(slot); // (86차 사용자) 연출 중에도 미리 고를 수 있다
     const targetIndex = await chooseSlot('player', game.convertibleIndices('player', slot), '🖊️ 바꿀 내 아이템을 누르세요');
+    await intro;
     director.skipNext.add('itemUsedconverter');
     await playBatch(game.useItem('player', slot, { targetIndex }));
   } else {

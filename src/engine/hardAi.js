@@ -322,12 +322,25 @@ export async function decideHardAction(game, { budgetMs = 280, maxWorlds = 160, 
   const sum = new Array(cands.length).fill(0);
   const cnt = new Array(cands.length).fill(0);
   const rng = createRng(seed ?? ((Math.random() * 4294967296) >>> 0));
+  // (86차 사용자: 하드에서 쏜 뒤 화면이 크게 끊김) 예전엔 세계 8개마다 한 번 쉬어서, 한 번에 수십~수백 ms 동안 화면이 멈췄다.
+  // 이제는 계산을 6ms 조각으로 잘라 그 사이마다 화면을 그리게 한다. 생각하는 시간(budgetMs)은 "계산한 시간"만 센다.
+  const SLICE = 6;
   const t0 = nowMs();
+  let spent = 0;
+  let s0 = nowMs();
+  const pause = async () => {
+    const now = nowMs();
+    if (now - s0 < SLICE) return;
+    spent += now - s0;
+    await tick();
+    s0 = nowMs();
+  };
   let w = 0;
   for (; w < maxWorlds; w++) {
     const world = sampleWorld(game, hyps, known, rng);
     const simSeed = (rng() * 4294967296) >>> 0;
     for (let j = 0; j < cands.length; j++) {
+      await pause();
       const g = world.clone(createRng(simSeed)); // 같은 세계·같은 운으로 후보들을 비교한다
       const a = cands[j];
       if (a.kind === 'item' && !g.canUseItem(ME, a.index, { targetIndex: a.targetIndex }).ok) continue;
@@ -344,12 +357,11 @@ export async function decideHardAction(game, { budgetMs = 280, maxWorlds = 160, 
         // 그 세계에서는 할 수 없는 행동이었다 (예: 대포폰인데 남은 탄이 적음)
       }
     }
-    if ((w + 1) % 8 === 0) {
-      if (nowMs() - t0 > budgetMs && w + 1 >= minWorlds) {
-        w++;
-        break;
-      }
-      await tick();
+    const used = spent + (nowMs() - s0);
+    // 계산 시간이 다 됐거나, (느린 기기) 실제로 너무 오래 걸리면 그만 (최소 세계 수는 채운다)
+    if (w + 1 >= minWorlds && (used > budgetMs || nowMs() - t0 > budgetMs * 4)) {
+      w++;
+      break;
     }
   }
   let best = -1;

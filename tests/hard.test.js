@@ -60,7 +60,7 @@ describe('하드모드 규칙', () => {
     }
   });
 
-  it('4R: 공포탄이 더 많이 나올 확률이 높지만 고정은 아니다', () => {
+  it('(86차) 4R: 실탄/공포탄은 비슷하게 (차이 최대 3, 한쪽으로 기울지 않음)', () => {
     let more = 0;
     let fewer = 0;
     for (let seed = 0; seed < 2000; seed++) {
@@ -68,11 +68,12 @@ describe('하드모드 규칙', () => {
       g.round = 4;
       g.debugReload();
       const live = g.shells.filter((s) => s.type === 'live').length;
-      if (g.shells.length - live > live) more++;
-      else if (live > g.shells.length - live) fewer++;
+      const blank = g.shells.length - live;
+      expect(Math.abs(blank - live)).toBeLessThanOrEqual(3);
+      if (blank > live) more++;
+      else if (live > blank) fewer++;
     }
-    expect(more).toBeGreaterThan(fewer * 1.4);
-    expect(fewer).toBeGreaterThan(0);
+    expect(Math.abs(more - fewer)).toBeLessThan(200);
   });
 
   it('4R: 회복 불가 (늘 위기), 변환기가 담배·알약으로 바꾸지 않음', () => {
@@ -147,11 +148,13 @@ describe('하드모드 규칙', () => {
     expect(r.finalRound).toBe(4);
   });
 
-  it('livePrior: 4R 은 모든 실탄 수에 확률이 있고 공포탄 쪽이 더 무겁다', () => {
-    const pr = livePrior(HARD_CONFIG[4], 8);
-    expect(pr.map((x) => x.live)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    const w = (l) => pr.find((x) => x.live === l).w;
-    expect(w(3)).toBeGreaterThan(w(5));
+  it('livePrior: 3·4R 도 실탄/공포탄이 비슷하게 (6발 = 3:3 자주, 2:4·4:2 가끔, 1:5 없음)', () => {
+    for (const r of [3, 4]) {
+      const pr = livePrior(HARD_CONFIG[r], 6);
+      expect(pr.map((x) => x.live).sort()).toEqual([2, 3, 4]);
+      const w = (l) => pr.find((x) => x.live === l).w;
+      expect(w(3)).toBeGreaterThan(w(2) + w(4));
+    }
   });
 });
 

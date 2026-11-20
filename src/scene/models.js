@@ -2625,6 +2625,11 @@ export function makeDealer() {
       }
       return strip(parent, top, bot, 0, E.my - mid, E.mr * D2R, flip);
     };
+    // (86차) 가면 입 자리 (head 좌표) — 하드모드 딜러가 맥주·담배를 가면 입에서 먹게
+    for (const fl of [false, true]) {
+      const E = F(fl);
+      maskParts[fl ? 'sadMouth' : 'mouth'] = new THREE.Vector3(P.maskX, P.maskY + E.my * P.maskScale, P.maskZ + zAt(0, E.my) * P.maskScale);
+    }
     const happy = new THREE.Group();
     maskGroup.add(happy);
     for (const sx of [-1, 1]) crescentEye(happy, sx, false);
@@ -2737,6 +2742,16 @@ export function makeDealer() {
     setMood,
     setHard,
     rebuildMask,
+    /** (86차) 하드모드: 원래 입 → 가면 입 으로 옮길 월드 좌표 차이 (일반 모드는 0) */
+    mouthShift() {
+      const v = new THREE.Vector3();
+      if (!hard || !maskParts.mouth) return v;
+      head.updateWorldMatrix(true, false);
+      const sadNow = maskParts.sad?.visible;
+      const a = head.localToWorld((sadNow ? maskParts.sadMouth : maskParts.mouth).clone());
+      const b = head.localToWorld(new THREE.Vector3(0, -0.092, surf(0, -0.092)));
+      return v.subVectors(a, b);
+    },
     /** 4라운드: 하드 가면은 맞아도 늘 웃는 얼굴 */
     setLockSmile(v) {
       lockSmile = !!v;

@@ -184,9 +184,10 @@ function hoodSurface(k = 1) {
     // (65차 사용자) 어깨로 퍼지지 않고 목둘레(후드티 목선)로 이어짐: 둥근 부분에서 거의 곧게 내려와 목을 넉넉히 감싸고,
     // 몸통의 목선(머리 기준 약 (-0.04, -0.19), 앞뒤 반지름 0.08·좌우 0.13) 바로 안쪽으로 들어가 합쳐짐. 뒤는 등 위에 조금 더 얹힘, 앞은 가슴에서 V
     const fr = Math.max(0, Math.cos(phi));
-    const W = new THREE.Vector3(-0.045 + (0.125 + 0.015 * bk) * k * Math.cos(phi), -0.135 - 0.02 * bk + 0.02 * fr, 0.146 * k * Math.sin(phi));
-    // 끝은 목선 둘레에서 살짝 퍼지며 등·어깨 윗면 속으로 (뒤는 등 위에 얹혀 조금 더 넓고 낮게)
-    const P3 = new THREE.Vector3(-0.045 + (0.1 + 0.05 * bk) * k * Math.cos(phi), -0.26 - 0.04 * bk + 0.06 * fr, (0.19 + 0.03 * bk) * k * Math.sin(phi));
+    // (86차 사용자) 수녀 두건처럼 목에서 좁아졌다가 몸통이 따로 시작하던 것 → 좁아지지 않고 그대로 넓어지며 어깨·가슴을 덮고 몸통 속으로 (한 벌로 이어짐)
+    const W = new THREE.Vector3(-0.05 + (0.14 + 0.02 * bk) * k * Math.cos(phi), -0.15 - 0.02 * bk + 0.02 * fr, 0.172 * k * Math.sin(phi));
+    // 끝은 어깨 윗면·가슴 위쪽 몸통 속으로 넓게 (뒤는 등 위에 얹혀 조금 더 낮게)
+    const P3 = new THREE.Vector3(-0.07 + (0.12 + 0.04 * bk) * k * Math.cos(phi), -0.31 - 0.04 * bk + 0.05 * fr, (0.235 + 0.02 * bk) * k * Math.sin(phi));
     const w = sp;
     const m = 1 - w;
     const P = P0.multiplyScalar(m * m * m).addScaledVector(C1, 3 * m * m * w).addScaledVector(W, 3 * m * w * w).addScaledVector(P3, w * w * w);
@@ -1148,7 +1149,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
       });
     };
     // 맞은편 통로(우리 쪽 난간 줄 ex 바로 안쪽): 우리를 향해(-x)
-    for (const [k, zs] of [[0, [FZ + 2.4, FZ + 4.6, FZ + 7.6, FZ + 10.4]], [1, [FZ + 3.2, FZ + 6.2, FZ + 9.4]], [2, [FZ + 2.8, FZ + 5.4, FZ + 8.8]]])
+    // (86차 사용자) 화장실에서 나와 복도를 볼 때 오른쪽 벽의 맨 오른쪽(화장실 가까운 쪽)에도
+    for (const [k, zs] of [[0, [FZ + 2.4, FZ + 4.6, FZ + 7.6, FZ + 10.4, FZ + 12.2, FZ + 14.0, FZ + 15.6]], [1, [FZ + 3.2, FZ + 6.2, FZ + 9.4, FZ + 12.8, FZ + 14.9]], [2, [FZ + 2.8, FZ + 5.4, FZ + 8.8, FZ + 11.8, FZ + 14.4]]])
       for (const z of zs) place(ex + 0.5, -k * FL, z);
     // 정면 통로(fz1 난간 줄 안쪽): 우리를 향해(+z)
     for (const [k, xs] of [[0, [2.2, 4.4, 6.0]], [1, [1.6, 3.4, 5.4]], [2, [2.6, 4.8]]])

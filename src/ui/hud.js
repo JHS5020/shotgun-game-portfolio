@@ -2,6 +2,7 @@
 // 게임 조작은 3D 테이블을 직접 누른다. 여기에는 자막, 안내, 설명창, 속도/기록 버튼, 개발용 정보만 있다.
 import { ITEMS } from '../engine/items.js';
 import { describeEvent } from './text.js';
+import { PATCH_NOTES } from './patchNotes.js';
 
 const TEMPLATE = `
   <div class="corner">
@@ -40,6 +41,8 @@ const TEMPLATE = `
     <div class="test-acts" title="입장 장면의 장소로 순간 이동 (화장실·복도에서는 자유 카메라가 켜짐)">
       <button class="mini" data-act="test-goto" data-where="bath">🚻 화장실</button>
       <button class="mini" data-act="test-goto" data-where="hall">🚶 복도</button>
+      <button class="mini" data-act="test-goto" data-where="hardBath">🚻 하드 화장실</button>
+      <button class="mini" data-act="test-goto" data-where="hardHall">🚶 하드 복도</button>
       <button class="mini" data-act="test-goto" data-where="room">🎲 게임 방</button>
     </div>
     <div class="test-acts" title="(84차) 딜러에게 하드모드 가면을 씌워 보기 / 맞은 뒤 슬픈 얼굴 — 🛠 조정의 '딜러 가면' 값으로 모양을 맞춘다">
@@ -170,6 +173,13 @@ const TEMPLATE = `
         </div>
       </div>
     </div>
+    <div class="guide patch hidden">
+      <div class="guide-box">
+        <button class="guide-x" data-act="patch-close" title="닫기">✕</button>
+        <div class="guide-page patch-page"></div>
+      </div>
+    </div>
+    <button class="patch-btn" data-act="patch">📝 패치노트</button>
     <button class="test-btn" data-act="start-test">🧪 개발자 모드</button>
   </div>
 `;
@@ -380,6 +390,17 @@ export class Hud {
         break;
       case 'guide-close':
         this.$('.guide').classList.add('hidden');
+        break;
+      case 'patch': {
+        // (86차 사용자) 패치노트
+        const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+        this.$('.patch-page').innerHTML =
+          '<h3>📝 패치노트</h3>' + PATCH_NOTES.map((p) => `<p><b>${esc(p.v)}</b></p><ul>${p.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`).join('');
+        this.$('.patch').classList.remove('hidden');
+        break;
+      }
+      case 'patch-close':
+        this.$('.patch').classList.add('hidden');
         break;
       case 'guide-prev':
       case 'guide-next':

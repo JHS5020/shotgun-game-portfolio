@@ -530,6 +530,20 @@ button.test-btn {
   border-radius: 4px;
 }
 
+/* (86차 사용자) 시작 화면 왼쪽 아래 패치노트 */
+button.patch-btn {
+  position: absolute;
+  z-index: 2;
+  left: calc(14px + env(safe-area-inset-left));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  font-size: 13px;
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #9d9384;
+  border-radius: 4px;
+}
+.patch-page ul { margin-bottom: 12px; }
+
 /* 테스트 모드 패널 */
 .test-panel {
   position: fixed;

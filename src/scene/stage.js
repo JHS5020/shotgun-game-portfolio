@@ -1468,6 +1468,17 @@ export class Stage {
       const hits = this.raycaster.intersectObjects(objs, false);
       return hits.length ? hits[0].object.userData.pick : null;
     }
+    // (86차 사용자) 고르는 중(노란 네모)이면: 네모 안쪽을 누르면 그 칸 — 앞 칸 아이템이 가려도 네모 기준으로 고른다
+    if (this.hlPick) {
+      const pt = this.raycaster.ray.intersectPlane(new THREE.Plane(UP, -(T + 0.01)), new THREE.Vector3());
+      if (pt) {
+        const { side, slots } = this.hlPick;
+        for (const slot of slots) {
+          const c = slotPos(side, slot);
+          if (Math.abs(pt.x - c.x) <= CELL_X / 2 && Math.abs(pt.z - c.z) <= CELL_Z / 2) return { type: 'item', side, slot };
+        }
+      }
+    }
     // 1) 샷건: 보이지 않는 판정 상자
     const gunHits = this.raycaster.intersectObjects([this.gun.userData.hit], false);
     if (gunHits.length) return gunHits[0].object.userData.pick;
@@ -2117,6 +2128,7 @@ export class Stage {
   }
   highlightSlots(side, slots) {
     this.clearHighlights();
+    this.hlPick = { side, slots: [...slots] };
     for (const i of slots) {
       // 칸 모양(세로로 긴 직사각형) 테두리
       const hw = CELL_X / 2 - 0.006;
@@ -2138,6 +2150,7 @@ export class Stage {
   clearHighlights() {
     for (const h of this.highlights) this.scene.remove(h);
     this.highlights = [];
+    this.hlPick = null;
   }
 
   // ───────── 총 ─────────
@@ -4020,8 +4033,13 @@ export class Stage {
       sound?.setMood('normal');
       return;
     }
+    // (86차 사용자) 하드모드 화장실·복도도 테스트로 (깨끗한 화장실 + 붉은 복도·마네킹)
+    const hardHall = where === 'hardBath' || where === 'hardHall';
+    if (hardHall) where = where === 'hardBath' ? 'bath' : 'hall';
+    if (this.hall && !!this.hall.hard !== hardHall) this.dropHall();
     if (!this.hall) {
-      this.hall = buildHall(this.scene, DOOR_Z);
+      this.hall = buildHall(this.scene, DOOR_Z, hardHall ? { clean: true, hard: true } : undefined);
+      this.hall.hard = hardHall;
       this._hallT = 0;
     }
     const H = this.hall;
@@ -4057,7 +4075,8 @@ export class Stage {
     const shine = old.st.shine;
     const age = old.st.age;
     old.dispose();
-    this.hall = buildHall(this.scene, DOOR_Z);
+    this.hall = buildHall(this.scene, DOOR_Z, old.hard ? { clean: true, hard: true } : undefined);
+    this.hall.hard = old.hard;
     this.hall.bathDoor.userData.hinge.rotation.y = doorRot;
     this.hall.st.shine = shine;
     this.hall.st.age = age;
@@ -4417,6 +4436,7 @@ export class Stage {
     sound?.setMood('bath');
     this.dropHall();
     this.hall = buildHall(this.scene, DOOR_Z, { clean: true, hard: true });
+    this.hall.hard = true;
     this.hall.st.age = 0;
     this._hallT = 0;
     this.dealer.userData.setHard?.(true); // 딜러는 하회탈을 쓴다
@@ -4706,6 +4726,15 @@ export class Stage {
   clearStuck() {
     for (const m of this.stuck) this.scene.remove(m);
     this.stuck = [];
+  }
+  /** (86차 사용자) 테이블에 꽂힌 돋보기만 작아지며 사라진다 (본 탄이 총에서 나갈 때 / 돋보기를 또 쓸 때 — 두 개가 겹쳐 꽂히지 않게) */
+  async shrinkStuck(ms = 260) {
+    if (!this.stuck.length) return;
+    const cut = this.cutPiece;
+    this.cutPiece = null;
+    const p = this.shrinkLeftovers(ms, { shells: false }); // 대상 목록은 부르는 즉시 정해진다
+    this.cutPiece = cut;
+    await p;
   }
   /** 테이블에 남은 것(꽂힌 돋보기·탄피·잘린 총열 조각)이 있나 */
   hasLeftovers() {
