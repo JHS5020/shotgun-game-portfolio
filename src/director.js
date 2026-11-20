@@ -218,7 +218,7 @@ export class Director {
     await this.peekBoard(() => this.ledFill());
     // (68차 사용자) 딜러 한마디 — 라운드 시작 (2라운드는 말 없음)
     const line = (this.hard ? HARD_LINES : LINES).roundStart[e.round];
-    if (line) await this.say(line, 1500);
+    if (line) for (const l of [].concat(line)) await this.say(l, 1700);
     // (50차 사용자) 라이프 확인 뒤, 아이템을 받기 전에: 지난 라운드 아이템이 남아 있으면 칸 묶음 판째 바뀐다
     const any = ['player', 'dealer'].some((s) => st.slots[s].some(Boolean));
     if (any) {
@@ -1800,7 +1800,7 @@ export class Director {
           s.phoneStatic(1.3);
         }
         // (35차 사용자) 흰 바탕에 기하학 무늬가 켜져 있는 내내 왼쪽 위로 흘러간다
-        if (glitched) drawScreen('pattern', (ms - GL0) / 1000);
+        if (glitched) drawScreen('pattern', (ms - GL0) / 1000, this.hard); // (81차) 하드모드: 검은 바탕에 흰 무늬가 오른쪽 아래로
         void GL1;
         if (!said && ms >= SAY) {
           said = true;

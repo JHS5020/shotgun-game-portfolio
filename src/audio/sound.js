@@ -125,7 +125,7 @@ export class Sound {
     this.room = ctx.createConvolver();
     this.room.buffer = this._roomImpulse(ctx);
     this.roomWet = ctx.createGain();
-    this.roomWet.gain.value = 0.55;
+    this.roomWet.gain.value = 0.3; // (81차 사용자) 총소리 방 울림을 조금 낮춤 0.55 → 0.3
     this.room.connect(this.roomWet).connect(this.sfx);
 
     // BGM: 곡 → (곡 크기 맞춤·바꿀 때 페이드) → 벽(lowpass) → 분위기 크기 → 음소거 버튼 → master

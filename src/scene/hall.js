@@ -4,7 +4,7 @@
 // 게임 방 문 옆 난간에 팔을 걸치고 담배를 피우는 사람(일반 모드, 항상 같은 연출). 한 번 지나가면 쓰지 않으니 통째로 없앤다(dispose).
 // 모양·그림은 우리 디자인 (다른 게임 장면을 따라 그리지 않음).
 import * as THREE from 'three';
-import { makeDoor } from './models.js';
+import { makeDoor, makePillBottle } from './models.js';
 import { withGrit } from './grit.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -1137,6 +1137,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
       man.position.set(x, y, z);
       man.rotation.y = Math.atan2(dx, dz) + (rnd() - 0.5) * 0.08;
       man.scale.setScalar(1.0 + rnd() * 0.12);
+      man.userData.mannequin = true;
       g.add(man);
     };
     // 맞은편 통로(우리 쪽 난간 줄 ex 바로 안쪽): 우리를 향해(-x)
@@ -1303,13 +1304,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
       cable([[sx, 0.98, sz], [BL + 0.55, 0.92 + rnd() * 0.04, sz + (ez - sz) * 0.3], [BL + 0.62, 0.6, sz + (ez - sz) * 0.6], [ex, 0.02, ez], [ex + 0.2 + rnd() * 0.3, 0.012, ez + (rnd() - 0.5) * 0.4]], 0.006 + rnd() * 0.006, i);
     }
     // 약병 (주황 갈색 병 + 흰 뚜껑 + 붙은 종이) — 나중에 하드 모드 진입용으로 반짝일 자리
-    const pill = new THREE.Group();
-    pill.add(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.085, 14), new THREE.MeshStandardMaterial({ color: 0x8a3a12, roughness: 0.25, transparent: true, opacity: 0.85 })));
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.026, 14), new THREE.MeshStandardMaterial({ color: 0xdcd6c8, roughness: 0.6 }));
-    cap.position.y = 0.055;
-    pill.add(cap);
-    const lbl = new THREE.Mesh(new THREE.CylinderGeometry(0.0285, 0.0285, 0.05, 14, 1, true, -1.2, 2.4), new THREE.MeshStandardMaterial({ color: 0xd9d2c0, roughness: 0.9 }));
-    pill.add(lbl);
+    // (82차 사용자) 디테일을 올린 약병 (models.js makePillBottle: 속에 캡슐, 나사산, 톱니 뚜껑, 처방 종이)
+    const pill = makePillBottle();
     pill.position.set(BL + 0.5, 0.932, bz0 + 1.3); // (50차) 세면기와 겹치지 않게 세면대 앞쪽 끝으로
     g.add(pill);
     g.userData.pillBottle = pill;
@@ -1396,12 +1392,12 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     }
   }
   // 형광등 (분홍빛이 도는 흐린 빛, 가끔 지직)
-  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x9a8a88, emissive: clean ? 0xf4f6ff : 0xffd8d0, emissiveIntensity: 2.2 });
+  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x9a8a88, emissive: clean ? 0xff2a58 : 0xffd8d0, emissiveIntensity: 2.2 });
   const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.0, 8), tubeMat);
   tube.rotation.x = Math.PI / 2;
   tube.position.set(bmx + 0.2, BH - 0.04, bmz);
   g.add(tube);
-  const fluo = new THREE.PointLight(clean ? 0xf2f4ff : 0xffd2c6, 7, 6, 1.5);
+  const fluo = new THREE.PointLight(clean ? 0xff2e5a : 0xffd2c6, 7, 6, 1.5);
   fluo.position.set(bmx + 0.2, BH - 0.3, bmz);
   g.add(fluo);
 
@@ -1508,8 +1504,9 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     shadowSpot.target.position.z = shadowSpot.position.z * 0.6 + midZ * 0.4;
     brightL.intensity = HALL_TUNE.bright ? 2.2 : 0;
     const flick = !clean && (Math.sin(t * 37) > 0.97 || (Math.sin(t * 0.7) > 0.93 && Math.random() < 0.4)); // 깨끗한 화장실의 형광등은 깜빡이지 않는다
-    tubeMat.emissiveIntensity = flick ? 0.35 : 2.2;
-    fluo.intensity = flick ? 1.2 : 7;
+    // (81차 사용자) 하드 화장실은 밝은 흰 형광등이 아니라 클럽 조명 — 붉은 자홍빛이 박자에 맞춰 부풀었다 가라앉는다
+    tubeMat.emissiveIntensity = clean ? 0.9 + flash(0.2) * 1.5 : flick ? 0.35 : 2.2;
+    fluo.intensity = clean ? 3.4 + flash(0.2) * 5.5 : flick ? 1.2 : 7;
     redLamp.intensity = 6 * (0.9 + Math.sin(t * 11) * 0.05 + (Math.random() < 0.02 ? -0.5 : 0));
     if (g.userData.devScreen) g.userData.devScreen.emissiveIntensity = 0.45 + Math.random() * 0.25 + (Math.sin(t * 2.3) > 0.9 ? 0.6 : 0);
     // 문 전체가 살짝 반짝반짝 (은은한 숨 + 가끔 스치는 반짝임)
@@ -1566,89 +1563,121 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
   return { group: g, bathDoor, info, update, dispose, st, pill: pillHit ? { group: g.userData.pillBottle, hit: pillHit } : null };
 }
 
-// (81차 하드모드) 배를 잡고 웃으며 손가락질하는 마네킹 — 얼굴은 없고(매끈), 크게 벌린 검은 입만. 앞(+z)을 본다.
+// (81차 하드모드) 배를 잡고 웃으며 손가락질하는 마네킹 — 멀고 어두워 보이니 세밀함보다 큰 윤곽·자세 위주.
+// 앞(+z)을 본다. 얼굴은 없고(매끈), 크게 찢어진 검은 입만. 골반은 좁고, 어깨·가슴이 넓은 역삼각 몸통으로 뒤로 젖힌 웃음 자세.
 let _mannGeo = null;
 function makeMannequin(mat, mouthM, rand, pitch = 0) {
   if (!_mannGeo) {
     _mannGeo = {
-      leg: new THREE.CylinderGeometry(0.075, 0.052, 0.92, 8),
-      torso: new THREE.CylinderGeometry(0.15, 0.19, 0.62, 10),
-      chest: new THREE.SphereGeometry(0.19, 10, 8),
-      neck: new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8),
-      head: new THREE.SphereGeometry(0.115, 12, 10),
-      seg: new THREE.CylinderGeometry(1, 1, 1, 7),
-      joint: new THREE.SphereGeometry(1, 7, 6),
-      foot: new THREE.BoxGeometry(0.1, 0.06, 0.22),
-      mouth: new THREE.CircleGeometry(0.05, 12),
+      seg: new THREE.CylinderGeometry(1, 1, 1, 8),
+      ball: new THREE.SphereGeometry(1, 10, 8),
+      head: new THREE.SphereGeometry(0.105, 14, 12),
+      jaw: new THREE.SphereGeometry(0.075, 10, 8),
+      mouth: new THREE.CircleGeometry(0.05, 14),
+      foot: new THREE.BoxGeometry(0.09, 0.05, 0.24),
     };
   }
   const G = _mannGeo;
   const m = new THREE.Group();
-  const limb = (parent, a, b, r) => {
-    const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+  const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  const limb = (parent, a, b, r0, r1 = r0) => {
+    const d = V3(b).sub(V3(a));
+    const L = d.length();
+    // 위아래 굵기가 다른 팔다리: 원통 대신 크기를 늘린 원기둥(윗쪽이 굵다) — 짧은 마디라 선형 보간으로 충분
     const seg = new THREE.Mesh(G.seg, mat);
-    seg.scale.set(r, d.length(), r);
+    seg.scale.set((r0 + r1) / 2, L, (r0 + r1) / 2);
     seg.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
     seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
     parent.add(seg);
-    const j = new THREE.Mesh(G.joint, mat);
-    j.scale.setScalar(r * 1.1);
-    j.position.set(...b);
+    const j = new THREE.Mesh(G.ball, mat);
+    j.scale.setScalar(r1 * 1.12);
+    j.position.set(b[0], b[1], b[2]);
     parent.add(j);
   };
-  // 다리: 살짝 벌리고 무릎을 조금 굽힘
+  // 다리: 넓게 벌리고 무릎을 굽힌 채 버팀 (웃음에 몸이 꺾인 자세)
+  const lean = 0.5 + rand() * 0.14; // 몸통이 앞으로 숙는 정도
   for (const sx of [-1, 1]) {
-    const leg = new THREE.Mesh(G.leg, mat);
-    leg.position.set(sx * 0.17, 0.46, 0.02);
-    leg.rotation.z = -sx * 0.17;
-    m.add(leg);
+    const hip = [sx * 0.085, 0.92, 0.0];
+    const knee = [sx * 0.2, 0.5, 0.1 + sx * 0.02 * (rand() - 0.5)];
+    const ankle = [sx * 0.25, 0.07, -0.02];
+    limb(m, hip, knee, 0.075, 0.058);
+    limb(m, knee, ankle, 0.058, 0.04);
     const foot = new THREE.Mesh(G.foot, mat);
-    foot.position.set(sx * 0.255, 0.03, 0.07);
-    foot.rotation.y = sx * 0.2;
+    foot.position.set(ankle[0], 0.03, 0.06);
+    foot.rotation.y = sx * 0.28;
     m.add(foot);
   }
-  // 몸통: 골반에서 앞으로 숙임 (배를 잡고 웃는 자세)
+  // 골반(좁은 타원) + 몸통: 허리는 가늘고 가슴·어깨가 넓다
   const pelvis = new THREE.Group();
-  pelvis.position.set(0, 0.92, 0);
-  pelvis.rotation.x = 0.5 + rand() * 0.15;
+  pelvis.position.set(0, 0.93, 0);
+  pelvis.rotation.x = lean;
   m.add(pelvis);
-  const torso = new THREE.Mesh(G.torso, mat);
-  torso.position.y = 0.32;
-  pelvis.add(torso);
-  const chest = new THREE.Mesh(G.chest, mat);
-  chest.scale.set(1.0, 0.7, 0.75);
-  chest.position.y = 0.58;
+  const hips = new THREE.Mesh(G.ball, mat);
+  hips.scale.set(0.125, 0.09, 0.1);
+  pelvis.add(hips);
+  const waist = new THREE.Mesh(G.seg, mat);
+  waist.scale.set(0.095, 0.2, 0.075); // 가는 허리
+  waist.position.y = 0.17;
+  pelvis.add(waist);
+  const chest = new THREE.Mesh(G.ball, mat);
+  chest.scale.set(0.2, 0.24, 0.13); // 넓은 가슴
+  chest.position.y = 0.46;
   pelvis.add(chest);
-  // 머리: 뒤로 젖힘 + 크게 벌린 검은 입
+  const shoulders = new THREE.Mesh(G.seg, mat);
+  shoulders.scale.set(0.05, 0.4, 0.05);
+  shoulders.rotation.z = Math.PI / 2;
+  shoulders.position.y = 0.6;
+  pelvis.add(shoulders);
+  // 머리: 뒤로 크게 젖혀 웃는다 + 벌어진 턱 + 크게 찢어진 검은 입
   const neck = new THREE.Group();
-  neck.position.set(0, 0.68, 0);
-  neck.rotation.x = -(0.95 + rand() * 0.25);
+  neck.position.set(0, 0.7, 0.01);
+  neck.rotation.x = -(0.95 + rand() * 0.3);
   pelvis.add(neck);
-  const nk = new THREE.Mesh(G.neck, mat);
+  const nk = new THREE.Mesh(G.seg, mat);
+  nk.scale.set(0.04, 0.12, 0.04);
   nk.position.y = 0.04;
   neck.add(nk);
   const head = new THREE.Mesh(G.head, mat);
-  head.scale.set(0.9, 1.08, 1);
+  head.scale.set(0.9, 1.1, 1);
   head.position.y = 0.19;
   neck.add(head);
+  const jaw = new THREE.Mesh(G.jaw, mat);
+  jaw.scale.set(1, 0.7, 0.9);
+  jaw.position.set(0, 0.09, 0.05);
+  jaw.rotation.x = 0.5;
+  neck.add(jaw);
   const mouth = new THREE.Mesh(G.mouth, mouthM);
-  mouth.scale.set(1.1, 1.5, 1);
-  mouth.position.set(0, 0.145, 0.112);
-  mouth.rotation.x = -0.12;
+  mouth.scale.set(1.5, 1.0, 1);
+  mouth.position.set(0, 0.145, 0.105);
+  mouth.rotation.x = -0.15;
   neck.add(mouth);
-  // 한 팔은 배를 잡고, 다른 팔은 앞(나)을 손가락질
-  limb(pelvis, [-0.22, 0.56, 0.0], [-0.3, 0.3, 0.13], 0.045);
-  limb(pelvis, [-0.3, 0.3, 0.13], [-0.1, 0.18, 0.2], 0.04);
+  // 한 팔은 배를 잡는다 (팔꿈치는 뒤로 꺾이고 손은 배에 납작)
+  {
+    const S = [-0.2, 0.6, 0.0];
+    const E = [-0.27, 0.32, 0.1];
+    const H = [-0.05, 0.1, 0.17];
+    limb(pelvis, S, E, 0.05, 0.04);
+    limb(pelvis, E, H, 0.04, 0.036);
+    const hand = new THREE.Mesh(G.ball, mat);
+    hand.scale.set(0.05, 0.03, 0.05);
+    hand.position.set(H[0], H[1], H[2] + 0.015);
+    pelvis.add(hand);
+  }
   // 손가락질하는 팔: 몸통 숙임과 상관없이 "복도 쪽"을 정확히 가리킨다 (pitch = 위로 들린 각도 — 아래층일수록 위를 가리킴)
   {
     const th = pelvis.rotation.x;
-    const S = [0.22, 0.92 + 0.56 * Math.cos(th), 0.56 * Math.sin(th)];
-    const d = [0.05, Math.sin(pitch), Math.cos(pitch)];
+    const sh = [0.2, 0.6, 0.0];
+    const S = [sh[0], 0.93 + sh[1] * Math.cos(th), sh[1] * Math.sin(th)];
+    const d = [0.04, Math.sin(pitch), Math.cos(pitch)];
     const len = Math.hypot(...d);
     const at = (k) => [S[0] + (d[0] / len) * k, S[1] + (d[1] / len) * k, S[2] + (d[2] / len) * k];
-    limb(m, S, at(0.26), 0.045);
-    limb(m, at(0.26), at(0.5), 0.04);
-    limb(m, at(0.5), at(0.66), 0.014); // 쭉 뻗은 검지
+    limb(m, S, at(0.26), 0.05, 0.04);
+    limb(m, at(0.26), at(0.5), 0.04, 0.034);
+    const fist = new THREE.Mesh(G.ball, mat);
+    fist.scale.set(0.042, 0.04, 0.05);
+    fist.position.set(...at(0.54));
+    m.add(fist);
+    limb(m, at(0.54), at(0.72), 0.013); // 쭉 뻗은 검지
   }
   return m;
 }
@@ -1660,11 +1689,11 @@ function cleanTileTex(wm, hm, dark = false) {
   const H = Math.max(64, Math.round(hm * PX));
   const t = canvasTex(W, H, (c, w, h) => {
     const T = 0.3 * PX;
-    c.fillStyle = dark ? '#6f7275' : '#b8bcc0';
+    c.fillStyle = dark ? '#505356' : '#8c9094';
     c.fillRect(0, 0, w, h);
     for (let i = 0; i * T < w; i++)
       for (let j = 0; j * T < h; j++) {
-        const v = (dark ? 96 : 204) + rnd() * 6;
+        const v = (dark ? 70 : 150) + rnd() * 6;
         c.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
         c.fillRect(i * T + 1.5, h - (j + 1) * T + 1.5, T - 3, T - 3);
       }

@@ -127,7 +127,7 @@ const TEMPLATE = `
     <div class="pill-text">
       <div class="pill-name">수상한 알약</div>
       <div class="pill-mode">하드모드 진입</div>
-      <p class="pill-desc">삼키면 되돌릴 수 없다.<br>라운드는 4개, 딜러는 훨씬 영리해지고<br>3라운드부터는 한 번 지면 끝이다.<br>4라운드는 탄이 6~8발 무작위, 모든 정보는 주어지지 않는다.<br>또한 회복 수단은 없다.</p>
+      <p class="pill-desc">삼키면 되돌릴 수 없다.<br>라운드는 4개, 딜러는 훨씬 영리해지고<br>3라운드부터는 한 번 지면 끝이다.</p>
     </div>
     <div class="pill-btns">
       <button data-act="pill-eat">먹는다</button>

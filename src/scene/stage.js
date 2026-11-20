@@ -6,7 +6,7 @@ const wait0 = wait;
 /** (66차) 보급 상자에서 알약 상자를 보여 줄 때의 기울기 (라디안) */
 export const PILL_SHOW = { x: 1.0, y: 0.0, z: 0.55 };
 import { makeMoneyRig } from './money.js';
-import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeChair, makeDoor, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
+import { TABLE_Y, makeGun, makeDealer, makeShell, makeItem, dissolvable, makeChair, makeDoor, makeCapsule, HAND_POSES, HEAD_SHAPE, GUN_SX, GUN_SY } from './models.js';
 import { buildTable, rectPos, RECT, RHOLE, slotPos, gridCenter, GUN_REST, ITEM_SCALE, RIM_TOP, HALF_W, HALF_D, RIM_W, STRIP, BOARD_POS, CELL_X, CELL_Z, TZ, NEAR_Z, FAR_Z, stripCenter } from './table.js';
 import { FreeCam } from './freeCam.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -1074,6 +1074,24 @@ export class Stage {
       // 일시정지 중엔 화장실·통로(흡연자·불빛)도 멈춘다
       this._hallT = (this._hallT ?? 0) + (PAUSE.on ? 0 : dt);
       this.hall.update(this._hallT, PAUSE.on ? 0 : dt, this.camera.position);
+    }
+    // (81차 사용자) 하드모드: 아주 가끔(약 35~90초마다) 게임 방 조명이 잠깐 지직거린다 — 너무 자주 하지 않는다
+    if (this.hardFlicker && !this.hall && !PAUSE.on) {
+      const F = (this._flk ??= { next: 25 + Math.random() * 30, left: 0, on: false });
+      F.next -= dt;
+      if (F.left <= 0 && F.next <= 0) {
+        F.left = 0.3 + Math.random() * 0.45;
+        F.next = 35 + Math.random() * 55;
+      }
+      let f = 1;
+      if (F.left > 0) {
+        F.left -= dt;
+        f = Math.random() < 0.6 ? 0.08 + Math.random() * 0.3 : 1;
+      }
+      for (const l of this.lights ?? []) {
+        l.userData.i0 ??= l.intensity;
+        l.intensity = l.userData.i0 * f;
+      }
     }
     if (this.pillDisp) this.pillDisp.userData.spin.rotation.y += (PAUSE.on ? 0 : dt) * 1.15; // (81차) 약병이 한 방향으로 계속 천천히 회전
     // (75차 최적화) 3라운드 잡음 번개: 전광판을 가까이 볼 때만 초당 15번, 멀리서는 초당 5번 다시 그림 (그림을 올리는 비용)
@@ -4246,7 +4264,8 @@ export class Stage {
     holder.userData.spin = spin;
     holder.userData.disp = disp;
     holder.userData.mats = dispMats;
-    await Promise.all([this.cameraTo({ pos, look }, 1000, ease.inOut), animate(900, (k) => holder.scale.setScalar(Math.max(0.001, k)), ease.out)]);
+    // (81차 사용자) 시점이 다 옮겨질 때 알약통 크기도 같이 다 커지게 — 같은 시간·같은 속도 곡선
+    await Promise.all([this.cameraTo({ pos, look }, 1500, ease.inOut), animate(1500, (k) => holder.scale.setScalar(Math.max(0.001, k)), ease.inOut)]);
     const ans = await ask();
     if (ans === 'put') {
       await Promise.all([animate(380, (k) => holder.scale.setScalar(Math.max(0.001, 1 - k)), ease.in), this.cameraTo(from, 900, ease.inOut)]);
@@ -4267,7 +4286,7 @@ export class Stage {
   async _pillEat(sound, holder) {
     const spin = holder.userData.spin;
     const disp = holder.userData.disp;
-    const cap = disp.children.find((c) => c.geometry && c.geometry.parameters && c.geometry.parameters.height === 0.026) ?? disp.children[1];
+    const cap = disp.getObjectByName('cap');
     // 1) 가운데로, 똑바로 세워지며 (회전은 멈춘다)
     const r0 = holder.rotation.z;
     const x0 = holder.position.y;
@@ -4288,29 +4307,33 @@ export class Stage {
         cap.rotation.z = -0.9 * k;
       }, ease.out);
     }
-    // 3) 병은 왼쪽 아래로 내려가며 사라지고, 가운데에는 빨간 캡슐 하나
-    const capsule = new THREE.Group();
-    const redM = new THREE.MeshStandardMaterial({ color: 0xb01418, roughness: 0.25, metalness: 0.05, emissive: 0x4a0608, emissiveIntensity: 0.8 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.0125, 0.034, 6, 14), redM);
-    body.rotation.z = Math.PI / 2;
-    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.0127, 0.0008, 6, 18), new THREE.MeshStandardMaterial({ color: 0x6a0a0c, roughness: 0.4 }));
-    seam.rotation.y = Math.PI / 2;
-    capsule.add(body, seam);
-    capsule.scale.setScalar(3.0);
-    capsule.position.set(0, 0.02, 0.0);
-    capsule.visible = false;
+    // 3) 병이 기울며 왼쪽 아래로 내려가 사라지고, 입구에서 빨간·파란 캡슐 하나가 올라와 가운데에 선다
+    //    (캡슐은 병 입구 위에서 시작해 병을 뚫지 않는다. 한쪽이 미세하게 커서 다른 쪽이 그 안으로 들어간 실제 캡슐 모양)
+    // (82차 사용자) 조금 더 길고 디테일한 캡슐 (models.js makeCapsule: 빨간 뚜껑이 파란 몸통 위에 끼워짐, 잠금 홈, 각인, 반들거리는 겉면)
+    const capsule = makeCapsule();
+    capsule.scale.setScalar(1.7);
+    const bottleTop = 0.125; // 병 입구 위쪽 (holder 기준)
+    capsule.position.set(0, bottleTop, 0);
+    capsule.scale.setScalar(0.3);
     holder.add(capsule);
     const sp0 = spin.position.clone();
     const mats = holder.userData.mats;
     for (const m of mats) m.transparent = true;
-    capsule.visible = true;
     await Promise.all([
-      animate(900, (k) => {
+      animate(950, (k) => {
         spin.position.set(sp0.x - 0.34 * k, sp0.y - 0.36 * k, sp0.z + 0.04 * k);
         spin.scale.setScalar(1 - 0.55 * k);
+        spin.rotation.z = 0.5 * k;
         for (const m of mats) m.opacity = 1 - Math.max(0, (k - 0.55) / 0.45);
       }, ease.in),
-      animate(700, (k) => capsule.position.set(0, 0.02 + 0.04 * Math.sin(k * Math.PI), 0), ease.inOut),
+      animate(850, (k) => {
+        // 입구에서 솟아올라(커지며) 위로 살짝 떴다가 가운데로 내려앉는다
+        const up = Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.5);
+        const y = bottleTop + 0.05 * up - (bottleTop + 0.05 * up - 0.0) * Math.max(0, (k - 0.35) / 0.65) ** 1.6;
+        capsule.position.set(0, y, 0);
+        capsule.scale.setScalar(0.3 + 1.4 * Math.min(1, k * 2.2));
+        capsule.rotation.z = 0.5 * (1 - k);
+      }, ease.inOut),
     ]);
     spin.visible = false;
     await wait(650);
@@ -4326,7 +4349,7 @@ export class Stage {
     })();
     await animate(1500, (k) => {
       capsule.position.set(cp0.x, cp0.y + (-0.36 - cp0.y) * Math.min(1, k * 1.6), cp0.z + 0.16 * Math.min(1, k * 1.6));
-      capsule.scale.setScalar(3.0 * (1 - 0.55 * Math.min(1, k * 1.6)));
+      capsule.scale.setScalar(1.7 * (1 - 0.55 * Math.min(1, k * 1.6)));
       const back = k * k;
       this.camLook.set(look0.x, look0.y + 1.7 * back, look0.z - 0.4 * back);
       this.camPos.set(pos0.x, pos0.y - 0.16 * back, pos0.z + 0.22 * back);
@@ -4375,8 +4398,8 @@ export class Stage {
       await wait(400);
     } else {
       // (49차, 사용자 사진 `스샷모음/오프닝`) 화장실 오른쪽 구석에서 대각선 왼쪽(세면대·깨진 거울·기계) — 앞 벽 오른쪽에 문
-      const I = H.info;
-      const bh = H.bathDoor.userData.hinge;
+      let I = H.info;
+      let bh = H.bathDoor.userData.hinge;
       bh.rotation.y = 0;
       sound.setMood('bath'); // 화장실 안: 클럽 음악이 벽 두 겹 너머로 아주 먹먹하게
       this.camPos.copy(I.start);
@@ -4393,6 +4416,8 @@ export class Stage {
           hardMode = true;
           await this._hardReset(sound);
           H = this.hall;
+          I = H.info; // (81차) 새로 만든 화장실의 문·자리를 쓴다 (예전 문을 열어서 문을 뚫고 지나가던 것)
+          bh = H.bathDoor.userData.hinge;
           await this._tapOn(H.bathDoor); // 깨끗한 화장실: 문만 누를 수 있다
           break;
         }

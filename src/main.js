@@ -444,6 +444,7 @@ function applyHard(on) {
   director.hard = hardMode;
   hud.setHard(hardMode && !testMode);
   stage.dealer.userData.setHard?.(hardMode);
+  stage.hardFlicker = hardMode;
   stage.dealer.userData.setLockSmile?.(hardMode && game?.round === 4);
 }
 
