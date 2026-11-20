@@ -4256,20 +4256,44 @@ export class Stage {
     const spin = new THREE.Group();
     spin.add(disp);
     const holder = new THREE.Group();
-    holder.position.set(0, 0.085, -0.56);
-    holder.rotation.set(0.16, 0, 0.34);
-    holder.scale.setScalar(0.001);
     holder.add(spin);
     this.camera.add(holder);
-    this.pillDisp = holder;
     holder.userData.spin = spin;
     holder.userData.disp = disp;
     holder.userData.mats = dispMats;
-    // (81차 사용자) 시점이 다 옮겨질 때 알약통 크기도 같이 다 커지게 — 같은 시간·같은 속도 곡선
-    await Promise.all([this.cameraTo({ pos, look }, 1500, ease.inOut), animate(1500, (k) => holder.scale.setScalar(Math.max(0.001, k)), ease.inOut)]);
+    // (84차 사용자) 확대된 약통은 화면 가운데에서 생기지 않고, 세면대에 놓인 그 자리·크기·방향에서 출발해 가운데 위로 날아오며 커진다.
+    //  카메라가 움직이는 동안에도 출발점은 매 프레임 "지금 카메라에서 본 진짜 병 자리"로 다시 잰다
+    const camQ = new THREE.Quaternion();
+    const pq = pill.getWorldQuaternion(new THREE.Quaternion());
+    const s0 = pill.getWorldScale(new THREE.Vector3()).x / 2.3;
+    const P1 = new THREE.Vector3(0, 0.085, -0.56);
+    const Q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.16, 0, 0.34));
+    const placeAt = (k) => {
+      this.camera.updateMatrixWorld();
+      const p = this.camera.worldToLocal(wp.clone());
+      this.camera.getWorldQuaternion(camQ);
+      const q = camQ.invert().multiply(pq);
+      holder.position.lerpVectors(p, P1, k);
+      holder.quaternion.slerpQuaternions(q, Q1, k);
+      holder.scale.setScalar(s0 + (1 - s0) * k);
+    };
+    placeAt(0);
+    // (81차 사용자) 시점이 다 옮겨질 때 약통도 같이 다 커지게 — 같은 시간·같은 속도 곡선
+    await Promise.all([this.cameraTo({ pos, look }, 1500, ease.inOut), animate(1500, (k) => placeAt(k), ease.inOut)]);
+    this.pillDisp = holder; // 다 온 뒤부터 천천히 돈다
     const ans = await ask();
     if (ans === 'put') {
-      await Promise.all([animate(380, (k) => holder.scale.setScalar(Math.max(0.001, 1 - k)), ease.in), this.cameraTo(from, 900, ease.inOut)]);
+      // 내려놓기: 도는 것을 멈추고 똑바로 돌려 세운 뒤, 세면대의 제자리로 날아가며 원래 크기로
+      this.pillDisp = null;
+      const sy0 = spin.rotation.y;
+      const sy1 = Math.round(sy0 / (Math.PI * 2)) * Math.PI * 2;
+      await Promise.all([
+        animate(1100, (k) => {
+          placeAt(1 - k);
+          spin.rotation.y = sy0 + (sy1 - sy0) * Math.min(1, k * 1.4);
+        }, ease.inOut),
+        this.cameraTo(from, 1100, ease.inOut),
+      ]);
       this.camera.remove(holder);
       this.pillDisp = null;
       for (const m of dispMats) m.dispose();
@@ -4338,21 +4362,43 @@ export class Stage {
     ]);
     spin.visible = false;
     await wait(650);
-    // 4) 입(화면 아래 가운데)으로 — 시점이 위로 젖혀지며 뒤로 넘어가고 어두워진다
-    sound?.gulpOne?.();
+    // 4) (84차 사용자) 입에 넣는 연출을 더: 캡슐이 내 쪽으로 돌아서며 입(화면 아래 가운데)으로 다가오고, 고개를 살짝 숙여 받는다 →
+    //    쏙 들어가면 꿀꺽 삼키며 고개가 까딱 → 1초 뒤 시점이 위로 젖혀지며 뒤로 넘어가고 어두워진다
     const look0 = this.camLook.clone();
     const pos0 = this.camPos.clone();
     const roll0 = this.roll;
     const cp0 = capsule.position.clone();
+    const rz0 = capsule.rotation.z;
+    await animate(750, (k) => {
+      capsule.position.set(cp0.x + 0.015 * Math.sin(k * Math.PI), cp0.y - 0.2 * k, cp0.z + 0.3 * k);
+      capsule.rotation.set(0.45 * k, 1.2 * k, rz0 * (1 - k) + 0.25 * k);
+      capsule.scale.setScalar(1.7 - 0.25 * k);
+      this.camLook.set(look0.x, look0.y - 0.14 * k, look0.z);
+      this.roll = roll0 - 0.05 * Math.sin(k * Math.PI * 0.5);
+    }, ease.inOut);
+    const cp1 = capsule.position.clone();
+    await animate(300, (k) => {
+      capsule.position.set(cp1.x, cp1.y - 0.3 * k, cp1.z + 0.1 * k);
+      capsule.rotation.x = 0.45 + 0.6 * k;
+      this.camLook.set(look0.x, look0.y - 0.14 + 0.06 * k, look0.z);
+      this.roll = roll0 - 0.05 + 0.05 * k;
+    }, ease.in);
+    capsule.visible = false;
+    sound?.clack?.();
+    await wait(260);
+    sound?.gulpOne?.();
+    // 꿀꺽: 고개가 아래로 까딱했다 돌아온다
+    const lk = this.camLook.clone();
+    await animate(420, (k) => this.camLook.set(lk.x, lk.y - 0.06 * Math.sin(k * Math.PI), lk.z), ease.inOut);
+    await wait(320); // 입에 넣은 뒤 약 1초(0.26+0.42+0.32) 뒤에 쓰러진다
+    const look1 = this.camLook.clone();
     const dark = (async () => {
       await wait(700);
       await this.fade(1, 800);
     })();
     await animate(1500, (k) => {
-      capsule.position.set(cp0.x, cp0.y + (-0.36 - cp0.y) * Math.min(1, k * 1.6), cp0.z + 0.16 * Math.min(1, k * 1.6));
-      capsule.scale.setScalar(1.7 * (1 - 0.55 * Math.min(1, k * 1.6)));
       const back = k * k;
-      this.camLook.set(look0.x, look0.y + 1.7 * back, look0.z - 0.4 * back);
+      this.camLook.set(look1.x, look1.y + 1.7 * back, look1.z - 0.4 * back);
       this.camPos.set(pos0.x, pos0.y - 0.16 * back, pos0.z + 0.22 * back);
       this.roll = roll0 + 0.5 * back;
     }, ease.linear);

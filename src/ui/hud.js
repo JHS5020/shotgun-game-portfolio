@@ -42,6 +42,10 @@ const TEMPLATE = `
       <button class="mini" data-act="test-goto" data-where="hall">🚶 복도</button>
       <button class="mini" data-act="test-goto" data-where="room">🎲 게임 방</button>
     </div>
+    <div class="test-acts" title="(84차) 딜러에게 하드모드 가면을 씌워 보기 / 맞은 뒤 슬픈 얼굴 — 🛠 조정의 '딜러 가면' 값으로 모양을 맞춘다">
+      <button class="mini" data-act="test-mask">🎭 딜러 가면 쓰기</button>
+      <button class="mini" data-act="test-mask-sad">😢 슬픈 얼굴</button>
+    </div>
 
     <button class="mini test-wide" data-act="adren" title="아드레날린을 쓴 상태(감각이 끌어올려지고 음악이 선명해짐)를 켜고 끔">💉 아드레날린 상태 켜기</button>
     <button class="mini" data-act="retro">🎨 색감</button>
@@ -125,7 +129,7 @@ const TEMPLATE = `
   <div class="layer modal-layer hidden"></div>
   <div class="pill-ui hidden">
     <div class="pill-text">
-      <div class="pill-name">수상한 알약</div>
+      <div class="pill-name">수상한 약통</div>
       <div class="pill-mode">하드모드 진입</div>
       <p class="pill-desc">삼키면 되돌릴 수 없다.<br>라운드는 4개, 딜러는 훨씬 영리해지고<br>3라운드부터는 한 번 지면 끝이다.</p>
     </div>
@@ -407,6 +411,17 @@ export class Hud {
       case 'test-item':
         this.h.onTestItem?.(el.dataset.side, el.dataset.id);
         break;
+      case 'test-mask': {
+        const on = this.h.onTestMask?.();
+        el.textContent = on ? '🎭 딜러 가면 벗기' : '🎭 딜러 가면 쓰기';
+        el.classList.toggle('on', !!on);
+        break;
+      }
+      case 'test-mask-sad': {
+        const on = this.h.onTestMaskSad?.();
+        el.classList.toggle('on', !!on);
+        break;
+      }
       case 'test-goto':
         this.h.onTestGoto?.(el.dataset.where);
         break;

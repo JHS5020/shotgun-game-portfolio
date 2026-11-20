@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { animate } from './anim.js';
 import { withGrit } from './grit.js';
+import { TUNE } from '../tune.js';
 
 export const TABLE_Y = 0.825; // 테이블(펠트) 윗면 높이
 
@@ -2507,28 +2508,32 @@ export function makeDealer() {
     head.add(n);
   });
 
-  // (83차 사용자) 하드모드 가면: 82차의 "작은 가면 + 원래 얼굴"은 부자연스러워서 81차 디자인(얼굴 전체를 덮는 큰 흰 가면 판, 원래 얼굴은 숨김)으로 되돌림.
-  //  가면 말고는 아무것도 덧붙이지 않는다(끈·외알 안경·금 없음). 눈은 가는 반달이 아니라 두껍고 큰 초승달, 입은 큰 초승달.
-  //  한 번 맞으면 눈·입을 위아래로 뒤집은 슬픈 얼굴. 눈과 입은 뚫려 있는 느낌의 새까만 면.
+  // (83차 사용자) 하드모드 가면: 얼굴 전체를 덮는 큰 흰 가면 판(원래 얼굴은 숨김). 가면 말고는 아무것도 덧붙이지 않는다.
+  //  두껍고 큰 초승달 눈 + 큰 초승달 입 ↔ 한 번 맞으면 눈·입을 위아래로 뒤집은 슬픈 얼굴. 눈과 입은 뚫려 있는 느낌의 새까만 면.
+  // (84차 사용자) 모든 모양 값은 TUNE(개발자 모드 🛠 조정 → '딜러 가면')에서 읽는다 — 값을 바꾸면 rebuildMask() 로 다시 만든다.
   const plainFace = head.children.filter((c) => (c.isMesh && c !== face) || c.name === 'mono');
   plainFace.push(face);
-  {
+  const maskMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.38, metalness: 0.0, emissive: 0x4a473f, emissiveIntensity: 1, side: THREE.DoubleSide });
+  const hole = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }); // 뚫려 있는 듯한 새까만 면
+  const buildMask = () => {
+    const P = TUNE;
     const maskGroup = new THREE.Group();
     maskGroup.visible = false;
     // 가면 윤곽: 위는 넓고 둥근 이마, 광대에서 가장 넓고, 아래로 갈수록 좁아지는 긴 턱
-    const MH = 0.19; // 가면 맨 위 y (모자 챙 아래)
-    const MB = -0.196; // 턱 끝 y
+    const MH = P.maskTop; // 가면 맨 위 y (모자 챙 아래)
+    const MB = P.maskBot; // 턱 끝 y
+    const W = P.maskW;
     const tOf = (y) => Math.min(1, Math.max(0, (MH - y) / (MH - MB)));
     const hwAt = (t) => {
-      let w = 0.206 * (1 - 0.94 * Math.pow(t, 2.6));
-      if (t < 0.2) w *= 0.66 + 0.34 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.2, 2)));
+      let w = W * (1 - P.maskJaw * Math.pow(t, P.maskJawCurve));
+      if (t < 0.2) w *= P.maskTopRound + (1 - P.maskTopRound) * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.2, 2)));
       return w;
     };
     // 가면 표면 높이: 가운데가 앞으로 볼록, 가장자리·턱 끝은 뒤로 물러남
     const zAt = (x, y) => {
       const t = tOf(y);
-      const u = Math.min(1, Math.abs(x) / 0.206);
-      return 0.15 + 0.075 * (1 - u * u) - 0.035 * Math.pow(t, 3) - 0.02 * Math.pow((y - 0.03) / 0.2, 2);
+      const u = Math.min(1, Math.abs(x) / W);
+      return P.maskDepth + P.maskBulge * (1 - Math.pow(u, P.maskSideCurve)) - P.maskChinBack * Math.pow(t, 3) - P.maskVBend * Math.pow((y - 0.03) / 0.2, 2);
     };
     const NS = 30;
     const NT = 36;
@@ -2553,21 +2558,22 @@ export function makeDealer() {
     mg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     mg.setIndex(idx);
     mg.computeVertexNormals();
-    const maskMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.38, metalness: 0.0, emissive: 0x4a473f, emissiveIntensity: 1, side: THREE.DoubleSide });
     maskGroup.add(mesh(mg, maskMat));
-    const hole = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }); // 뚫려 있는 듯한 새까만 면
     const LIFT = 0.003;
-    // 위·아래 선 사이를 띠로 촘촘히 채워 가면 표면에 붙인다 (flipAbout: 그 y 를 기준으로 위아래를 뒤집음 = 슬픈 얼굴)
-    const strip = (parent, top, bot, flipAbout = null) => {
+    // 점 목록(가운데 cx,cy 기준으로 rot 만큼 돌림)의 위·아래 선 사이를 띠로 채워 가면 표면에 붙인다 (flip: 가운데 기준 위아래 뒤집음 = 슬픈 얼굴)
+    const strip = (parent, top, bot, cx, cy, rot, flip) => {
       const N = top.length - 1;
       const R = 6;
       const pp = [];
       const ii = [];
+      const c = Math.cos(rot), s = Math.sin(rot);
       for (let i = 0; i <= N; i++)
         for (let j = 0; j <= R; j++) {
-          const x = top[i][0] + (bot[i][0] - top[i][0]) * (j / R);
-          let y = top[i][1] + (bot[i][1] - top[i][1]) * (j / R);
-          if (flipAbout !== null) y = 2 * flipAbout - y;
+          const lx = top[i][0] + (bot[i][0] - top[i][0]) * (j / R);
+          let ly = top[i][1] + (bot[i][1] - top[i][1]) * (j / R);
+          if (flip) ly = -ly;
+          const x = cx + lx * c - ly * s;
+          const y = cy + lx * s + ly * c;
           pp.push(x, y, zAt(x, y) + LIFT);
         }
       for (let i = 0; i < N; i++)
@@ -2583,38 +2589,35 @@ export function makeDealer() {
       parent.add(m);
       return m;
     };
-    // 눈: 두껍고 큰 초승달 (위·아래 선이 둘 다 위로 휘고, 가운데가 두껍고 양 끝은 뾰족) — 바깥 끝이 살짝 높다
-    const EYE = { x: 0.104, y: 0.04, hw: 0.064, top: 0.05, bot: 0.022 };
+    const D2R = Math.PI / 180;
+    // 눈: 두껍고 큰 초승달 (위·아래 선이 둘 다 위로 휘고, 가운데가 두껍고 양 끝은 뾰족). eyeRot = 바깥 끝이 올라가는 각도
     const crescentEye = (parent, sx, flip) => {
       const N = 26;
-      const cx = sx * EYE.x;
-      const ox = cx + sx * EYE.hw, oy = EYE.y + 0.008;
-      const ix = cx - sx * EYE.hw, iy = EYE.y - 0.008;
       const top = [];
       const bot = [];
+      const mid = (P.eyeTop + P.eyeBot) / 2; // 가운데(뒤집는 기준)가 눈 자리에 오게
       for (let i = 0; i <= N; i++) {
         const t = i / N;
-        const bx = ox + (ix - ox) * t;
-        const by = oy + (iy - oy) * t;
+        const lx = (t * 2 - 1) * P.eyeW;
         const sn = Math.sin(Math.PI * t);
-        top.push([bx, by + EYE.top * Math.pow(sn, 0.8)]);
-        bot.push([bx, by + EYE.bot * Math.pow(sn, 1.5)]);
+        top.push([lx, P.eyeTop * Math.pow(sn, 0.8) - mid * 0.5]);
+        bot.push([lx, P.eyeBot * Math.pow(sn, 1.5) - mid * 0.5]);
       }
-      return strip(parent, top, bot, flip ? EYE.y + 0.018 : null);
+      return strip(parent, top, bot, sx * P.eyeX, P.eyeY, sx * P.eyeRot * D2R, flip);
     };
-    // 입: 얼굴 폭 대부분을 가로지르는 가늘고 긴 초승달 — 위 선은 얕게, 아래 선은 깊게 휘고 양 끝은 뾰족
-    const MOUTH = { hw: 0.15, yC: -0.024, dTop: 0.03, dBot: 0.07 };
+    // 입: 가늘고 긴 초승달 — 위 선은 얕게, 아래 선은 깊게 휘고 양 끝은 뾰족
     const crescentMouth = (parent, flip) => {
       const N = 34;
       const top = [];
       const bot = [];
+      const mid = P.mouthBot / 2;
       for (let i = 0; i <= N; i++) {
         const t = (i / N) * 2 - 1;
         const k = 1 - t * t;
-        top.push([t * MOUTH.hw, MOUTH.yC - MOUTH.dTop * k]);
-        bot.push([t * MOUTH.hw, MOUTH.yC - MOUTH.dBot * Math.pow(k, 0.85)]);
+        top.push([t * P.mouthW, -P.mouthTop * k + mid]);
+        bot.push([t * P.mouthW, -P.mouthBot * Math.pow(k, 0.85) + mid]);
       }
-      return strip(parent, top, bot, flip ? MOUTH.yC - MOUTH.dBot / 2 : null);
+      return strip(parent, top, bot, 0, P.mouthY - mid, P.mouthRot * D2R, flip);
     };
     const happy = new THREE.Group();
     maskGroup.add(happy);
@@ -2625,11 +2628,27 @@ export function makeDealer() {
     maskGroup.add(sad);
     for (const sx of [-1, 1]) crescentEye(sad, sx, true);
     crescentMouth(sad, true);
+    maskGroup.position.set(P.maskX, P.maskY, P.maskZ);
+    maskGroup.scale.setScalar(P.maskScale);
+    maskGroup.traverse((o) => (o.userData.noBake = true)); // 값을 바꿔 다시 만들 수 있게 자동 합치기에서 뺀다 (부품 몇 개뿐)
     maskParts.group = maskGroup;
     maskParts.happy = happy;
     maskParts.sad = sad;
     head.add(maskGroup);
-  }
+  };
+  buildMask();
+  /** (84차) 개발자 모드에서 가면 값을 바꾸면 다시 만든다 (보임·표정은 그대로) */
+  const rebuildMask = () => {
+    const old = maskParts.group;
+    if (old) {
+      head.remove(old);
+      old.traverse((o) => o.geometry?.dispose());
+    }
+    buildMask();
+    maskParts.group.visible = hard;
+    for (const o of [maskParts.group, ...maskParts.group.children]) o.traverse((m) => m.material && (m.material.transparent = true));
+    applyMood();
+  };
   const setHard = (on) => {
     hard = !!on;
     for (const c of plainFace) c.visible = !hard;
@@ -2711,6 +2730,7 @@ export function makeDealer() {
     eyes,
     setMood,
     setHard,
+    rebuildMask,
     /** 4라운드: 하드 가면은 맞아도 늘 웃는 얼굴 */
     setLockSmile(v) {
       lockSmile = !!v;

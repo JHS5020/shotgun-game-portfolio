@@ -215,7 +215,11 @@ export class TuneCtl {
     } else if (sec === 'head') {
       if (v > 0.2 && v < 3) HEAD_SHAPE[key] = v;
       this.st.applyHeadShape();
-    } else if (sec === 'param') setTune(key, v);
+    } else if (sec === 'param') {
+      setTune(key, v);
+      // (84차) 딜러 가면 값은 바로 다시 만든다
+      if (/^(mask|eye|mouth)/.test(key)) this.st.dealer.userData.rebuildMask?.();
+    }
   }
 
   /** [📋 바꾼 값 복사] 글 */
@@ -255,6 +259,7 @@ export class TuneCtl {
     Object.assign(HEAD_SHAPE, this.head0);
     this.st.applyHeadShape();
     resetTune();
+    this.st.dealer.userData.rebuildMask?.();
     this.open();
   }
 }

@@ -103,6 +103,21 @@ const hud = new Hud(document.getElementById('hud'), {
     stage.gazeAtPlayer();
     mode = 'idle';
   },
+  // (84차 사용자) 테스트: 딜러 가면 씌우기/벗기기, 슬픈 얼굴 보기 (모양 값은 🛠 조정 '딜러 가면')
+  onTestMask: () => {
+    if (!testMode) return false;
+    const d = stage.dealer.userData;
+    _testMask = !_testMask;
+    d.setHard?.(_testMask);
+    _testSad = false;
+    return _testMask;
+  },
+  onTestMaskSad: () => {
+    if (!testMode) return false;
+    _testSad = !_testSad;
+    stage.dealer.userData.setMood(_testSad ? 'threat' : 'smile');
+    return _testSad;
+  },
   // (53차 사용자) 테스트: 화장실 / 복도 / 게임 방으로 이동. 화장실·복도에서는 자유 카메라로 둘러본다
   onTestGoto: (where) => {
     if (!testMode || mode === 'busy') return;
@@ -149,6 +164,8 @@ const hud = new Hud(document.getElementById('hud'), {
 }
 const director = new Director(stage, sound, hud);
 const tune = new TuneCtl(stage, hud, director);
+let _testMask = false; // (84차) 개발자 모드에서 씌운 딜러 가면
+let _testSad = false;
 hud.setBgmIcon(sound.bgmMuted);
 hud.setWall(sound.wall);
 hud.setBgmVol(sound.bgmVol);
