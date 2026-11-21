@@ -242,7 +242,7 @@ export class Stage {
 
     this.gun = makeGun();
     scene.add(this.gun);
-    this.gun.userData.hit = this._hitBox(this.gun, [0.08, 0.12, 0.75], [0, 0, -0.1], { type: 'gun' });
+    this.gun.userData.hit = this._hitBox(this.gun, [0.08, 0.17, 0.93], [0, -0.032, -0.132], { type: 'gun' }); // (87차 버그) 실제 총 크기(아래로 처진 개머리판 포함)에 맞춤 — 예전 [0.08,0.12,0.75] 는 개머리판 아래·끝이 안 눌렸다
     this._bakeGun();
     this.gunToRest();
 
@@ -1511,9 +1511,8 @@ export class Stage {
         }
       }
     }
-    // 1) 샷건: 보이지 않는 판정 상자
+    // 1) 샷건: 보이지 않는 판정 상자 (총보다 두툼해서 누르기 쉽다)
     const gunHits = this.raycaster.intersectObjects([this.gun.userData.hit], false);
-    if (gunHits.length) return gunHits[0].object.userData.pick;
     // 2) 아이템: 눈에 보이는 아이템 모양에 광선이 닿으면 그 아이템 (겹쳐 보이는 위쪽 칸 오조작 방지)
     const meshes = [];
     for (const side of ['player', 'dealer']) {
@@ -1528,6 +1527,15 @@ export class Stage {
       });
     }
     const direct = this.raycaster.intersectObjects(meshes, false);
+    // (87차 버그) 총 판정 상자(높이 12cm)가 비스듬한 시선에서는 옆 칸 아이템 위까지 덮어, 보이는 아이템을 눌러도 총이 잡혔다 →
+    // 눈에 보이는 아이템을 눌렀고 그 앞에 총 "몸체"가 없으면 아이템이 먼저
+    if (gunHits.length) {
+      if (!direct.length) return gunHits[0].object.userData.pick;
+      const gunMeshes = [];
+      this.gun.traverse((o) => o.isMesh && o.visible && o !== this.gun.userData.hit && gunMeshes.push(o));
+      const body = this.raycaster.intersectObjects(gunMeshes, false);
+      if (body.length && body[0].distance <= direct[0].distance) return gunHits[0].object.userData.pick;
+    }
     if (direct.length) {
       const { side, slot } = direct[0].object.userData._slot;
       return { type: 'item', side, slot };
