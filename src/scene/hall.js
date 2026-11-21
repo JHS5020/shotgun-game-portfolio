@@ -1418,7 +1418,8 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
       gl.position.set(0, 0.11, -0.01);
       pillArrow.add(gl);
       pillArrow.userData.mats = [am, gl.material];
-      pillArrow.userData.baseY = pill.position.y + 0.16;
+      pillArrow.userData.baseY = pill.position.y + 0.12; // (89차 사용자) 화살표는 작게 — 병 바로 위에서 콕콕
+      pillArrow.scale.setScalar(0.38);
       pillArrow.position.set(pill.position.x, pillArrow.userData.baseY, pill.position.z);
       pillArrow.renderOrder = 5;
       g.add(pillArrow);
@@ -1607,7 +1608,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     // (81차) 약병: 같은 표시 (화살표가 병을 향해 콕콕)
     if (pillArrow) {
       const showP = st.pillShine * Math.min(1, Math.max(0, (st.age - 5) / 0.6));
-      pillArrow.position.y = pillArrow.userData.baseY + Math.abs(Math.sin(t * 3.5 + 1)) * 0.045;
+      pillArrow.position.y = pillArrow.userData.baseY + Math.abs(Math.sin(t * 3.5 + 1)) * 0.02;
       pillArrow.userData.mats[0].opacity = showP * 0.95;
       pillArrow.userData.mats[1].opacity = showP * (0.35 + 0.35 * pulse);
       for (const m of pillMats) m.emissiveIntensity = showP * (0.05 + 0.5 * pulse);
