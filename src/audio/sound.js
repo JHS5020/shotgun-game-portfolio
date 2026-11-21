@@ -56,6 +56,117 @@ export const SHOT_STYLES = [
 export const WALL_DEFAULT = 55; // (36차 사용자) 일단 55
 export const wallHz = (v) => 3000 * (200 / 3000) ** (Math.max(0, Math.min(100, v)) / 100);
 
+/**
+ * (87차 사용자) BGM 재생기 — 예전엔 <audio> 태그로 흘려 들었는데, 아이폰은 <audio> 가 울리면 잠금 화면·알림 센터에
+ * "샷건 룰렛" 음악 재생기(재생/정지 버튼)를 띄운다. 곡을 통째로 받아 Web Audio 로만 재생하면 재생기가 뜨지 않는다.
+ * 쓰는 쪽 코드가 그대로 돌게 <audio> 와 같은 모양(src, play, pause, paused, loop, currentTime, 'ended')만 흉내 낸다.
+ * 메모리를 아끼려고 곡은 한 번에 하나만 들고 있고 모노로 합친다 (벽 너머로 먹먹하게 들리는 소리라 차이가 거의 없음).
+ */
+class BufferBgm {
+  constructor(ctx, out) {
+    this.ctx = ctx;
+    this.out = out;
+    this._src = '';
+    this.loop = true;
+    this.paused = true;
+    this.preload = 'auto';
+    this._buf = null;
+    this._node = null;
+    this._off = 0;
+    this._t0 = 0;
+    this._tok = 0;
+    this._ended = [];
+  }
+  get src() {
+    return this._src;
+  }
+  set src(url) {
+    if (url === this._src) return;
+    this._stop();
+    this._src = url;
+    this._buf = null;
+    this._off = 0;
+    const tok = ++this._tok;
+    this._load(url).then((b) => {
+      if (tok !== this._tok || !b) return;
+      this._buf = b;
+      if (!this.paused) this._start();
+    });
+  }
+  async _load(url) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) return null;
+      const data = await r.arrayBuffer();
+      const b = await new Promise((res, rej) => this.ctx.decodeAudioData(data, res, rej));
+      if (b.numberOfChannels < 2) return b;
+      const mono = this.ctx.createBuffer(1, b.length, b.sampleRate);
+      const m = mono.getChannelData(0);
+      const L = b.getChannelData(0);
+      const R = b.getChannelData(1);
+      for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) * 0.5;
+      return mono;
+    } catch {
+      return null;
+    }
+  }
+  play() {
+    this.paused = false;
+    if (this._buf && !this._node) this._start();
+    return Promise.resolve();
+  }
+  pause() {
+    if (this._node) this._off = this._pos();
+    this._stop();
+    this.paused = true;
+  }
+  get currentTime() {
+    return this._node ? this._pos() : this._off;
+  }
+  set currentTime(v) {
+    this._stop();
+    this._off = Math.max(0, Number(v) || 0);
+    if (!this.paused) this._start();
+  }
+  addEventListener(type, fn) {
+    if (type === 'ended') this._ended.push(fn);
+  }
+  _pos() {
+    const d = this._buf?.duration || 1;
+    const p = this._off + (this.ctx.currentTime - this._t0);
+    return this.loop ? p % d : Math.min(p, d);
+  }
+  _start() {
+    if (!this._buf || this._node) return;
+    const n = this.ctx.createBufferSource();
+    n.buffer = this._buf;
+    n.loop = this.loop;
+    n.connect(this.out);
+    const off = this._off % this._buf.duration;
+    n.start(0, off);
+    this._off = off;
+    this._t0 = this.ctx.currentTime;
+    this._node = n;
+    n.onended = () => {
+      if (this._node !== n) return;
+      this._node = null;
+      this._off = 0;
+      this.paused = true;
+      for (const f of this._ended) f();
+    };
+  }
+  _stop() {
+    const n = this._node;
+    this._node = null;
+    if (!n) return;
+    n.onended = null;
+    try {
+      n.stop();
+    } catch {}
+    n.disconnect();
+  }
+}
+
 export class Sound {
   constructor() {
     this.ctx = null;
@@ -80,6 +191,10 @@ export class Sound {
 
   async init() {
     if (this.ctx) return;
+    // (87차) 아이폰: <audio> 를 안 쓰게 되면서 무음 스위치에 소리가 꺼질 수 있다 → 게임 소리는 '재생' 종류로 (지원하는 사파리만)
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    } catch {}
     const ctx = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
     if (ctx.state === 'suspended') await ctx.resume();
     // (2026-11-13 사용자) 휴대폰에서 잠깐 백그라운드로 나갔다 오면 소리가 끊긴 채였다 →
@@ -151,12 +266,10 @@ export class Sound {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
 
-    // 곡은 파일이 커서 통째로 받지 않고 <audio> 로 흘려 들으며(반복) Web Audio 필터에 연결한다
-    this.bgmEl = new Audio();
-    this.bgmEl.loop = true;
-    this.bgmEl.preload = 'auto';
+    // (87차) 곡은 Web Audio 로만 재생 (BufferBgm — 아이폰 잠금 화면 음악 재생기가 뜨지 않게)
     this.bgmFade = ctx.createGain();
-    ctx.createMediaElementSource(this.bgmEl).connect(this.bgmFade).connect(this.clubIn);
+    this.bgmFade.connect(this.clubIn);
+    this.bgmEl = new BufferBgm(ctx, this.bgmFade);
     // '라운드별 자동': 한 곡이 끝나면 그 라운드 곡 중에서 다시 무작위로 (곡이 하나뿐이면 그 곡을 반복)
     this.bgmEl.addEventListener('ended', () => this._nextAuto());
     this._visualBeat(124);

@@ -8,6 +8,8 @@ const TEMPLATE = `
   <div class="corner">
     <span class="fps hidden"></span>
     <button class="mini pause-btn hidden" data-act="pause-any" title="(임시) 일시정지 — 모든 연출을 멈춤">⏸</button>
+    <button class="mini lobby-btn hidden" data-act="lobby" title="로비(시작 화면)로 돌아가기">🏠 로비</button>
+    <button class="mini land-btn hidden" data-act="land" title="휴대폰을 세워 들어도 가로 화면으로 보기">↻ 가로 고정</button>
     <button class="mini fs-btn" data-act="fullscreen" title="전체화면 켜기/끄기">⛶</button>
     <button class="mini" data-act="speed">1x</button>
     <button class="mini bgm-btn" data-act="bgm" title="배경음악 끄기/켜기">🎵</button>
@@ -253,6 +255,39 @@ export class Hud {
     this.modalButtons = {};
     root.addEventListener('click', (ev) => this._onClick(ev));
     this._wirePad();
+    // (87차 사용자) [가로 고정]은 터치 화면(휴대폰·태블릿)에서만, [로비]는 게임 중 전체화면(또는 홈 화면 앱)일 때만
+    if (matchMedia('(pointer: coarse)').matches) this.$('.land-btn').classList.remove('hidden');
+    this.inGame = false;
+    const upd = () => this._lobbyBtn();
+    document.addEventListener('fullscreenchange', upd);
+    document.addEventListener('webkitfullscreenchange', upd);
+  }
+  /** 가로 고정 버튼 모양 (켜짐 = 강조) */
+  setLandBtn(on) {
+    this.$('.land-btn').classList.toggle('on', !!on);
+  }
+  _lobbyBtn() {
+    const d = document;
+    const fs = !!(d.fullscreenElement || d.webkitFullscreenElement) || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    this.$('.lobby-btn').classList.toggle('hidden', !(this.inGame && fs));
+  }
+  /** 로비로 나갈지 묻는다 — 이미 열린 창(아이템 설명·라운드 결과 등)이 있으면 [취소] 때 그 창을 되살린다 */
+  _askLobby() {
+    const layer = this.$('.modal-layer');
+    const prev = this.modalOpen() ? { html: layer.innerHTML, buttons: this.modalButtons } : null;
+    this._modal(
+      `<h3>로비로 나갈까요?</h3><p class="muted">5분 안에는 시작 화면의 [이어하기]로 돌아올 수 있습니다.</p>
+       <div class="row"><button class="primary" data-act="modal" data-key="go">나가기</button><button data-act="modal" data-key="back">취소</button></div>`,
+      {
+        go: () => this.h.onLobby?.(),
+        back: () => {
+          if (!prev) return;
+          this.modalButtons = prev.buttons;
+          layer.innerHTML = prev.html;
+          layer.classList.remove('hidden');
+        },
+      },
+    );
   }
   /** 휴대폰 화면(가로로 눕혀도 높이가 낮음 / 세로로 좁음)인가 — 패널을 접어 두고 하나씩만 펼친다 */
   get phone() {
@@ -379,6 +414,8 @@ export class Hud {
     switch (el.dataset.act) {
       case 'resume':
         this.$('.start-layer').classList.add('hidden');
+        this.inGame = true;
+        this._lobbyBtn();
         this.h.onResume?.();
         break;
       case 'pill-eat':
@@ -409,16 +446,26 @@ export class Hud {
       case 'fullscreen':
         this.toggleFullscreen();
         break;
+      case 'land':
+        this.setLandBtn(this.h.onForceLand?.());
+        break;
+      case 'lobby':
+        this._askLobby();
+        break;
       case 'start-test':
         // (66차 사용자) 테스트 모드는 비밀번호를 아는 사람만 (한 번 맞히면 그 기기에서는 다시 묻지 않음)
         this._unlockTest().then((ok) => {
           if (!ok) return;
           this.$('.start-layer').classList.add('hidden');
+          this.inGame = true;
+          this._lobbyBtn();
           this.h.onStart(true, this.$('[data-skip-intro]').checked);
         });
         break;
       case 'start': {
         this.$('.start-layer').classList.add('hidden');
+        this.inGame = true;
+        this._lobbyBtn();
         const skip = this.$('[data-skip-intro]').checked;
         try {
           localStorage.setItem('skipIntro', skip ? '1' : '0');
@@ -609,6 +656,9 @@ export class Hud {
         this.bannerCb?.();
         break;
       case 'modal': {
+        // (87차 사용자, 갤럭시 전체화면) 아이템을 누른 손가락이 떼어질 때 생기는 클릭이 방금 열린 창의 [닫기]에 그대로 눌려
+        // 창이 바로 닫혔다 → 창이 열리고 잠깐(0.35초)은 창 버튼을 받지 않는다
+        if (performance.now() - (this._modalAt ?? 0) < 350) return;
         const cb = this.modalButtons[el.dataset.key];
         this.closeModal();
         cb?.();
@@ -1030,6 +1080,7 @@ export class Hud {
   }
   _modal(html, buttons) {
     this.modalButtons = buttons;
+    this._modalAt = performance.now();
     const layer = this.$('.modal-layer');
     layer.innerHTML = `<div class="modal fog">${html}</div>`;
     layer.classList.remove('hidden');

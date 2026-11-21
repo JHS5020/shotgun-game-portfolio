@@ -246,6 +246,29 @@ async function resumeGame() {
   mode = 'idle';
 }
 hud.h.onResume = resumeGame;
+// (87차 사용자) 전체화면에서 로비로 — 이어하기 기록은 남긴다(5분 안에 [이어하기])
+hud.h.onLobby = async () => {
+  await stage.fade(1, 400);
+  location.reload();
+};
+// (87차 사용자) 가로 고정: 켜 두면 휴대폰을 세워 들어도 가로 화면 (기기에 기억)
+{
+  let on = false;
+  try {
+    on = localStorage.getItem('forceLand') === '1';
+  } catch {}
+  stage.setForceLand(on);
+  hud.setLandBtn(on);
+  hud.h.onForceLand = () => {
+    on = !on;
+    try {
+      localStorage.setItem('forceLand', on ? '1' : '0');
+    } catch {}
+    stage.setForceLand(on);
+    if (on && innerWidth > innerHeight) hud.toast('휴대폰을 세워 들어도 이제 가로 화면으로 보입니다.');
+    return on;
+  };
+}
 hud.showStart(!!loadSnap());
 
 director.onCount = () => updateDev(); // (74차) 탄 막대 공개 순간 왼쪽 위 남은 탄 표시

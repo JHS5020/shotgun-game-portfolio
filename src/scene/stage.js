@@ -829,9 +829,35 @@ export class Stage {
   gunJolt(amount = 0.012) {
     this._joltV += amount * 16;
   }
+  /** (87차 사용자) 가로 고정: 휴대폰을 세워 들고 있어도(화면이 세로여도) 페이지 전체를 90도 돌려 가로 화면으로 보여 준다 */
+  setForceLand(on) {
+    this.forceLand = !!on;
+    this.resize();
+  }
+  /** 화면(손가락) 좌표 → 3D 그림 안의 -1~1 좌표. 가로 고정으로 돌려 놓았으면 돌린 만큼 되돌려 계산한다 */
+  ndcAt(clientX, clientY) {
+    if (this.landRot) {
+      // body 가 translateX(W) rotate(90deg) 로 돌아 있음: 화면 (X, Y) = (W - ly, lx)
+      const lx = clientY;
+      const ly = window.innerWidth - clientX;
+      return new THREE.Vector2((lx / this.viewW) * 2 - 1, -(ly / this.viewH) * 2 + 1);
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    return new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  }
   resize() {
-    const w = window.innerWidth;
-    let h = window.innerHeight;
+    const iw = window.innerWidth;
+    const ih = window.innerHeight;
+    const fl = !!this.forceLand && iw < ih;
+    this.landRot = fl;
+    document.documentElement.classList.toggle('force-land', fl);
+    const bs = document.body.style;
+    bs.width = fl ? ih + 'px' : '';
+    bs.height = fl ? iw + 'px' : '';
+    bs.setProperty('--fl-x', iw + 'px');
+    const w = fl ? ih : iw;
+    let h = fl ? iw : ih;
+    const fullH = h;
     // (38차 사용자) 세로로 든 화면: 가로 화면과 똑같은 그림(16:9)을 가운데에 작게 그리고 위아래는 검게 둔다
     let top = 0;
     if (w / h < 1) {
@@ -846,7 +872,7 @@ export class Stage {
     const rs = document.documentElement.style;
     rs.setProperty('--view-top', top + 'px');
     rs.setProperty('--view-h', h + 'px');
-    rs.setProperty('--view-bot', window.innerHeight - top - h + 'px');
+    rs.setProperty('--view-bot', fullH - top - h + 'px');
     this.renderer.setSize(w, h);
     this._sizeRetro();
     this.camera.aspect = w / h;
@@ -1459,8 +1485,7 @@ export class Stage {
 
   // ───────── 터치 판정 ─────────
   pick(clientX, clientY) {
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ndc = this.ndcAt(clientX, clientY);
     this.raycaster.setFromCamera(ndc, this.camera);
     const objs = [...this.table.pickRects.filter((r) => r.visible)];
     // 총을 든 동안에는 "딜러"/"나" 칸만 누를 수 있다 (든 총이 칸을 가려도 쏠 수 있게)
@@ -4198,8 +4223,7 @@ export class Stage {
       const onUp = (ev) => {
         if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 14) return;
         down = null;
-        const rect = this.canvas.getBoundingClientRect();
-        const ndc = new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+        const ndc = this.ndcAt(ev.clientX, ev.clientY);
         rc.setFromCamera(ndc, this.camera);
         if (!rc.intersectObject(obj, true).length) return;
         alive = false;
@@ -4223,8 +4247,7 @@ export class Stage {
       const onUp = (ev) => {
         if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 14) return;
         down = null;
-        const rect = this.canvas.getBoundingClientRect();
-        const ndc = new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+        const ndc = this.ndcAt(ev.clientX, ev.clientY);
         rc.setFromCamera(ndc, this.camera);
         // 가장 가까이 맞은 것
         let best = null;
@@ -4347,8 +4370,9 @@ export class Stage {
     const c0 = cap ? cap.position.clone() : null;
     if (cap) {
       await animate(420, (k) => {
-        cap.position.set(c0.x + 0.03 * k, c0.y + 0.05 * k, c0.z);
-        cap.rotation.z = -0.9 * k;
+        // (87차 사용자) 뚜껑은 왼쪽으로 젖혀 열림 — 가운데로 솟는 캡슐과 겹치지 않게 (병과 함께 왼쪽 아래로 빠짐)
+        cap.position.set(c0.x - 0.07 * k, c0.y + 0.035 * k, c0.z);
+        cap.rotation.z = 1.15 * k;
       }, ease.out);
     }
     // 3) 병이 기울며 왼쪽 아래로 내려가 사라지고, 입구에서 빨간·파란 캡슐 하나가 올라와 가운데에 선다

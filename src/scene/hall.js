@@ -149,7 +149,7 @@ function sleeveGeo(ra, rb, { bend = 0, bunch = false, seed = 0 } = {}) {
 function hoodSurface(k = 1) {
   const NU = 56;
   const NV = 34;
-  const EL0 = -0.5; // 둥근 부분이 끝나는 높이 — (65차) 뒤통수 아래로 살짝 감겨 들어간 뒤 목선으로 퍼짐 (일자 기둥처럼 안 보이게)
+  const EL0 = -0.32; // (87차) 둥근 부분을 덜 감아 목에서 잘록해 보이지 않게 (-0.5 →) / 둥근 부분이 끝나는 높이 — (65차) 뒤통수 아래로 살짝 감겨 들어간 뒤 목선으로 퍼짐 (일자 기둥처럼 안 보이게)
   const SPLIT = 0.6;
   const cx = -0.03;
   const at = (u, v) => {
@@ -160,7 +160,8 @@ function hoodSurface(k = 1) {
     const sph = (el) => {
       // (65차 사용자) 머리 굴곡이 비치지 않게: 정수리 꼭지·뒤통수 불룩함·솔기 둔덕·정수리 잔주름 삭제 →
       // 머리에서 떠 있는 매끈하고 넉넉한 천 (뒤쪽만 전체적으로 부드럽게 조금 더 길게)
-      let R = 0.156 + 0.01 * (1 - Math.cos(phi)) * 0.5;
+      // (87차 사용자 사진) 어깨에 비해 후드가 너무 커서 몸이 호리병처럼 보였다 → 후드를 조금 작게(0.156 → 0.138)
+      let R = 0.138 + 0.012 * (1 - Math.cos(phi)) * 0.5;
       // 옆면의 큰 접힘 (부드럽고 얕게) — 관자놀이 쪽 테두리에서 뒤 목덜미로 비스듬히
       const side = Math.sin(phi) ** 2;
       R += side * (0.006 * Math.sin(3 * phi + 2.4 * el + 0.6) + 0.003 * Math.sin(5 * phi - 3.1 * el + 1.3)) * sstep(-0.5, 0.1, el) * (1 - bump(el, 1.3, 0.3));
@@ -185,9 +186,10 @@ function hoodSurface(k = 1) {
     // 몸통의 목선(머리 기준 약 (-0.04, -0.19), 앞뒤 반지름 0.08·좌우 0.13) 바로 안쪽으로 들어가 합쳐짐. 뒤는 등 위에 조금 더 얹힘, 앞은 가슴에서 V
     const fr = Math.max(0, Math.cos(phi));
     // (86차 사용자) 수녀 두건처럼 목에서 좁아졌다가 몸통이 따로 시작하던 것 → 좁아지지 않고 그대로 넓어지며 어깨·가슴을 덮고 몸통 속으로 (한 벌로 이어짐)
-    const W = new THREE.Vector3(-0.05 + (0.14 + 0.02 * bk) * k * Math.cos(phi), -0.15 - 0.02 * bk + 0.02 * fr, 0.172 * k * Math.sin(phi));
-    // 끝은 어깨 윗면·가슴 위쪽 몸통 속으로 넓게 (뒤는 등 위에 얹혀 조금 더 낮게)
-    const P3 = new THREE.Vector3(-0.07 + (0.12 + 0.04 * bk) * k * Math.cos(phi), -0.31 - 0.04 * bk + 0.05 * fr, (0.235 + 0.02 * bk) * k * Math.sin(phi));
+    // (87차 사용자 사진: 오버핏 후드티 뒷모습) 망토처럼 퍼지지 않는다 — 옆은 머리 폭 그대로 거의 곧게 내려와 어깨 속으로,
+    // 뒤는 등 위에 납작하게 얹혀 U 자로 끝난다 (뒤가 가장 낮음)
+    const W = new THREE.Vector3(-0.045 + (0.13 + 0.03 * bk) * k * Math.cos(phi), -0.15 - 0.04 * bk + 0.02 * fr, 0.16 * k * Math.sin(phi));
+    const P3 = new THREE.Vector3(-0.06 + (0.11 + 0.08 * bk) * k * Math.cos(phi), -0.235 - 0.11 * bk + 0.035 * fr, (0.172 + 0.012 * bk) * k * Math.sin(phi));
     const w = sp;
     const m = 1 - w;
     const P = P0.multiplyScalar(m * m * m).addScaledVector(C1, 3 * m * m * w).addScaledVector(W, 3 * m * w * w).addScaledVector(P3, w * w * w);
@@ -220,7 +222,10 @@ function hoodSurface(k = 1) {
   const stitch = [];
   for (let j = NV; j >= 1; j--) stitch.push(at(0.022, j / NV));
   for (let j = 1; j <= NV; j++) stitch.push(at(0.978, j / NV));
-  return { geo, edge, stitch };
+  // (87차 사용자 사진) 후드 가운데 솔기: 이마 위 테두리에서 정수리를 넘어 뒤로 내려가는 선 (u = 0.5 = 뒤 한가운데)
+  const seam = [];
+  for (let j = 1; j <= Math.round(NV * 0.78); j++) seam.push(at(0.5, j / NV));
+  return { geo, edge, stitch, seam };
 }
 
 function makeSmoker() {
@@ -278,7 +283,8 @@ function makeSmoker() {
     const b = neckB.clone();
     const L = a.distanceTo(b);
     // (62차 사용자 참고 그림) 넉넉한 후드티: 허리 굴곡 없이 통으로 떨어지고, 밑단 시보리 위로 천이 살짝 부풀었다 조여짐, 어깨는 둥글게 처짐
-    const key = [[0, 0.148], [0.035, 0.15], [0.07, 0.172], [0.16, 0.18], [0.4, 0.178], [0.62, 0.182], [0.8, 0.178], [0.9, 0.158], [0.96, 0.11], [1, 0.06]];
+    // (87차 사용자 사진) 오버핏: 어깨선이 넓고 거의 평평하게 이어지다 팔로 처짐 (위가 좁아지는 호리병 몸통 X)
+    const key = [[0, 0.148], [0.035, 0.15], [0.07, 0.172], [0.16, 0.18], [0.4, 0.18], [0.62, 0.185], [0.8, 0.186], [0.86, 0.182], [0.91, 0.171], [0.945, 0.153], [0.972, 0.128], [0.99, 0.1], [1, 0.075]];
     // (63차) 촘촘한 회전체에 천 주름: 가슴에서 흘러내리는 세로 주름, 겨드랑이에서 가슴 가운데로 비스듬한 주름, 밑단 위에 쌓인 가로 주름
     const prof = new THREE.SplineCurve(key.map(([t, r]) => new THREE.Vector2(t, r)));
     const pts = [];
@@ -303,7 +309,7 @@ function makeSmoker() {
     const torso = new THREE.Mesh(lathe, jacket);
     torso.position.copy(a);
     torso.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
-    torso.scale.set(0.74, 1, 1.18);
+    torso.scale.set(0.74, 1, 1.36); // (87차) 어깨 폭 넓게 (1.18 → 1.36)
     g.add(torso);
     // 밑단 시보리 (골지 줄)
     const rib = new THREE.MeshStandardMaterial(withGrit({ color: 0x161719, roughness: 1 }, 'cloth'));
@@ -366,7 +372,10 @@ function makeSmoker() {
     // (64차) 테두리 안쪽 박음질 선 + 두 겹 단이라 테두리를 조금 더 두툼하게
     rim.geometry.dispose();
     rim.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.edge), 90, 0.011, 8, false);
-    head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.stitch), 90, 0.0016, 4, false), new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 1 })));
+    const stitchM = new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 1 });
+    head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.stitch), 90, 0.0016, 4, false), stitchM));
+    // (87차) 가운데 솔기 — 살짝 도드라진 접힌 선 + 양옆 박음질
+    head.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(H.seam), 60, 0.0035, 6, false), hoodM));
     // 후드 끈 두 가닥: V 자 모이는 곳 양옆 구멍에서 늘어짐 + 끝 쇠붙이
     const strM = new THREE.MeshStandardMaterial({ color: 0x2c2c2f, roughness: 0.9 });
     const tipM = new THREE.MeshStandardMaterial({ color: 0x777066, metalness: 0.6, roughness: 0.5 });
@@ -405,8 +414,8 @@ function makeSmoker() {
   };
   // ── 팔: 왼팔(-z) 아래팔을 난간 위에 얹음, 오른팔(+z)은 담배를 쥐고 난간과 입 사이를 오간다 ──
   const RAIL_Y = 1.07; // 아래팔 중심 (손잡이 윗면 + 소매 굵기)
-  const shL = V(0.24, 1.33, -0.18);
-  const shR = V(0.24, 1.33, 0.18);
+  const shL = V(0.23, 1.32, -0.215); // (87차) 넓은 어깨 (오버핏 드롭 숄더)
+  const shR = V(0.23, 1.32, 0.215);
   const elbowL = V(0.47, RAIL_Y, -0.2);
   const handL = V(0.51, RAIL_Y + 0.004, 0.02);
   // (62차) 넉넉한 소매 + 손목 시보리
@@ -422,9 +431,9 @@ function makeSmoker() {
   cuffAt(seg(0.046, 0.044, jacket), elbowL, handL);
   // 둥글게 처진 어깨 (혹처럼 튀어나오지 않게 납작한 타원)
   for (const sh of [shL, shR]) {
-    const b = ball(0.07, jacket);
-    b.position.copy(sh).add(V(-0.01, -0.012, -Math.sign(sh.z) * 0.012));
-    b.scale.set(1.05, 0.78, 1);
+    const b = ball(0.072, jacket);
+    b.position.copy(sh).add(V(-0.01, -0.018, -Math.sign(sh.z) * 0.025));
+    b.scale.set(1.0, 0.66, 1.05);
   }
   ball(0.06, jacket).position.copy(elbowL);
   const hL = makeHand();
@@ -1150,10 +1159,11 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     };
     // 맞은편 통로(우리 쪽 난간 줄 ex 바로 안쪽): 우리를 향해(-x)
     // (86차 사용자) 화장실에서 나와 복도를 볼 때 오른쪽 벽의 맨 오른쪽(화장실 가까운 쪽)에도
-    for (const [k, zs] of [[0, [FZ + 2.4, FZ + 4.6, FZ + 7.6, FZ + 10.4, FZ + 12.2, FZ + 14.0, FZ + 15.6]], [1, [FZ + 3.2, FZ + 6.2, FZ + 9.4, FZ + 12.8, FZ + 14.9]], [2, [FZ + 2.8, FZ + 5.4, FZ + 8.8, FZ + 11.8, FZ + 14.4]]])
+    // (87차 사용자) 수를 줄이고 불규칙하게: 둘씩 붙어 선 곳·혼자 선 곳·텅 빈 구간이 섞이게 (25 → 12)
+    for (const [k, zs] of [[0, [FZ + 2.4, FZ + 7.6, FZ + 8.5, FZ + 15.6]], [1, [FZ + 4.6, FZ + 13.6]], [2, [FZ + 10.8, FZ + 11.6]]])
       for (const z of zs) place(ex + 0.5, -k * FL, z);
     // 정면 통로(fz1 난간 줄 안쪽): 우리를 향해(+z)
-    for (const [k, xs] of [[0, [2.2, 4.4, 6.0]], [1, [1.6, 3.4, 5.4]], [2, [2.6, 4.8]]])
+    for (const [k, xs] of [[0, [2.2, 5.6]], [1, [3.6]], [2, [4.8]]])
       for (const x of xs) place(x, -k * FL, fz1 - 0.5);
     for (const [mat, geos] of parts) {
       const mm = new THREE.Mesh(mergeGeometries(geos), mat);

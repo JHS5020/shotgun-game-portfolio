@@ -1621,13 +1621,34 @@ button.st-guide:hover { color: #fff; border-color: #d0574a; }
   .say-wrap { bottom: calc(var(--view-bot, 0px) + var(--view-h, 100vh) * 0.13 + env(safe-area-inset-bottom)); }
   .banner { bottom: calc(var(--view-bot, 0px) + 10px + env(safe-area-inset-bottom)); }
 }
+/* (87차) 세로 화면 전용 — 가로 고정(force-land)으로 돌려 놓았을 때는 가로 화면 모양 그대로 */
 @media (orientation: portrait) {
-  .say { font-size: clamp(12px, 3.4vw, 16px); padding: 7px 12px; min-width: 0; }
-  .pill-ui { padding-bottom: 8px; }
+  html:not(.force-land) .say { font-size: clamp(12px, 3.4vw, 16px); padding: 7px 12px; min-width: 0; }
+  html:not(.force-land) .pill-ui { padding-bottom: 8px; }
 }
 @media (orientation: portrait) {
-  .pill-name { font-size: 14px; letter-spacing: 0.2em; }
-  .pill-mode { font-size: 10px; margin-top: 2px; }
-  .pill-desc { font-size: 9.5px; line-height: 1.35; margin: 4px 0 6px; }
-  .pill-btns button { padding: 6px 10px; min-width: 96px; font-size: 12px; }
+  html:not(.force-land) .pill-name { font-size: 14px; letter-spacing: 0.2em; }
+  html:not(.force-land) .pill-mode { font-size: 10px; margin-top: 2px; }
+  html:not(.force-land) .pill-desc { font-size: 9.5px; line-height: 1.35; margin: 4px 0 6px; }
+  html:not(.force-land) .pill-btns button { padding: 6px 10px; min-width: 96px; font-size: 12px; }
 }
+
+/* (87차 사용자) 가로 고정: 휴대폰을 세워 들어도 페이지 전체를 시계 방향 90도 돌려 가로로 보여 준다 (크기는 stage.resize 가 넣음).
+   돌린 상태에서는 화면 단위 vw·vh 가 서로 바뀌므로 자주 보이는 것만 다시 맞춘다 */
+html.force-land body {
+  position: fixed;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transform: translateX(var(--fl-x)) rotate(90deg);
+}
+html.force-land .say { font-size: clamp(14px, 2.3vh, 20px); max-width: min(640px, 92vh); }
+html.force-land .modal { max-height: calc(100vw - 16px); }
+html.force-land .say-wrap { bottom: calc(var(--view-bot, 0px) + var(--view-h, 100vw) * 0.13); }
+html.force-land .log-panel { max-height: 60vw; }
+html.force-land .dev-row { max-width: 70vh; }
+
+/* (87차 사용자) 가로 고정 켜짐 표시 · 로비 버튼 */
+.land-btn.on { background: #c9a24a; color: #111; }
+.corner .land-btn,
+.corner .lobby-btn { white-space: nowrap; }
