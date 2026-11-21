@@ -148,7 +148,6 @@ const TEMPLATE = `
       <label>🎵 음악 <select data-music></select></label>
       <label title="느리면 낮추세요. 자동 = 높음·보통 중에서 스스로 고름 (낮음은 직접 고르기)">🖥 그래픽 <select data-gfx><option value="auto">자동</option><option value="0">높음</option><option value="1">보통</option><option value="2">낮음</option></select><b class="gfx-now" data-gfx-now></b></label>
       <label class="wall-pick" title="배경음악 크기 (100 = 기본)">🔉 배경음 크기 <input type="range" min="0" max="150" step="5" data-bgmvol /><b class="wall-num" data-bgmvol-num></b></label>
-      <label class="wall-pick" title="배경음악이 벽 너머에서 들리는 정도">🧱 벽 너머 먹먹함 <input type="range" min="0" max="100" step="1" data-wall /><b class="wall-num" data-wall-num></b></label>
     </div>
     <div class="start-box">
       <div class="st-kicker">— 4F · 끝방 —</div>

@@ -1141,15 +1141,24 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
     // (83차 렉) 마네킹 18개 × 부품 수십 개를 재질별로 한 덩어리씩 합친다 (그리기 수백 번 → 4번). 빛 번쩍임으로 재질 값이 매 프레임 바뀌어 자동 합치기도 안 됐다
     const parts = new Map();
     // (81차 사용자) 마네킹은 내가 지나다니는 복도(x≈0, 문~화장실 사이)를 향한다 — 얼굴과 손가락 모두. 아래층이면 손가락이 위를 가리킨다
+    // (87차 사용자) 모두가 "한 점" = 복도를 걷다 오른쪽(난간 너머)을 보는 순간의 내 눈을 정확히 가리킨다 — 그 시점에서 모든 손가락이 나에게 모이게.
+    // 내 눈 자리 = stage.intro 3) 통로 걷기에서 오른쪽을 가장 많이 보는 순간(진행 약 0.4)의 카메라 자리
+    const AIM = new THREE.Vector3(-0.16, 1.6, DOOR_Z + 5.76);
     const place = (x, y, z) => {
-      const tz = Math.min(bathZ - 0.6, Math.max(DOOR_Z + 1.2, z));
-      const dx = -0.08 - x;
-      const dz = tz - z;
-      const pitch = Math.atan2(1.5 - (y + 1.4), Math.hypot(dx, dz));
-      const man = makeMannequin(mats[mi++ % 3], mouthM, rnd, pitch);
+      const dx = AIM.x - x;
+      const dz = AIM.z - z;
+      const sc = 1.0 + rnd() * 0.12;
+      const rotY = Math.atan2(dx, dz);
+      // 마네킹 자기 기준(회전·크기 적용 전) 좌표로 바꾼 목표점 — 팔을 이 점으로 곧게 뻗는다
+      const frame = new THREE.Object3D();
+      frame.position.set(x, y, z);
+      frame.rotation.y = rotY;
+      frame.scale.setScalar(sc);
+      frame.updateMatrixWorld(true);
+      const man = makeMannequin(mats[mi++ % 3], mouthM, rnd, frame.worldToLocal(AIM.clone()));
       man.position.set(x, y, z);
-      man.rotation.y = Math.atan2(dx, dz) + (rnd() - 0.5) * 0.08;
-      man.scale.setScalar(1.0 + rnd() * 0.12);
+      man.rotation.y = rotY;
+      man.scale.setScalar(sc);
       man.updateMatrixWorld(true);
       man.traverse((o) => {
         if (!o.isMesh) return;
@@ -1594,7 +1603,7 @@ export function buildHall(scene, DOOR_Z, opts = {}) {
 // (81차 하드모드) 배를 잡고 웃으며 손가락질하는 마네킹 — 멀고 어두워 보이니 세밀함보다 큰 윤곽·자세 위주.
 // 앞(+z)을 본다. 얼굴은 없고(매끈), 크게 찢어진 검은 입만. 골반은 좁고, 어깨·가슴이 넓은 역삼각 몸통으로 뒤로 젖힌 웃음 자세.
 let _mannGeo = null;
-function makeMannequin(mat, mouthM, rand, pitch = 0) {
+function makeMannequin(mat, mouthM, rand, aim = new THREE.Vector3(0, 1.5, 5)) {
   if (!_mannGeo) {
     _mannGeo = {
       seg: new THREE.CylinderGeometry(1, 1, 1, 8),
@@ -1690,12 +1699,12 @@ function makeMannequin(mat, mouthM, rand, pitch = 0) {
     hand.position.set(H[0], H[1], H[2] + 0.015);
     pelvis.add(hand);
   }
-  // 손가락질하는 팔: 몸통 숙임과 상관없이 "복도 쪽"을 정확히 가리킨다 (pitch = 위로 들린 각도 — 아래층일수록 위를 가리킴)
+  // 손가락질하는 팔: 몸통 숙임과 상관없이 aim(마네킹 기준 좌표의 목표점, 87차: 내 눈)을 어깨에서 곧게 가리킨다
   {
     const th = pelvis.rotation.x;
     const sh = [0.2, 0.6, 0.0];
     const S = [sh[0], 0.93 + sh[1] * Math.cos(th), sh[1] * Math.sin(th)];
-    const d = [0.04, Math.sin(pitch), Math.cos(pitch)];
+    const d = [aim.x - S[0], aim.y - S[1], aim.z - S[2]];
     const len = Math.hypot(...d);
     const at = (k) => [S[0] + (d[0] / len) * k, S[1] + (d[1] / len) * k, S[2] + (d[2] / len) * k];
     limb(m, S, at(0.26), 0.05, 0.036, 0.12);

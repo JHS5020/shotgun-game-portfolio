@@ -11,8 +11,10 @@ const MOODS = {
   adrenaline: { freq: 14000, gain: 0.95, tc: 0.12 },
   silent: { freq: 140, gain: 0.04, tc: 0.25 },
   // (48차) 입장 전: 화장실 안 = 벽 두 겹 너머로 아주 먹먹하게 / 복도 = 먹먹함 없이 클럽 그대로
-  bath: { freq: 230, gain: 0.36, tc: 0.2 },
-  hall: { freq: 14000, gain: 0.62, tc: 0.35 },
+  // (87차 사용자) 화장실이 너무 작게 들리다가 문을 열면 갑자기 너무 커져 깜짝 놀람 → 화장실은 덜 먹먹·조금 크게, 복도는 조금 작게,
+  // 문을 열 때 약 1.5초에 걸쳐 서서히 커지게 (예전: 화장실 230Hz·0.36 → 복도 14000Hz·0.62 를 0.35초 만에)
+  bath: { freq: 420, gain: 0.5, tc: 0.2 },
+  hall: { freq: 6000, gain: 0.5, tc: 0.55 },
 };
 
 // ───────── BGM 곡 목록 (2026-11-14 사용자가 고른 곡 파일, 계속 반복 재생) ─────────
@@ -181,8 +183,9 @@ export class Sound {
     this.bgmVol = 100; // 배경음 크기 (0~150 %, 100 = 기본)
     try {
       this.bgmMuted = localStorage.getItem('bgmMuted') === '1';
+      // (87차 사용자) 벽 너머 먹먹함은 일반 플레이어가 못 바꾼다(시작 화면 막대 삭제) — 저장된 값은 개발자 모드가 열린 기기에서만 쓴다
       const w = localStorage.getItem('bgmWall3'); // (36차) 기본값을 55 로 바꾸며 예전에 저장된 값은 버린다
-      if (w != null && !Number.isNaN(Number(w))) this.wall = Number(w);
+      if (localStorage.getItem('testKey') && w != null && !Number.isNaN(Number(w))) this.wall = Number(w);
       const bv = localStorage.getItem('bgmVol');
       if (bv != null && !Number.isNaN(Number(bv))) this.bgmVol = Number(bv);
     } catch {}
