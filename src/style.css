@@ -532,10 +532,6 @@ button.test-btn {
 
 /* (86차 사용자) 시작 화면 왼쪽 아래 패치노트 */
 button.patch-btn {
-  position: absolute;
-  z-index: 2;
-  left: calc(14px + env(safe-area-inset-left));
-  bottom: calc(14px + env(safe-area-inset-bottom));
   font-size: 13px;
   padding: 8px 14px;
   background: rgba(0, 0, 0, 0.5);
@@ -1652,3 +1648,149 @@ html.force-land .dev-row { max-width: 70vh; }
 .land-btn.on { background: #c9a24a; color: #111; }
 .corner .land-btn,
 .corner .lobby-btn { white-space: nowrap; }
+
+/* ───────── (88차) 랭킹: 닉네임 · 순위표 · 복구 코드 · 버그 신고 · 승리 화면 ───────── */
+.st-bl {
+  position: absolute;
+  z-index: 2;
+  left: calc(14px + env(safe-area-inset-left));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 150px);
+}
+button.nick-chip {
+  position: absolute;
+  z-index: 2;
+  left: calc(14px + env(safe-area-inset-left));
+  top: calc(12px + env(safe-area-inset-top));
+  font-size: 14px;
+  padding: 7px 14px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #e6dccb;
+  border: 1px solid rgba(239, 229, 212, 0.28);
+  border-radius: 4px;
+  max-width: 44vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.nick-chip:hover { border-color: #d0574a; color: #fff; }
+
+.layer.rank-layer { z-index: 36; background: rgba(0, 0, 0, 0.78); }
+.rk-box {
+  position: relative;
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  background: rgba(14, 11, 10, 0.96);
+  border: 1px solid rgba(239, 229, 212, 0.22);
+  color: #e6dccb;
+  font-family: 'Nanum Myeongjo', serif;
+  padding: 16px 20px 14px;
+  text-align: center;
+}
+.rk-box .big-icon { font-size: 30px; opacity: 0.9; }
+.rk-box h2.rk-win { margin: 2px 0 6px; letter-spacing: 0.3em; color: #efe6d6; }
+.rk-sum { font-size: 15px; color: #c9c0b2; margin-bottom: 10px; }
+.rk-sum b { color: #e6b94a; font-size: 18px; }
+.rk-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 17px; letter-spacing: 1px; }
+.rk-head b { color: #efe5d4; }
+.rk-x { background: none; border: none; color: #9d9384; font-size: 16px; padding: 2px 6px; }
+.rk-note { font-size: 13px; line-height: 1.6; color: #b8ab98; margin: 6px 0 10px; text-align: left; }
+.rk-note b { color: #e3b3a9; }
+.rk-msg { min-height: 20px; margin: 6px 0; font-size: 13px; color: #b8d6a8; }
+.rk-msg.bad { color: #e08a7a; }
+.rk-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.55);
+  color: #f2ead9;
+  border: 1px solid rgba(239, 229, 212, 0.3);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font: 16px/1.4 'Nanum Myeongjo', 'Malgun Gothic', sans-serif; /* 16px 미만이면 아이폰이 입력할 때 화면을 확대한다 */
+}
+textarea.rk-input { resize: none; text-align: left; }
+.rk-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.rk-box button {
+  font-family: inherit;
+  background: rgba(10, 9, 8, 0.4);
+  border: none;
+  border-top: 1px solid rgba(220, 205, 185, 0.35);
+  border-bottom: 1px solid rgba(220, 205, 185, 0.35);
+  border-radius: 0;
+  color: #d8cfc2;
+  padding: 10px;
+}
+.rk-box button.primary {
+  color: #f0e2cf;
+  font-weight: 700;
+  border-color: rgba(176, 52, 40, 0.85);
+  background: linear-gradient(90deg, transparent, rgba(110, 22, 16, 0.45), transparent);
+}
+.rk-box button:disabled { opacity: 0.35; }
+.rk-box .rk-link {
+  background: none; border: none; border-bottom: 1px solid rgba(239, 229, 212, 0.3);
+  color: #b8ab98; font-size: 12.5px; padding: 3px 2px; margin-top: 10px;
+}
+.rk-box .rk-x { border: none; }
+.rk-code {
+  font: 700 26px/1.2 ui-monospace, Consolas, monospace;
+  letter-spacing: 2px;
+  color: #e6b94a;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px dashed rgba(230, 185, 74, 0.5);
+  padding: 14px 6px;
+  margin: 8px 0 10px;
+  user-select: all;
+}
+.rk-menu { display: grid; gap: 10px; margin-top: 8px; }
+.rk-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.rk-tabs button.on { color: #fff; border-color: #d8473a; background: linear-gradient(90deg, transparent, rgba(150, 30, 22, 0.55), transparent); font-weight: 700; }
+.rk-tabs.sm button { padding: 6px 4px; font-size: 13px; }
+.rk-body { max-height: 46vh; overflow-y: auto; border-top: 1px solid rgba(239, 229, 212, 0.12); }
+.rk-wait { padding: 26px 8px; color: #9d9384; font-size: 14px; line-height: 1.7; }
+.rk-row {
+  display: grid;
+  grid-template-columns: 38px 1fr 64px 52px 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 6px;
+  font-size: 14px;
+  text-align: left;
+  border-bottom: 1px solid rgba(239, 229, 212, 0.08);
+}
+.rk-row.head { font-size: 11px; color: #7d7468; position: sticky; top: 0; background: rgba(14, 11, 10, 0.98); }
+.rk-row .rk-rank { text-align: center; color: #b8ab98; }
+.rk-row .rk-nick { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-row .rk-main { font-family: ui-monospace, Consolas, monospace; color: #efe5d4; text-align: right; }
+.rk-row .rk-sub { font-family: ui-monospace, Consolas, monospace; color: #8d857a; font-size: 12px; text-align: right; }
+.rk-row.me { background: rgba(230, 185, 74, 0.16); box-shadow: inset 3px 0 0 #e6b94a; }
+.rk-row.me .rk-nick { color: #ffe08a; font-weight: 700; }
+.rk-row button.rk-flag { border: none; background: none; color: #5d554c; padding: 0; font-size: 13px; }
+.rk-row button.rk-flag:hover { color: #d0574a; }
+.rk-gap { color: #6d655c; line-height: 1; padding: 2px 0; }
+.rk-me { margin-top: 10px; font-size: 13px; line-height: 1.6; color: #d8cfc2; text-align: left; min-height: 20px; }
+.rk-me b { color: #e6b94a; }
+.rk-result { font-size: 20px; margin: 8px 0 4px; color: #efe5d4; }
+.rk-result b { color: #e6b94a; }
+.rk-good { color: #9bd68a; font-size: 14px; margin: 2px 0; }
+@media (max-height: 520px), (max-width: 600px) {
+  .rk-box { padding: 10px 14px 8px; }
+  .rk-note { margin: 4px 0 6px; font-size: 12px; line-height: 1.45; }
+  .rk-body { max-height: 34vh; }
+  .rk-row { padding: 4px 4px; font-size: 13px; }
+  .rk-code { font-size: 20px; padding: 8px 4px; margin: 4px 0 6px; }
+  .rk-box .big-icon { font-size: 22px; }
+  .rk-box h2.rk-win { margin: 0 0 2px; font-size: 18px; }
+  .rk-sum { margin-bottom: 6px; font-size: 13px; }
+  .rk-actions { margin-top: 4px; }
+  .rk-box button { padding: 8px; }
+  button.nick-chip { font-size: 13px; padding: 5px 10px; }
+  .st-bl { max-width: calc(100% - 130px); }
+}
+html.force-land .rk-box { max-height: calc(100vw - 16px); }
+.rk-win ~ .rk-note, .rk-win ~ .rk-msg, .rk-win ~ .rk-sum { text-align: center; }
+.rk-row.head span:nth-child(3), .rk-row.head span:nth-child(4) { text-align: right; }

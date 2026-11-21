@@ -12,6 +12,9 @@ import { Hud } from './ui/hud.js';
 import { Director } from './director.js';
 import { ITEMS } from './engine/items.js';
 import { TuneCtl } from './ui/tuneCtl.js';
+import { rank } from './net/ranking.js';
+import { RankUi } from './ui/rankUi.js';
+import { BUILD } from './net/config.js';
 
 // 휴대폰: 두 손가락 줌·더블탭 확대·당겨서 새로고침을 막는다 (iOS 사파리는 viewport 설정을 무시하므로 직접 막음)
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
@@ -163,6 +166,58 @@ const hud = new Hud(document.getElementById('hud'), {
   hud.setMusicList(TRACKS.map((t) => t.name), sound.track);
 }
 const director = new Director(stage, sound, hud);
+
+// ───────── (88차) 랭킹: 한 판의 기록 ─────────
+// 개발 서버(npm run dev)·개발자 모드·?give= 로 한 판은 기록하지 않는다 (개발 서버에서 확인하려면 주소 끝에 ?rank=1)
+const rankEligible = () => {
+  if (testMode) return false;
+  const q = new URLSearchParams(location.search);
+  if (q.get('give')) return false;
+  if (import.meta.env.DEV && !q.has('rank')) return false;
+  return true;
+};
+const recentEvents = []; // 버그 신고에 같이 보낼 최근 게임 상황
+const recentErrors = [];
+window.addEventListener('error', (e) => {
+  recentErrors.push(String(e.message ?? e).slice(0, 200));
+  if (recentErrors.length > 5) recentErrors.shift();
+});
+const rankUi = new RankUi(hud.root, {
+  toast: (t) => hud.toast(t),
+  getBugInfo: () => ({
+    version: BUILD,
+    mode: game?.mode ?? null,
+    round: game?.round ?? null,
+    phase: game?.phase ?? null,
+    turn: game?.turn ?? null,
+    hp: game ? { ...game.hp } : null,
+    runSec: Math.round(rank.run.ms / 1000),
+    ua: navigator.userAgent,
+    screen: `${innerWidth}x${innerHeight}`,
+    dpr: devicePixelRatio,
+    standalone: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches,
+    recent: recentEvents.slice(),
+    errors: recentErrors.slice(),
+  }),
+});
+rank.init();
+// 시계: 화면이 숨겨진 시간·일시정지(⏸)는 뺀다
+{
+  let last = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    const dt = Math.min(now - last, 600);
+    last = now;
+    if (!document.hidden && !PAUSE.on) rank.run.tick(dt);
+  }, 250);
+}
+/** 처음 내가 조작할 수 있게 된 순간 시계를 켜고 서버에 시작을 알린다 (이어하기면 이미 켜져 있음) */
+function ensureRun() {
+  const r = rank.run;
+  if (!game || !rankEligible() || r.active || r.finished) return;
+  r.start(game.mode);
+  if (!r.id) rank.runStart(game.mode); // 실패해도 게임은 계속 — 이번 판만 기록 등록 불가
+}
 const tune = new TuneCtl(stage, hud, director);
 let _testMask = false; // (84차) 개발자 모드에서 씌운 딜러 가면
 let _testSad = false;
@@ -189,7 +244,7 @@ function saveSnap() {
     // (72차) 라운드가 끝난 화면(roundOver)도 저장 — 돌아오면 다음 라운드(또는 그 라운드 다시)로 바로 이어 간다.
     // 마지막 승리·게임 오버면 지운다 (진 판을 되살릴 수 없게)
     if (!game || !['playing', 'roundOver'].includes(game.phase)) return localStorage.removeItem(SNAP_KEY);
-    localStorage.setItem(SNAP_KEY, JSON.stringify({ t: Date.now(), test: testMode, game: game.snapshot() }));
+    localStorage.setItem(SNAP_KEY, JSON.stringify({ t: Date.now(), test: testMode, game: game.snapshot(), run: rank.run.serialize() }));
   } catch {}
 }
 function loadSnap() {
@@ -223,6 +278,8 @@ async function resumeGame() {
   stage.dropHall();
   introDone = true;
   game = Game.restore(s.game);
+  rank.run.restore(s.run); // (88차) 하던 판의 기록(시간·사망 수 등)도 이어서
+  rank.run.eligible = rankEligible();
   applyHard(game.mode === 'hard');
   const left = (t) => game.shells.filter((x) => x.type === t).length;
   director.resetForTest(game, game.config.revealCounts ? { live: left('live'), blank: left('blank') } : { live: null });
@@ -243,6 +300,7 @@ async function resumeGame() {
   updateDev();
   if (game.phase === 'roundOver') return continueRound(); // (72차) 라운드가 끝난 화면에서 나갔으면 다음으로 바로
   if (dealerTurn) return runDealer(); // 딜러 차례 시작점에서 이어 간다
+  ensureRun();
   mode = 'idle';
 }
 hud.h.onResume = resumeGame;
@@ -282,6 +340,9 @@ async function playBatch(events) {
   const ep = getEpoch();
   // (72차 사용자) 이어하기는 갑작스러운 초기화를 막는 용도일 뿐 — 질 것 같을 때 껐다 켜서 되돌리지 못하게,
   // 행동의 결과가 정해진 그 순간(연출이 시작되기 전) 바로 저장한다. 판이 끝났으면(게임 오버) 저장이 지워진다
+  rank.run.tally(events); // (88차) 기록용 집계 — 저장(이어하기)에 같이 들어가도록 먼저
+  for (const e of events) recentEvents.push([e.type, e.side ?? e.shooter ?? '', e.target ?? e.item ?? ''].join(':'));
+  if (recentEvents.length > 25) recentEvents.splice(0, recentEvents.length - 25);
   saveSnap();
   for (const e of events) {
     await director.play(e, game);
@@ -298,6 +359,12 @@ async function playBatch(events) {
   updateDev();
   if (game.phase !== 'playing') {
     saveSnap(); // 판이 끝났으면 저장한 것을 지운다
+    // (88차) 마지막 승리: 시계를 멈추고 승리 화면에서 기록을 서버에 올린다 (닉네임이 없으면 여기서 정한다)
+    if (game.phase === 'victory' && rank.run.active && rank.run.eligible) {
+      rank.run.finish(game.hp.player);
+      rankUi.showVictory(rank.run, toLobby);
+      return;
+    }
     hud.showRoundOver(game, { onContinue: continueRound, onNewGame: toLobby });
     return;
   }
@@ -317,6 +384,7 @@ async function playBatch(events) {
   }
   if (turned) saveSnap();
   await director.goHome(500);
+  ensureRun(); // (88차) 처음 조작할 수 있게 된 순간부터 시간이 흐른다
   mode = 'idle';
 }
 
@@ -491,6 +559,8 @@ function applyHard(on) {
 
 function beginGame() {
   game = new Game({ seed: (Math.random() * 4294967296) >>> 0, mode: hardMode ? 'hard' : 'normal' });
+  rank.run.reset(); // (88차) 새 판의 기록
+  rank.run.eligible = rankEligible();
   applyHard(hardMode);
   // 개발용: 주소 끝에 ?give=magnifier,adrenaline 처럼 붙이면 그 아이템을 들고 시작 (npm run dev 에서만)
   const give = new URLSearchParams(location.search).get('give');
@@ -686,6 +756,8 @@ if (import.meta.env.DEV)
     stage,
     director,
     hud,
+    rankUi,
+    rank,
     sound,
     cancelAll,
     SPEED,

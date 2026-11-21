@@ -180,7 +180,12 @@ const TEMPLATE = `
         <div class="guide-page patch-page"></div>
       </div>
     </div>
-    <button class="patch-btn" data-act="patch">📝 패치노트</button>
+    <button class="nick-chip" data-rk="nick">👤 닉네임 정하기</button>
+    <div class="st-bl">
+      <button class="patch-btn" data-act="patch">📝 패치노트</button>
+      <button class="patch-btn" data-rk="board">🏆 랭킹</button>
+      <button class="patch-btn" data-rk="bug">🐞 버그 신고</button>
+    </div>
     <button class="test-btn" data-act="start-test">🧪 개발자 모드</button>
   </div>
 `;
