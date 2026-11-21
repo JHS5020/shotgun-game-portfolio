@@ -152,7 +152,6 @@ const TEMPLATE = `
     <div class="start-box">
       <div class="st-kicker">— 4F · 끝방 —</div>
       <h1 class="st-title">SHOTGUN<span>ROULETTE</span></h1>
-      <p class="st-story">큰돈이 필요한 사람만 이 문을 두드린다.<br />딜러를 이기면 돈가방을 들고 걸어 나간다.<br /><b>지면, 나가는 길은 없다.</b></p>
       <div class="st-buttons">
         <button class="st-resume hidden" data-act="resume">▶ 하던 판 이어하기</button>
         <div class="st-row">
@@ -160,7 +159,7 @@ const TEMPLATE = `
           <label class="st-skip"><input type="checkbox" data-skip-intro /> 입장 연출 건너뛰기</label>
         </div>
       </div>
-      <p class="hint">🔊 소리를 켜고 플레이하세요 · 테이블 위 물건과 샷건을 직접 눌러서 조작합니다</p>
+      <p class="hint">🔊 게임 소리를 키우고 <b>가로모드</b>로 플레이하는 것을 적극 권장드립니다.</p>
       <button class="st-guide" data-act="guide">📖 가이드 · 규칙</button>
     </div>
     <div class="guide hidden">

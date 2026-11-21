@@ -1792,3 +1792,19 @@ textarea.rk-input { resize: none; text-align: left; }
 html.force-land .rk-box { max-height: calc(100vw - 16px); }
 .rk-win ~ .rk-note, .rk-win ~ .rk-msg, .rk-win ~ .rk-sum { text-align: center; }
 .rk-row.head span:nth-child(3), .rk-row.head span:nth-child(4) { text-align: right; }
+
+/* (89차 사용자) 시작 화면: 줄거리 문구 삭제 → 제목 아래 간격, 소리·가로모드 권장 문구를 크고 또렷하게 */
+.start-box h1.st-title { margin-bottom: 26px; }
+.start-box .hint {
+  color: #efe3d0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.5px;
+  text-shadow: 0 0 10px rgba(0, 0, 0, 0.95), 0 0 18px rgba(208, 87, 74, 0.35);
+}
+.start-box .hint b { color: #ff8c7a; }
+@media (max-height: 520px), (max-width: 600px) {
+  .start-box h1.st-title { margin-bottom: 12px; }
+  .start-box .hint { font-size: 14px; }
+}
