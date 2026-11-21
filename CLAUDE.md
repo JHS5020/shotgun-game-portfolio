@@ -96,8 +96,9 @@ adrenaline 💉 아드레날린 / pill 💊 알약: 50% +2, 50% −1 / converter
 - 서버 = Supabase(Postgres) 무료. **테이블은 공개 키로 직접 못 읽고 쓰며, 게임은 `supabase/schema.sql` 의 RPC 함수만 부른다**(검증·+1·순위는 전부 서버 함수). 코드에는 URL·공개 키(`src/net/config.js`)만, **비밀 키(service_role/secret)는 쓰지도 저장하지도 않는다.**
 - 스키마 수정 = `supabase/schema.sql` 고친 뒤 사용자가 SQL Editor 에 붙여 Run(여러 번 실행 가능). 검증은 PGlite 로 로컬에서 돌려 볼 수 있다(작업기록 88차). 최소 시간 등 숫자는 `config` 테이블.
 - 신원 = 기기 비밀값(localStorage+IndexedDB)의 해시. 닉네임(중복 불가·비속어 필터·7일 1회 변경)은 `players`, **복구 코드**(12자, 해시만 저장)로 다른 기기/삭제 후 되찾기.
-- 기록 = 「내가 처음 조작할 수 있는 순간」에 `run_start`(서버 시각) → 승리 때 `submit_win`. 서버가 거부: 이론 최소 시간 미만·서버 경과 시간보다 긴 보고·발사 수 부족·값 범위·이전 승리 이전에 시작한 판·같은 판 재제출. 개발자 모드·`?give=`·개발 서버(`?rank=1` 로만 허용)는 기록 안 함.
-- 화면: `src/ui/rankUi.js`(닉네임 칩·순위표 일반/하드·시간순/사망순·내 줄 강조·신고·버그 신고·승리 화면), `src/net/ranking.js`(RunTracker·서버 호출·못 보낸 승리 재전송). 시작 화면 왼쪽 위 닉네임, 왼쪽 아래 [패치노트][랭킹][버그 신고].
+- 기록 = 「내가 처음 조작할 수 있는 순간」에 `run_start`(서버 시각) → 승리 때 `submit_win`. 서버가 거부: 이론 최소 시간 미만·서버 경과×배속(최대 2, `config.max_speed_pct`)보다 긴 보고·발사 수 부족·값 범위·이전 승리 이전에 시작한 판·같은 판 재제출. 개발자 모드·`?give=`·개발 서버(`?rank=1` 로만 허용)는 기록 안 함.
+- 화면: `src/ui/rankUi.js`(닉네임 칩·순위표 일반/하드 × 최소 클리어 시간순/클리어 횟수순·내 줄 강조·버그 신고·승리 화면(닉네임 신고는 89차에 뺌)), `src/net/ranking.js`(RunTracker·서버 호출·못 보낸 승리 재전송). 시작 화면 왼쪽 위 닉네임, 왼쪽 아래 [패치노트][랭킹][버그 신고].
+- 기록 시간 = 게임 배속에 비례해 흐름(`tick(dt, SPEED.value)`, 89차 사용자). 더미 데이터 `supabase/dummy.sql`(지우기 한 줄 포함). 사용자가 DBeaver 로 볼 수 있음(Session pooler, IPv4).
 - 운영: 테스트 기록 삭제 `delete from players where nickname like 'zz\_test%';`, 닉네임 숨김 `update players set hidden=true where id=…`, 버그 신고는 `bug_reports` 테이블.
 - 남은 것: 실제 클리어 기록을 보고 `config` 의 최소 시간(60s/80s·발당 2.5s) 조이기, 1주일 안 쓰면 Supabase 무료 프로젝트가 일시정지됨 → 깨우기 자동화(GitHub Actions 주 1회 `get_leaderboard` 호출) 미작업, 데이터 백업.
 

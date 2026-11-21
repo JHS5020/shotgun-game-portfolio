@@ -106,8 +106,6 @@ export class RankUi {
         return this._loadBoard();
       case 'retry':
         return this._loadBoard();
-      case 'report':
-        return this._report(Number(el.dataset.id));
       case 'menu-change':
         return this.openNick('change');
       case 'menu-code':
@@ -227,7 +225,7 @@ export class RankUi {
     this._show(`
       <div class="rk-head"><b>🏆 랭킹</b><button class="rk-x" data-rk="close">✕</button></div>
       <div class="rk-tabs" data-group="mode"><button data-rk="mode" data-v="normal">일반</button><button data-rk="mode" data-v="hard">하드</button></div>
-      <div class="rk-tabs sm" data-group="sort"><button data-rk="sort" data-v="time">⏱ 빠른 순</button><button data-rk="sort" data-v="deaths">💀 사망 적은 순</button></div>
+      <div class="rk-tabs sm" data-group="sort"><button data-rk="sort" data-v="time">⏱ 최소 클리어 시간순</button><button data-rk="sort" data-v="wins">🏆 클리어 횟수순</button></div>
       <div class="rk-body"><div class="rk-wait">불러오는 중…</div></div>
       <div class="rk-me"></div>`);
     this._loadBoard();
@@ -248,18 +246,13 @@ export class RankUi {
       body.innerHTML = `<div class="rk-wait">${esc(errText(r))}<br><button class="rk-link" data-rk="retry">다시 시도</button></div>`;
       return;
     }
-    const byTime = this.sort === 'time';
     const line = (x, pinned) => {
-      const main = byTime ? fmtTime(x.time_ms) : `💀 ${x.min_deaths}`;
-      const sub = byTime ? `💀 ${x.deaths}` : fmtTime(x.min_deaths_time_ms);
       const medal = !pinned && x.rank <= 3 ? MEDAL[x.rank - 1] : x.rank;
-      return `<div class="rk-row${x.me ? ' me' : ''}"><span class="rk-rank">${medal}</span><span class="rk-nick">${esc(x.nick)}</span><span class="rk-main">${main}</span><span class="rk-sub">${sub}</span>${
-        x.me ? '<span></span>' : `<button class="rk-flag" data-rk="report" data-id="${x.id}" title="이 닉네임 신고">⚑</button>`
-      }</div>`;
+      return `<div class="rk-row${x.me ? ' me' : ''}"><span class="rk-rank">${medal}</span><span class="rk-nick">${esc(x.nick)}</span><span class="rk-main">${fmtTime(x.time_ms)}</span><span class="rk-sub">${x.wins}회</span></div>`;
     };
     if (!r.rows.length) body.innerHTML = '<div class="rk-wait">아직 클리어 기록이 없어요.<br>첫 번째 주인공이 되어 보세요.</div>';
     else {
-      let html = `<div class="rk-row head"><span>순위</span><span>닉네임</span><span>${byTime ? '시간' : '사망'}</span><span>${byTime ? '사망' : '시간'}</span><span></span></div>` + r.rows.map((x) => line(x)).join('');
+      let html = '<div class="rk-row head"><span>순위</span><span>닉네임</span><span>최소 클리어 시간</span><span>클리어 횟수</span></div>' + r.rows.map((x) => line(x)).join('');
       if (r.me && !r.rows.some((x) => x.me)) html += `<div class="rk-gap">⋮</div>${line(r.me, true)}`;
       body.innerHTML = html;
       body.querySelector('.rk-row.me')?.scrollIntoView({ block: 'nearest' });
@@ -268,15 +261,10 @@ export class RankUi {
     else if (!r.me) me.innerHTML = `<span class="rk-note">${esc(rank.nick)} — 아직 ${MODE_NAME[this.mode]} 클리어 기록이 없어요.</span>`;
     else {
       const m = r.me;
-      me.innerHTML = `<b>내 기록</b> ${byTime ? '시간' : '사망'} 순위 ${m.rank}위 · 최단 ${fmtTime(m.time_ms)} · 최소 사망 ${m.min_deaths} · 클리어 ${m.wins}회 · 누적 사망 ${m.total_deaths}`;
+      const by = this.sort === 'wins' ? '클리어 횟수순' : '시간순';
+      me.innerHTML = `<b>내 기록</b> ${by} ${m.rank}위 · 최소 클리어 시간 ${fmtTime(m.time_ms)}<br>${MODE_NAME[this.mode]} 클리어 ${m.wins}회${r.me_total_wins != null ? ` · 전체 클리어 ${r.me_total_wins}회` : ''} · 누적 사망 ${m.total_deaths ?? 0}`;
     }
   }
-  async _report(id) {
-    if (!id || !confirm('이 닉네임을 신고할까요? (부적절한 이름인 경우)')) return;
-    const r = await rank.report(id);
-    this.toast?.(r.ok ? '신고했어요. 확인 후 조치할게요.' : errText(r));
-  }
-
   // ───────── 버그 신고 ─────────
   openBug() {
     this._show(`

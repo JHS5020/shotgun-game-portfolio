@@ -52,12 +52,9 @@ create table if not exists public.records (
   primary key (player_id, mode)
 );
 
-create table if not exists public.reports (
-  reporter_hash text        not null,
-  target_id     bigint      not null references public.players (id) on delete cascade,
-  created_at    timestamptz not null default now(),
-  primary key (reporter_hash, target_id)
-);
+-- (89차) 닉네임 신고 기능은 없앴다 — 예전에 만들어졌다면 지운다
+drop function if exists public.report_player(text, bigint);
+drop table if exists public.reports;
 
 create table if not exists public.bug_reports (
   id          bigint generated always as identity primary key,
@@ -80,6 +77,7 @@ insert into public.config (key, num) values
   ('min_shots_normal',    7),   -- 일반 클리어에 필요한 최소 발사 수 (체력 3·4·6 을 톱으로 깎는 경우)
   ('min_shots_hard',     10),   -- 하드 (3·4·6·6)
   ('slack_ms',         3000),   -- 서버가 잰 시간보다 이만큼까지는 더 길게 보고해도 인정(네트워크 지연)
+  ('max_speed_pct',     200),   -- 게임 배속(최대 2배). 배속을 올리면 기록 시간도 그만큼 빨리 흐르므로, 보고 시간은 (서버 경과 × 배속)까지 인정
   ('nick_cooldown_days',  7)    -- 닉네임 변경 간격
 on conflict (key) do nothing;
 
@@ -100,7 +98,6 @@ on conflict (word) do nothing;
 alter table public.players      enable row level security;
 alter table public.runs         enable row level security;
 alter table public.records      enable row level security;
-alter table public.reports      enable row level security;
 alter table public.bug_reports  enable row level security;
 alter table public.banned_words enable row level security;
 alter table public.config       enable row level security;
@@ -277,9 +274,12 @@ begin
   );
   if p_time_ms < min_ms then return jsonb_build_object('ok', false, 'error', 'too_fast'); end if;
 
-  -- 서버가 잰 경과 시간보다 길게 보고할 수 없다 (= 보고한 시간만큼은 실제로 기다렸어야 한다)
+  -- 서버가 잰 경과 시간(× 최대 배속)보다 길게 보고할 수 없다 (= 보고한 시간의 절반 이상은 실제로 기다렸어야 한다)
+  -- 게임 배속을 올리면 기록 시간도 같이 빨리 흐른다 (2배속이면 실제 1초 = 기록 2초)
   elapsed_ms := floor(extract(epoch from (now() - rn.started_at)) * 1000);
-  if p_time_ms > elapsed_ms + public.cfg('slack_ms') then return jsonb_build_object('ok', false, 'error', 'time_mismatch'); end if;
+  if p_time_ms > elapsed_ms * public.cfg('max_speed_pct') / 100 + public.cfg('slack_ms') then
+    return jsonb_build_object('ok', false, 'error', 'time_mismatch');
+  end if;
 
   -- 이전 승리 이후에 시작한 판이어야 한다 (여러 판을 동시에 열어 놓고 한꺼번에 제출하는 것 방지)
   if pl.last_win_at is not null and rn.started_at <= pl.last_win_at then
@@ -328,7 +328,7 @@ begin
     'rank_time', rk, 'wins', rc.wins, 'best_time_ms', rc.best_time_ms, 'min_deaths', rc.min_deaths);
 end $$;
 
--- 순위표 (+ 내 줄). p_sort = 'time'(빠른 순) | 'deaths'(사망 적은 순)
+-- 순위표 (+ 내 줄). p_sort = 'time'(최소 클리어 시간 빠른 순) | 'wins'(클리어 횟수 많은 순)
 create or replace function public.get_leaderboard(p_mode text, p_sort text, p_limit int, p_secret text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare my_id bigint; lim int; res jsonb;
@@ -341,8 +341,8 @@ begin
   with ranked as (
     select p.id as pid, p.nickname, r.*,
       row_number() over (
-        order by (case when p_sort = 'deaths' then r.min_deaths else r.best_time_ms end),
-                 (case when p_sort = 'deaths' then r.min_deaths_time_ms else 0 end),
+        order by (case when p_sort = 'wins' then -r.wins else r.best_time_ms end),
+                 (case when p_sort = 'wins' then r.best_time_ms else 0 end),
                  p.id
       ) as rn
     from public.records r join public.players p on p.id = r.player_id
@@ -360,20 +360,11 @@ begin
   select jsonb_build_object(
     'ok', true,
     'total', (select count(*) from rows_j),
+    'me_total_wins', (select coalesce(sum(wins), 0) from public.records where player_id = my_id),
     'rows', coalesce((select jsonb_agg(j order by rn) from rows_j where rn <= lim), '[]'::jsonb),
     'me', (select j from rows_j where pid = my_id)
   ) into res;
   return res;
-end $$;
-
--- 닉네임 신고
-create or replace function public.report_player(p_secret text, p_target bigint) returns jsonb
-language plpgsql security definer set search_path = public as $$
-begin
-  if not public.secret_ok(p_secret) then return jsonb_build_object('ok', false, 'error', 'bad_secret'); end if;
-  if not exists (select 1 from public.players where id = p_target) then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
-  insert into public.reports (reporter_hash, target_id) values (public.hash_text(p_secret), p_target) on conflict do nothing;
-  return jsonb_build_object('ok', true);
 end $$;
 
 -- 버그 신고 (글 + 자동 수집 정보). 한 기기당 1시간에 5건까지
@@ -402,12 +393,10 @@ grant execute on function public.change_nickname(text, text)                    
 grant execute on function public.run_start(text, text)                                 to anon;
 grant execute on function public.submit_win(text, uuid, int, int, int, int, int, int, text) to anon;
 grant execute on function public.get_leaderboard(text, text, int, text)                to anon;
-grant execute on function public.report_player(text, bigint)                           to anon;
 grant execute on function public.submit_bug_report(text, text, jsonb)                  to anon;
 
 -- ============================================================
 -- 운영자용 메모 (SQL Editor 에서 직접 실행. 게임은 못 함)
---   신고 많이 받은 닉네임:  select target_id, count(*) from reports group by 1 order by 2 desc;
 --   닉네임 숨기기:          update players set hidden = true where id = 123;
 --   버그 신고 보기:         select created_at, nickname, message, info from bug_reports order by id desc;
 --   테스트 기록 지우기:     delete from players where nickname like 'zz\_test%';

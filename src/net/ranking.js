@@ -118,8 +118,9 @@ export class RunTracker {
     this.finished = false;
     this.mode = mode === 'hard' ? 'hard' : 'normal';
   }
-  tick(dtMs) {
-    if (this.active && !this.finished && dtMs > 0) this.ms += dtMs;
+  /** dtMs = 실제 흐른 시간, speed = 게임 배속(0.5·1·1.5·2). 배속을 올리면 기록 시간도 그만큼 빨리 흐른다 */
+  tick(dtMs, speed = 1) {
+    if (this.active && !this.finished && dtMs > 0) this.ms += dtMs * (speed > 0 ? speed : 1);
   }
   /** 엔진 이벤트에서 센다 (행동 결과가 정해진 순간 = 연출 시작 전에 호출) */
   tally(events) {
@@ -286,10 +287,6 @@ export const rank = {
   async leaderboard(mode, sort) {
     await this.init();
     return rpc('get_leaderboard', { p_mode: mode, p_sort: sort, p_limit: 50, p_secret: this.secret });
-  },
-  async report(targetId) {
-    await this.init();
-    return rpc('report_player', { p_secret: this.secret, p_target: targetId });
   },
   async bug(message, info) {
     await this.init();

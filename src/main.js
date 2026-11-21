@@ -201,14 +201,14 @@ const rankUi = new RankUi(hud.root, {
   }),
 });
 rank.init();
-// 시계: 화면이 숨겨진 시간·일시정지(⏸)는 뺀다
+// 시계: 화면이 숨겨진 시간·일시정지(⏸)는 뺀다. 게임 배속(0.5~2배)만큼 같이 빨라지거나 느려진다 (배속으로 기록을 줄이지 못하게)
 {
   let last = performance.now();
   setInterval(() => {
     const now = performance.now();
     const dt = Math.min(now - last, 600);
     last = now;
-    if (!document.hidden && !PAUSE.on) rank.run.tick(dt);
+    if (!document.hidden && !PAUSE.on) rank.run.tick(dt, SPEED.value); // 배속이 빠르면 기록 시간도 같이 빨리 흐른다
   }, 250);
 }
 /** 처음 내가 조작할 수 있게 된 순간 시계를 켜고 서버에 시작을 알린다 (이어하기면 이미 켜져 있음) */

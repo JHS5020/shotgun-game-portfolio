@@ -44,6 +44,16 @@ describe('RunTracker', () => {
     expect(r.mode).toBe('hard');
   });
 
+  it('배속을 올리면 기록 시간도 그만큼 빨리 흐른다', () => {
+    const r = new RunTracker();
+    r.start('normal');
+    r.tick(1000, 1);
+    r.tick(1000, 2); // 2배속: 실제 1초 = 기록 2초
+    r.tick(1000, 1.5);
+    r.tick(1000, 0.5);
+    expect(r.ms).toBe(1000 + 2000 + 1500 + 500);
+  });
+
   it('저장했다 복원하면(이어하기) 값이 이어진다', () => {
     const a = new RunTracker();
     a.start('normal');

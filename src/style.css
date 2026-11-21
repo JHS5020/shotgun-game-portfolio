@@ -1754,7 +1754,7 @@ textarea.rk-input { resize: none; text-align: left; }
 .rk-wait { padding: 26px 8px; color: #9d9384; font-size: 14px; line-height: 1.7; }
 .rk-row {
   display: grid;
-  grid-template-columns: 38px 1fr 64px 52px 26px;
+  grid-template-columns: 38px 1fr 96px 62px;
   align-items: center;
   gap: 6px;
   padding: 7px 6px;
@@ -1769,8 +1769,6 @@ textarea.rk-input { resize: none; text-align: left; }
 .rk-row .rk-sub { font-family: ui-monospace, Consolas, monospace; color: #8d857a; font-size: 12px; text-align: right; }
 .rk-row.me { background: rgba(230, 185, 74, 0.16); box-shadow: inset 3px 0 0 #e6b94a; }
 .rk-row.me .rk-nick { color: #ffe08a; font-weight: 700; }
-.rk-row button.rk-flag { border: none; background: none; color: #5d554c; padding: 0; font-size: 13px; }
-.rk-row button.rk-flag:hover { color: #d0574a; }
 .rk-gap { color: #6d655c; line-height: 1; padding: 2px 0; }
 .rk-me { margin-top: 10px; font-size: 13px; line-height: 1.6; color: #d8cfc2; text-align: left; min-height: 20px; }
 .rk-me b { color: #e6b94a; }
