@@ -194,9 +194,10 @@ export class Sound {
 
   async init() {
     if (this.ctx) return;
-    // (87차) 아이폰: <audio> 를 안 쓰게 되면서 무음 스위치에 소리가 꺼질 수 있다 → 게임 소리는 '재생' 종류로 (지원하는 사파리만)
+    // (87차 사용자, 아이폰 확인) '재생(playback)' 종류 소리는 Web Audio 라도 잠금 화면·알림 센터에 음악 재생기가 뜨고 백그라운드에서도 계속 울렸다 →
+    // 게임 효과음·배경음은 '주변음(ambient)' 종류로: 재생기가 생기지 않는다 (대신 아이폰 무음 스위치를 켜면 게임 소리도 꺼짐 — 다른 게임들과 같음)
     try {
-      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     } catch {}
     const ctx = (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
     if (ctx.state === 'suspended') await ctx.resume();
@@ -206,8 +207,11 @@ export class Sound {
     // "켜짐"으로 보이는데도 소리가 안 난다 → 숨겨졌다 돌아온 뒤 첫 깨움(화면 보임·첫 터치) 때 한 번 껐다 켠다
     let hidden = false;
     const wake = (ev) => {
-      if (document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'hidden' || ev?.type === 'pagehide') {
+        // (87차 사용자) 홈 화면으로 나가거나 다른 탭으로 가면 소리를 완전히 멈춘다 (배경음이 밖에서 계속 울리던 것). 돌아오면 이어서
         hidden = true;
+        this.bgmEl?.pause();
+        ctx.suspend().catch(() => {});
         return;
       }
       if (hidden && ev && ev.type !== 'visibilitychange' && ev.type !== 'pageshow' && ev.type !== 'focus') {
@@ -224,6 +228,7 @@ export class Sound {
     };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('pageshow', wake);
+    window.addEventListener('pagehide', wake);
     window.addEventListener('focus', wake);
     for (const ev of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(ev, wake, { passive: true });
     ctx.addEventListener?.('statechange', () => {

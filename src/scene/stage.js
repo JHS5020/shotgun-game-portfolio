@@ -839,16 +839,23 @@ export class Stage {
     if (this.landRot) {
       // body 가 translateX(W) rotate(90deg) 로 돌아 있음: 화면 (X, Y) = (W - ly, lx)
       const lx = clientY;
-      const ly = window.innerWidth - clientX;
+      const ly = (this._flW ?? window.innerWidth) - clientX;
       return new THREE.Vector2((lx / this.viewW) * 2 - 1, -(ly / this.viewH) * 2 + 1);
     }
     const rect = this.canvas.getBoundingClientRect();
     return new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
   }
   resize() {
-    const iw = window.innerWidth;
-    const ih = window.innerHeight;
+    let iw = window.innerWidth;
+    let ih = window.innerHeight;
     const fl = !!this.forceLand && iw < ih;
+    // (87차 사용자, 아이폰 홈 화면 앱) 상태 막대 밑까지 그리는데 innerHeight 는 상태 막대만큼 작게 알려 줘서 아래에 검은 띠가 남았다 → 실제 화면 크기로
+    const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    if (fl && standalone && screen.width < screen.height) {
+      iw = Math.max(iw, screen.width);
+      ih = Math.max(ih, screen.height);
+    }
+    this._flW = iw;
     this.landRot = fl;
     document.documentElement.classList.toggle('force-land', fl);
     const bs = document.body.style;

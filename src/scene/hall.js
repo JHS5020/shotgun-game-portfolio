@@ -161,7 +161,7 @@ function hoodSurface(k = 1) {
       // (65차 사용자) 머리 굴곡이 비치지 않게: 정수리 꼭지·뒤통수 불룩함·솔기 둔덕·정수리 잔주름 삭제 →
       // 머리에서 떠 있는 매끈하고 넉넉한 천 (뒤쪽만 전체적으로 부드럽게 조금 더 길게)
       // (87차 사용자 사진) 어깨에 비해 후드가 너무 커서 몸이 호리병처럼 보였다 → 후드를 조금 작게(0.156 → 0.138)
-      let R = 0.138 + 0.012 * (1 - Math.cos(phi)) * 0.5;
+      let R = 0.134 + 0.012 * (1 - Math.cos(phi)) * 0.5;
       // 옆면의 큰 접힘 (부드럽고 얕게) — 관자놀이 쪽 테두리에서 뒤 목덜미로 비스듬히
       const side = Math.sin(phi) ** 2;
       R += side * (0.006 * Math.sin(3 * phi + 2.4 * el + 0.6) + 0.003 * Math.sin(5 * phi - 3.1 * el + 1.3)) * sstep(-0.5, 0.1, el) * (1 - bump(el, 1.3, 0.3));
@@ -188,8 +188,8 @@ function hoodSurface(k = 1) {
     // (86차 사용자) 수녀 두건처럼 목에서 좁아졌다가 몸통이 따로 시작하던 것 → 좁아지지 않고 그대로 넓어지며 어깨·가슴을 덮고 몸통 속으로 (한 벌로 이어짐)
     // (87차 사용자 사진: 오버핏 후드티 뒷모습) 망토처럼 퍼지지 않는다 — 옆은 머리 폭 그대로 거의 곧게 내려와 어깨 속으로,
     // 뒤는 등 위에 납작하게 얹혀 U 자로 끝난다 (뒤가 가장 낮음)
-    const W = new THREE.Vector3(-0.045 + (0.13 + 0.03 * bk) * k * Math.cos(phi), -0.15 - 0.04 * bk + 0.02 * fr, 0.16 * k * Math.sin(phi));
-    const P3 = new THREE.Vector3(-0.06 + (0.11 + 0.08 * bk) * k * Math.cos(phi), -0.235 - 0.11 * bk + 0.035 * fr, (0.172 + 0.012 * bk) * k * Math.sin(phi));
+    const W = new THREE.Vector3(-0.045 + (0.13 + 0.015 * bk) * k * Math.cos(phi), -0.15 - 0.03 * bk + 0.02 * fr, 0.152 * k * Math.sin(phi));
+    const P3 = new THREE.Vector3(-0.06 + (0.11 + 0.03 * bk) * k * Math.cos(phi), -0.235 - 0.075 * bk + 0.035 * fr, (0.158 + 0.01 * bk) * k * Math.sin(phi));
     const w = sp;
     const m = 1 - w;
     const P = P0.multiplyScalar(m * m * m).addScaledVector(C1, 3 * m * m * w).addScaledVector(W, 3 * m * w * w).addScaledVector(P3, w * w * w);
@@ -211,8 +211,12 @@ function hoodSurface(k = 1) {
       const b = a + NU + 1;
       idx.push(a, b, a + 1, a + 1, b, b + 1);
     }
+  // (87차) 천 올 무늬를 입히려면 표면 좌표(uv)가 있어야 한다 (예전엔 없어서 매끈한 플라스틱처럼 보였음)
+  const uv = [];
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) uv.push(i / NU, (j / NV) * 0.55);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
   const edge = [];
@@ -228,12 +232,51 @@ function hoodSurface(k = 1) {
   return { geo, edge, stitch, seam };
 }
 
+/** (87차 사용자) 후드티 천: 저지 니트의 V 자 올이 세로 줄로 촘촘히 (색 지도 + 올록볼록 지도). 반복 붙임 */
+let _knit = null;
+function knitTex() {
+  if (_knit) return _knit;
+  const N = 64;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#9a9a9a';
+  c.fillRect(0, 0, N, N);
+  // 세로 8줄 × 가로 8단의 V 올 (한 올 = 8px)
+  for (let col = 0; col < 8; col++)
+    for (let row = 0; row < 8; row++) {
+      const x = col * 8;
+      const y = row * 8;
+      const v = 205 + ((col * 7 + row * 13) % 5) * 6;
+      c.strokeStyle = `rgb(${v},${v},${v})`;
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.moveTo(x + 1, y + 1);
+      c.lineTo(x + 4, y + 7);
+      c.lineTo(x + 7, y + 1);
+      c.stroke();
+    }
+  const map = new THREE.CanvasTexture(cv);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(26, 30);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const bump = map.clone();
+  bump.colorSpace = THREE.NoColorSpace;
+  bump.needsUpdate = true;
+  _knit = { map, bump };
+  return _knit;
+}
+
 function makeSmoker() {
   const g = new THREE.Group();
   // (60차 사용자) 거의 검정 계열 옷
   // (61차) 몸통·팔·후드가 한 벌의 후드티 (같은 천)
-  const jacket = new THREE.MeshStandardMaterial(withGrit({ color: 0x1a1b1e, roughness: 0.95 }, 'cloth'));
-  const hoodM = new THREE.MeshStandardMaterial(withGrit({ color: 0x1a1b1e, roughness: 0.95, side: THREE.DoubleSide }, 'cloth'));
+  // (87차 사용자) 천 느낌: 얼룩진 돌 같던 질감 대신 촘촘한 저지 니트 올(knitTex) + 천 특유의 부드러운 윤기(sheen)
+  const knit = knitTex();
+  const clothOpts = { color: 0x1c1d21, map: knit.map, bumpMap: knit.bump, bumpScale: 1.2, roughness: 1, sheen: 1, sheenRoughness: 0.55, sheenColor: 0x5a5c64 };
+  const jacket = new THREE.MeshPhysicalMaterial(clothOpts);
+  const hoodM = new THREE.MeshPhysicalMaterial({ ...clothOpts, side: THREE.DoubleSide });
   const hoodIn = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 1, side: THREE.BackSide });
   const jeans = new THREE.MeshStandardMaterial(withGrit({ color: 0x131417, roughness: 0.9 }, 'cloth'));
   const shoe = new THREE.MeshStandardMaterial({ color: 0x0d0d0d, roughness: 0.6 });
@@ -283,8 +326,8 @@ function makeSmoker() {
     const b = neckB.clone();
     const L = a.distanceTo(b);
     // (62차 사용자 참고 그림) 넉넉한 후드티: 허리 굴곡 없이 통으로 떨어지고, 밑단 시보리 위로 천이 살짝 부풀었다 조여짐, 어깨는 둥글게 처짐
-    // (87차 사용자 사진) 오버핏: 어깨선이 넓고 거의 평평하게 이어지다 팔로 처짐 (위가 좁아지는 호리병 몸통 X)
-    const key = [[0, 0.148], [0.035, 0.15], [0.07, 0.172], [0.16, 0.18], [0.4, 0.18], [0.62, 0.185], [0.8, 0.186], [0.86, 0.182], [0.91, 0.171], [0.945, 0.153], [0.972, 0.128], [0.99, 0.1], [1, 0.075]];
+    // (87차 사용자) 오버핏 X — 얇은 후드티를 입은 보통 체형: 몸통은 날씬하게, 어깨선은 완만하게 (호리병처럼 위가 좁아지지도 않게)
+    const key = [[0, 0.14], [0.035, 0.142], [0.07, 0.155], [0.16, 0.16], [0.4, 0.16], [0.62, 0.166], [0.8, 0.168], [0.87, 0.162], [0.92, 0.15], [0.955, 0.13], [0.982, 0.1], [1, 0.07]];
     // (63차) 촘촘한 회전체에 천 주름: 가슴에서 흘러내리는 세로 주름, 겨드랑이에서 가슴 가운데로 비스듬한 주름, 밑단 위에 쌓인 가로 주름
     const prof = new THREE.SplineCurve(key.map(([t, r]) => new THREE.Vector2(t, r)));
     const pts = [];
@@ -309,11 +352,11 @@ function makeSmoker() {
     const torso = new THREE.Mesh(lathe, jacket);
     torso.position.copy(a);
     torso.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
-    torso.scale.set(0.74, 1, 1.36); // (87차) 어깨 폭 넓게 (1.18 → 1.36)
+    torso.scale.set(0.7, 1, 1.2); // (87차) 얇은 후드티 체형
     g.add(torso);
     // 밑단 시보리 (골지 줄)
     const rib = new THREE.MeshStandardMaterial(withGrit({ color: 0x161719, roughness: 1 }, 'cloth'));
-    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.151, 0.149, 0.05, 32, 1, true), rib);
+    const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.143, 0.141, 0.05, 32, 1, true), rib);
     hem.position.y = 0.022;
     torso.add(hem);
     // (64차) 시보리 줄·캥거루 주머니는 삭제 — 잠깐 보이는 사람이라 성능을 아낌
@@ -414,8 +457,8 @@ function makeSmoker() {
   };
   // ── 팔: 왼팔(-z) 아래팔을 난간 위에 얹음, 오른팔(+z)은 담배를 쥐고 난간과 입 사이를 오간다 ──
   const RAIL_Y = 1.07; // 아래팔 중심 (손잡이 윗면 + 소매 굵기)
-  const shL = V(0.23, 1.32, -0.215); // (87차) 넓은 어깨 (오버핏 드롭 숄더)
-  const shR = V(0.23, 1.32, 0.215);
+  const shL = V(0.235, 1.325, -0.19); // (87차) 보통 어깨 폭
+  const shR = V(0.235, 1.325, 0.19);
   const elbowL = V(0.47, RAIL_Y, -0.2);
   const handL = V(0.51, RAIL_Y + 0.004, 0.02);
   // (62차) 넉넉한 소매 + 손목 시보리
@@ -426,23 +469,23 @@ function makeSmoker() {
     g.add(m);
     return m;
   };
-  limb(sleeve(0.07, 0.06, { bend: 1, seed: 0.4 }), shL, elbowL);
-  limb(sleeve(0.06, 0.054, { bend: -1, bunch: true, seed: 2.1 }), elbowL, elbowL.clone().lerp(handL, 0.82));
-  cuffAt(seg(0.046, 0.044, jacket), elbowL, handL);
+  limb(sleeve(0.058, 0.05, { bend: 1, seed: 0.4 }), shL, elbowL);
+  limb(sleeve(0.05, 0.045, { bend: -1, bunch: true, seed: 2.1 }), elbowL, elbowL.clone().lerp(handL, 0.82));
+  cuffAt(seg(0.041, 0.039, jacket), elbowL, handL);
   // 둥글게 처진 어깨 (혹처럼 튀어나오지 않게 납작한 타원)
   for (const sh of [shL, shR]) {
-    const b = ball(0.072, jacket);
-    b.position.copy(sh).add(V(-0.01, -0.018, -Math.sign(sh.z) * 0.025));
-    b.scale.set(1.0, 0.66, 1.05);
+    const b = ball(0.062, jacket);
+    b.position.copy(sh).add(V(-0.01, -0.014, -Math.sign(sh.z) * 0.018));
+    b.scale.set(1.0, 0.7, 1.0);
   }
-  ball(0.06, jacket).position.copy(elbowL);
+  ball(0.05, jacket).position.copy(elbowL);
   const hL = makeHand();
   hL.position.copy(handL);
   hL.rotation.y = -1.25;
-  const uaR = sleeve(0.07, 0.06, { bend: 1, seed: 1.3 });
-  const faR = sleeve(0.06, 0.054, { bend: -1, bunch: true, seed: 4.0 });
-  const cfR = seg(0.046, 0.044, jacket);
-  const elR = ball(0.06, jacket);
+  const uaR = sleeve(0.058, 0.05, { bend: 1, seed: 1.3 });
+  const faR = sleeve(0.05, 0.045, { bend: -1, bunch: true, seed: 4.0 });
+  const cfR = seg(0.041, 0.039, jacket);
+  const elR = ball(0.05, jacket);
   const hR = makeHand();
   // 담배 + 불씨
   const cig = new THREE.Group();
